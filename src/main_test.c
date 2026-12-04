@@ -13,8 +13,8 @@
 #include "aclock.h"
 #include "engine.h"
 #include "gfx.h"
-#include "link.h"
-#include "midi.h"
+#include "hi5midi.h"
+#include "link.h" /* brickio's */
 #include "perflog.h"
 #include "ringleds.h"
 #include "sync.h"
@@ -264,6 +264,195 @@ static void sim_sync(int echo, double *mean_ms, double *worst_ms, float *delay)
     aclock_init(RATE, 0); /* the rest of the harness runs without an audio clock */
     sync_core_init(1);
     song.sync_mode = SYNC_OFF;
+}
+
+/* ---- the audio input into the FM voices (engine_render_io) and the AUDIO pop-up */
+static int fake_cycles, fake_tests;
+static void fake_status(UiAudioStatus *st)
+{
+    snprintf(st->out, sizeof st->out, "USB Audio CODEC");
+    snprintf(st->in, sizeof st->in, "USB Audio CODEC");
+    st->out_auto = st->in_auto = 1;
+    st->out_pairs = 1, st->in_pairs = 2, st->in_pair = 1;
+    st->buffer = 64, st->buffer_auto = 1;
+    st->latency_ms = 4.0f;
+    st->test = 2, st->test_ms = 6.3f;
+    st->have_input = 1;
+    snprintf(st->path, sizeof st->path, "DIRECT, FULL DUPLEX, REAL-TIME");
+    snprintf(st->hw, sizeof st->hw, "S24_3LE 48000 Hz 2 ch, period 64");
+}
+static void fake_cycle_device(int capture, int dir) { (void)capture, (void)dir, fake_cycles++; }
+static void fake_cycle_pair(int capture, int dir) { (void)capture, (void)dir, fake_cycles++; }
+static void fake_cycle_buffer(int dir) { (void)dir, fake_cycles++; }
+static void fake_latency_test(void) { fake_tests++; }
+static const UiAudio fake_audio = {fake_status, fake_cycle_device, fake_cycle_pair, fake_cycle_buffer, fake_latency_test};
+
+static void press(int b)
+{
+    ui_button(b, 1);
+    ui_button(b, 0);
+}
+
+/* a kick auditioned with the input as it is set, 0.4 s of it into o (the
+ * voices made deterministic: no noise, no sends, the last tails let die) */
+#define IN_FR (RATE * 2 / 5)
+static void kick_with_input(const float *in, float *o)
+{
+    static float quiet[2 * RATE];
+    engine_set_playing(0);
+    for (int i = 0; i < 4; i++)
+        engine_render_io(NULL, quiet, RATE);
+    engine_audition(V_KICK);
+    engine_render_io(in, o, IN_FR);
+}
+
+static double rms_diff(const float *a, const float *b, int n)
+{
+    double d = 0;
+    for (int i = 0; i < 2 * n; i++)
+        d += (double)(a[i] - b[i]) * (a[i] - b[i]);
+    return sqrt(d / (2 * n));
+}
+
+static void test_audio_input(const char *out, uint32_t *fb)
+{
+    char path[512];
+    static float in[2 * IN_FR], ref[2 * IN_FR], got[2 * IN_FR];
+    for (int i = 0; i < IN_FR; i++) /* 330 Hz at half scale */
+        in[2 * i] = in[2 * i + 1] = 0.5f * sinf(6.2831853f * 330.f * i / RATE);
+    song_default();
+    for (int v = 0; v < NV; v++)
+        song.param[v][P_NOISE] = 0, song.send[v] = 0;
+    kick_with_input(NULL, ref);
+    kick_with_input(NULL, got);
+    int twice = !memcmp(ref, got, sizeof ref); /* the test's own footing */
+    /* the input open, but going nowhere: the same sound, sample for sample */
+    song.in_route = IN_OFF;
+    kick_with_input(in, got);
+    int same_off = !memcmp(ref, got, sizeof ref);
+    float meter = live.in_meter;
+    /* routed elsewhere: the kick doesn't hear it */
+    song.in_route = IN_SNARE;
+    kick_with_input(in, got);
+    int same_other = !memcmp(ref, got, sizeof ref);
+    printf("audio input: a kick twice the same %d; input off -> the same sound %d, routed to the snare -> the kick the "
+           "same %d; meter %.2f (want 0.5)\n",
+           twice, same_off, same_other, meter);
+    /* each target changes the kick; deeper changes it more */
+    int all_ok = twice && same_off && same_other && meter > 0.45f && meter < 0.55f;
+    for (int t = 0; t < NINTARGET; t++) {
+        song.in_target = t;
+        double d[2];
+        for (int k = 0; k < 2; k++) {
+            song.in_route = k ? IN_ALL : IN_KICK;
+            song.in_depth = k ? 80 : 25;
+            kick_with_input(in, got);
+            d[k] = rms_diff(ref, got, IN_FR);
+        }
+        int ok = d[0] > 1e-3 && d[1] > d[0];
+        all_ok &= ok;
+        printf("audio input %s: kick changed by %.4f at depth 25, %.4f at 80 (%d)\n", in_target_name(t), d[0], d[1], ok);
+    }
+    /* the gain: -24 dB on the meter */
+    song.in_gain = -24;
+    song.in_route = IN_OFF;
+    kick_with_input(in, got);
+    float m24 = live.in_meter;
+    int gain_ok = m24 > 0.5f * 0.06f && m24 < 0.5f * 0.066f;
+    printf("audio input gain -24 dB: meter %.4f (want 0.0315: %d)\n", m24, gain_ok);
+    all_ok &= gain_ok;
+    song.in_gain = 0;
+
+    /* a beat with a 110 Hz saw into every FM voice's carrier, to listen to */
+    song_default();
+    song.in_route = IN_ALL;
+    song.in_target = INT_CARRIER;
+    song.in_depth = 45;
+    int n = RATE * 4;
+    float *inb = malloc(sizeof(float) * 2 * (size_t)n), *ob = malloc(sizeof(float) * 2 * (size_t)n);
+    int16_t *pcm = malloc(sizeof(int16_t) * 2 * (size_t)n);
+    for (int i = 0; i < n; i++)
+        inb[2 * i] = inb[2 * i + 1] = 0.4f * (2.f * fmodf(110.f * i / RATE, 1.f) - 1.f);
+    engine_set_playing(1);
+    for (int i = 0; i < n; i += 256)
+        engine_render_io(inb + 2 * i, ob + 2 * i, n - i < 256 ? n - i : 256);
+    engine_set_playing(0);
+    for (int i = 0; i < 2 * n; i++)
+        pcm[i] = (int16_t)(ob[i] * 32767.f);
+    snprintf(path, sizeof path, "%s/input_fm.wav", out);
+    write_wav(path, pcm, n);
+    free(inb), free(ob), free(pcm);
+
+    /* the settings are saved with the song; a v0.0.11 save gets them off */
+    song_default();
+    song.in_route = IN_PERC, song.in_target = INT_PITCH, song.in_depth = 77, song.in_gain = -6;
+    snprintf(path, sizeof path, "%s/input.sav", out);
+    song_save(path);
+    song_default();
+    int ok = song_load(path);
+    int kept = ok && song.in_route == IN_PERC && song.in_target == INT_PITCH && song.in_depth == 77 && song.in_gain == -6;
+    song_default();
+    song.magic = 0x4849350au;
+    song.in_route = IN_ALL; /* past the v0.0.11 layout: not written */
+    snprintf(path, sizeof path, "%s/v11.sav", out);
+    FILE *sf = fopen(path, "wb");
+    fwrite(&song, SONG_V10_SIZE, 1, sf);
+    fclose(sf);
+    song.in_route = IN_KICK;
+    ok = song_load(path);
+    int old = ok && song.in_route == IN_OFF && song.in_depth == 40;
+    printf("audio input saved: kept %d, a v0.0.11 save loads with it off %d\n", kept, old);
+    all_ok &= kept && old;
+
+    /* the pop-up: R2 + SELECT opens it on any page, its rows change the
+     * input and ask the platform for the devices, B closes it */
+    song_default();
+    ui_set_page(PAGE_PATTERN);
+    int sweep = song.sweep_rate;
+    ui_button(BTN_R2, 1);
+    press(BTN_SELECT);
+    ui_button(BTN_R2, 0);
+    int opened = ui_audio_is_open() && song.sweep_rate == sweep;
+    ui_audio_open(0);
+    /* without brickio (the SDL path): only the input's rows */
+    ui_set_audio(NULL);
+    ui_audio_open(1);
+    ui_tick(10);
+    ui_draw(fb);
+    snprintf(path, sizeof path, "%s/audio_sdl.ppm", out);
+    write_ppm(path, fb);
+    ui_audio_open(0);
+    ui_set_audio(&fake_audio);
+    ui_audio_open(1);
+    press(BTN_RIGHT); /* ROUTE: OFF -> ALL FM */
+    press(BTN_DOWN);
+    press(BTN_X); /* TARGET: CARRIER -> MODULATOR */
+    press(BTN_DOWN);
+    for (int i = 0; i < 10; i++)
+        press(BTN_X); /* DEPTH 40 -> 50 */
+    int routed = song.in_route == IN_ALL && song.in_target == INT_MODULATOR && song.in_depth == 50;
+    for (int i = 0; i < 3; i++)
+        press(BTN_UP); /* past ROUTE to LATENCY */
+    press(BTN_A);
+    press(BTN_UP);
+    press(BTN_LEFT); /* BUFFER */
+    int asked = fake_tests == 1 && fake_cycles == 1;
+    Cell c0 = song.cell[0][0];
+    live.in_meter = 0.6f;
+    ui_tick(10);
+    ui_draw(fb);
+    snprintf(path, sizeof path, "%s/audio.ppm", out);
+    write_ppm(path, fb);
+    int shown = (fb[14 * SCREEN_W + SCREEN_W / 2] & 0xffffff) == 0x8c64ff; /* the panel's border */
+    press(BTN_B);
+    int closed = !ui_audio_is_open() && !memcmp(&c0, &song.cell[0][0], sizeof c0);
+    printf("audio page: R2+SELECT opens it %d, shown %d, input rows %d, device rows asked %d, B closes it %d\n", opened,
+           shown, routed, asked, closed);
+    all_ok &= opened && shown && routed && asked && closed;
+    ui_set_audio(NULL);
+    live.in_meter = 0.f;
+    song_default();
+    printf("audio input, all: %d\n", all_ok);
 }
 
 int main(int argc, char **argv)
@@ -664,6 +853,26 @@ int main(int argc, char **argv)
         printf("update prompt: shown %d, A installs %d, B closes it %d, pattern untouched %d\n", shown, started, closed,
                same);
         ui_set_update(NULL, NULL);
+    }
+
+    test_audio_input(out, fb);
+
+    /* ---- MIDI notes play the voices (General MIDI drums), through brickio's MIDI */
+    {
+        song_default();
+        engine_set_playing(0);
+        midi_reset();
+        uint32_t k0 = live.trig_count[V_KICK], s0 = live.trig_count[V_SNARE], h0 = live.trig_count[V_HAT];
+        const uint8_t m[] = {0x99, 36, 100, 38, 0, 0x89, 42, 0, 0x90, 60, 100, 0x99, 42, 90};
+        midi_feed(m, sizeof m, 1000);
+        int ch, note, vel, ours = 0, all = 0;
+        while (midi_take_note(&ch, &note, &vel))
+            ours += ui_midi_note(ch, note, vel), all++;
+        int kick = live.trig_count[V_KICK] == k0 + 1, snare_off = live.trig_count[V_SNARE] == s0,
+            hat = live.trig_count[V_HAT] == h0 + 1;
+        printf("midi notes: 36 plays the kick %d, a velocity 0 doesn't play %d, 42 the hat %d, 60 not ours %d (want 1: %d)\n",
+               kick, snare_off, hat, all == 5 && ours == 4, kick && snare_off && hat && all == 5 && ours == 4);
+        midi_reset();
     }
 
     /* ---- USB MIDI (midi.c), bytes in as from a port: START plays from the

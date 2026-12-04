@@ -9,8 +9,8 @@
 
 #include "engine.h"
 #include "gfx.h"
-#include "link.h"
-#include "midi.h"
+#include "hi5midi.h"
+#include "link.h" /* brickio's: link_follow_state */
 #include "sync.h"
 #include "update.h"
 
@@ -69,6 +69,21 @@ static const UpdateStatus *upd;
 static void (*upd_install)(void);
 static int upd_open, upd_asked; /* the update prompt is up; it has been shown this session */
 
+/* the AUDIO pop-up (R2 + SELECT): the devices, then the input into the FM voices */
+enum { AU_OUT, AU_OUTCH, AU_IN, AU_INCH, AU_BUFFER, AU_LATENCY, AU_ROUTE, AU_TARGET, AU_DEPTH, AU_GAIN, NAUROW };
+static const char *const au_names[NAUROW] = {"OUTPUT", "OUT CH", "INPUT", "IN CH", "BUFFER",
+                                             "LATENCY", "ROUTE", "TARGET", "DEPTH", "GAIN"};
+static const UiAudio *aud;
+static int aud_open, aud_row = AU_ROUTE;
+static float in_disp; /* the input's meter, as shown */
+/* what a device row asked for, done after ui_lock is let go (a device being
+ * reopened waits for the audio thread, which may be waiting for the lock) */
+enum { AUP_DEVICE, AUP_PAIR, AUP_BUFFER, AUP_TEST };
+static struct {
+    int kind, capture, dir;
+} aud_todo[8];
+static int aud_ntodo;
+
 static void say(const char *fmt, ...)
 {
     va_list ap;
@@ -92,6 +107,18 @@ void ui_set_update(const UpdateStatus *status, void (*install)(void))
 
 void ui_notice(const char *msg) { say("%s", msg); }
 int ui_quit_requested(void) { return quit; }
+void ui_set_audio(const UiAudio *a) { aud = a; }
+int ui_audio_is_open(void) { return aud_open; }
+static void update_fx(void);
+void ui_audio_open(int open)
+{
+    ui_lock();
+    aud_open = open;
+    if (!aud && aud_row < AU_ROUTE)
+        aud_row = AU_ROUTE;
+    update_fx();
+    ui_unlock();
+}
 int ui_page(void) { return page; }
 void ui_set_page(int p) { page = p; }
 
@@ -114,7 +141,7 @@ static void update_fx(void)
 {
     live.fx_src = -1;
     for (int sl = 0; sl < NFXSLOT; sl++)
-        live.fx_held[sl] = !upd_open && ((held[BTN_R2] && held[sl]) || sl == stick_slot);
+        live.fx_held[sl] = !upd_open && !aud_open && ((held[BTN_R2] && held[sl]) || sl == stick_slot);
     for (int i = fx_norder - 1; i >= 0; i--) {
         int sl = fx_order[i];
         if (held[BTN_R2] && held[sl] && live.fx_held[sl] && fx_is_source(song.fx[sl].type)) {
@@ -439,6 +466,12 @@ static void action(int b, int repeats)
         changed = 1;
         return;
     }
+    if (held[BTN_R2] && b == BTN_SELECT) { /* the AUDIO pop-up, on every page */
+        aud_open = 1;
+        if (!aud && aud_row < AU_ROUTE)
+            aud_row = AU_ROUTE;
+        return;
+    }
 
     switch (b) {
     case BTN_L1:
@@ -538,6 +571,75 @@ static void action(int b, int repeats)
     }
 }
 
+/* ---------------------------------------------------------------- AUDIO */
+
+static void aud_later(int kind, int capture, int dir)
+{
+    if (aud && aud_ntodo < (int)(sizeof aud_todo / sizeof aud_todo[0]))
+        aud_todo[aud_ntodo].kind = kind, aud_todo[aud_ntodo].capture = capture, aud_todo[aud_ntodo++].dir = dir;
+}
+
+/* the device rows' requests, outside the lock */
+static void aud_flush(void)
+{
+    for (int i = 0; i < aud_ntodo && aud; i++) {
+        int c = aud_todo[i].capture, d = aud_todo[i].dir;
+        switch (aud_todo[i].kind) {
+        case AUP_DEVICE: aud->cycle_device(c, d); break;
+        case AUP_PAIR: aud->cycle_pair(c, d); break;
+        case AUP_BUFFER: aud->cycle_buffer(d); break;
+        case AUP_TEST: aud->latency_test(); break;
+        }
+    }
+    aud_ntodo = 0;
+}
+
+/* the pop-up takes the buttons while it is up, but START and the L2 filter;
+ * the music keeps playing */
+static void audio_action(int b, int repeats)
+{
+    int first = aud ? 0 : AU_ROUTE, dir = 0;
+    switch (b) {
+    case BTN_UP: aud_row = aud_row <= first ? NAUROW - 1 : aud_row - 1; return;
+    case BTN_DOWN: aud_row = aud_row >= NAUROW - 1 ? first : aud_row + 1; return;
+    case BTN_LEFT:
+    case BTN_Y: dir = -1; break;
+    case BTN_RIGHT:
+    case BTN_X: dir = +1; break;
+    case BTN_A:
+        if (aud_row == AU_LATENCY)
+            aud_later(AUP_TEST, 0, 0);
+        else if (aud_row == AU_ROUTE) { /* A: off, or back to every FM voice */
+            song.in_route = song.in_route == IN_OFF ? IN_ALL : IN_OFF;
+            changed = 1;
+        }
+        return;
+    case BTN_B:
+    case BTN_MENU:
+        aud_open = 0;
+        return;
+    case BTN_SELECT:
+        if (held[BTN_R2])
+            aud_open = 0;
+        return;
+    case BTN_START: engine_set_playing(!live.playing); return;
+    default: return;
+    }
+    int step = repeats > 12 ? 5 : 1;
+    switch (aud_row) {
+    case AU_OUT: aud_later(AUP_DEVICE, 0, dir); break;
+    case AU_IN: aud_later(AUP_DEVICE, 1, dir); break;
+    case AU_OUTCH: aud_later(AUP_PAIR, 0, dir); break;
+    case AU_INCH: aud_later(AUP_PAIR, 1, dir); break;
+    case AU_BUFFER: aud_later(AUP_BUFFER, 0, dir); break;
+    case AU_LATENCY: break;
+    case AU_ROUTE: song.in_route = wrap(song.in_route + dir, NINROUTE); changed = 1; break;
+    case AU_TARGET: song.in_target = wrap(song.in_target + dir, NINTARGET); changed = 1; break;
+    case AU_DEPTH: song.in_depth = clampi(song.in_depth + dir * step, 0, 100); changed = 1; break;
+    case AU_GAIN: song.in_gain = clampi(song.in_gain + dir, IN_GAIN_MIN, IN_GAIN_MAX); changed = 1; break;
+    }
+}
+
 /* the update prompt takes the buttons while it is up; the music keeps playing */
 static void update_action(int b)
 {
@@ -555,6 +657,9 @@ static void update_action(int b)
 
 static int repeatable(int b)
 {
+    if (aud_open) /* the rows, and the values that are numbers; never a device (each reopens it) */
+        return b == BTN_UP || b == BTN_DOWN ||
+               ((aud_row == AU_DEPTH || aud_row == AU_GAIN) && (b == BTN_LEFT || b == BTN_RIGHT || b == BTN_X || b == BTN_Y));
     if (is_dpad(b))
         return !held[BTN_R2];
     if (b == BTN_X && held[BTN_R2])
@@ -571,16 +676,21 @@ void ui_button(int b, int down)
     ui_lock();
     if (b == BTN_L2)
         live.filter_held = down;
-    if (down && is_dpad(b) && !upd_open)
+    if (down && is_dpad(b) && !upd_open && !aud_open)
         note_dpad_press(b);
     if (upd_open) {
         if (down)
             update_action(b);
     }
+    else if (aud_open) {
+        if (down)
+            audio_action(b, 0);
+    }
     else if (down)
         action(b, 0);
     update_fx(); /* also picks up FX type edits */
     ui_unlock();
+    aud_flush();
 }
 
 void ui_tick(int ms)
@@ -605,9 +715,13 @@ void ui_tick(int ms)
         while (rep_ms[b] >= interval) {
             rep_ms[b] -= interval;
             ui_lock();
-            action(b, ++rep_n[b]);
+            if (aud_open)
+                audio_action(b, ++rep_n[b]);
+            else
+                action(b, ++rep_n[b]);
             update_fx();
             ui_unlock();
+            aud_flush();
         }
     }
     float k = expf(-ms / 120.f);
@@ -615,6 +729,7 @@ void ui_tick(int ms)
         float m = live.meter[v];
         meter_disp[v] = m > meter_disp[v] * k ? m : meter_disp[v] * k;
     }
+    in_disp = live.in_meter > in_disp * k ? live.in_meter : in_disp * k;
     for (int v = 0; v < NV; v++) {
         uint32_t t = live.trig_count[v];
         if (t != seen_trig[v]) {
@@ -716,7 +831,7 @@ static void draw_footer(void)
 #else
         "DPAD:SELECT Y:- X:+ A:AUDITION SWITCH:RANDOM",
 #endif
-        "DPAD:SELECT Y:- X:+ R2+DPAD:PLAY",
+        "DPAD:SELECT Y:- X:+ R2+DPAD:PLAY R2+SELECT:AUDIO",
         "", /* song page: depends on the cursor */
     };
     const char *hint = hints[page];
@@ -1205,6 +1320,149 @@ static void draw_update(void)
     text_c(SCREEN_W / 2, y + h - 40, "A:UPDATE AND RESTART  B:NOT NOW", C_TEXT, FONT_SMALL);
 }
 
+/* a value cut to fit w pixels, "..." at the end */
+static void text_fit(int x, int y, int w, const char *s, uint32_t c)
+{
+    char b[96];
+    int n = snprintf(b, sizeof b, "%s", s);
+    if (n >= (int)sizeof b)
+        n = (int)sizeof b - 1;
+    while (n > 3 && gfx_text_w(b, FONT_SMALL) > w)
+        memcpy(b + (n -= 4), "...", 4);
+    gfx_text(x, y, b, c, FONT_SMALL);
+}
+
+static void draw_audio(void)
+{
+    if (!aud_open)
+        return;
+    UiAudioStatus st;
+    memset(&st, 0, sizeof st);
+    if (aud)
+        aud->status(&st);
+    const int x = 20, y = 14, w = SCREEN_W - 40, h = SCREEN_H - 28, rh = 25, lx = x + 22, vx = x + 140;
+    const int vw = x + w - 16 - vx;
+    char s[160];
+    gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
+    gfx_fill(x, y, w, h, C_PANEL);
+    gfx_rect(x, y, w, h, 2, C_ACCENT);
+    gfx_text(x + 14, y + 2, "AUDIO", C_ACCENT, FONT_LARGE);
+    const char *by = aud ? "BRICKIO" : "SDL: NO AUDIO INPUT";
+    gfx_text(x + w - 14 - gfx_text_w(by, FONT_SMALL), y + 12, by, aud ? C_DIM : C_MUTE, FONT_SMALL);
+
+    int ry = y + 46;
+    for (int r = 0; r < NAUROW; r++) {
+        if (r == AU_OUT || r == AU_ROUTE) { /* the two sections' titles */
+            if (r == AU_ROUTE) {
+                /* how the devices run, under them */
+                if (aud) {
+                    snprintf(s, sizeof s, "%s%s%s", st.path, st.hw[0] ? "  " : "", st.hw);
+                    text_fit(lx, ry - 2, w - 44, s, C_DIM);
+                }
+                ry += rh;
+            }
+            gfx_text(x + 14, ry, r == AU_OUT ? "DEVICES" : "INPUT INTO THE FM VOICES", C_ACCENT + 0x303030, FONT_SMALL);
+            gfx_fill(x + 14, ry + 22, w - 28, 1, C_LINE);
+            ry += rh + 2;
+        }
+        int sel = r == aud_row, dev = r < AU_ROUTE;
+        if (sel)
+            gfx_fill(x + 10, ry - 1, w - 20, rh - 1, gfx_mix(C_PANEL2, C_ACCENT, 0.22f));
+        uint32_t lc = sel ? C_TEXT : C_DIM, vc = C_TEXT;
+        gfx_text(lx, ry, au_names[r], dev && !aud ? C_LINE : lc, FONT_SMALL);
+        s[0] = 0;
+        if (dev && !aud) {
+            if (r == AU_OUT)
+                snprintf(s, sizeof s, "THE SOUND ISN'T THROUGH BRICKIO");
+            else if (r == AU_OUTCH)
+                snprintf(s, sizeof s, "(HI5_AUDIO_PATH=sdl IN LAUNCH.SH)");
+            vc = C_LINE;
+        }
+        else
+            switch (r) {
+            case AU_OUT:
+            case AU_IN: {
+                const char *n = r == AU_OUT ? st.out : st.in;
+                int a = r == AU_OUT ? st.out_auto : st.in_auto;
+                snprintf(s, sizeof s, "%s%s", a ? "AUTO: " : "", *n ? n : "NONE");
+                for (char *c = s; *c; c++)
+                    *c = (char)toupper((unsigned char)*c);
+                if (!*n)
+                    vc = C_DIM;
+                break;
+            }
+            case AU_OUTCH:
+            case AU_INCH: {
+                int np = r == AU_OUTCH ? st.out_pairs : st.in_pairs, p = r == AU_OUTCH ? st.out_pair : st.in_pair;
+                if (r == AU_INCH && !st.have_input)
+                    snprintf(s, sizeof s, "-"), vc = C_DIM;
+                else if (np > 1)
+                    snprintf(s, sizeof s, "%d-%d  (OF %d)", 2 * p + 1, 2 * p + 2, 2 * np);
+                else
+                    snprintf(s, sizeof s, "1-2");
+                break;
+            }
+            case AU_BUFFER:
+                snprintf(s, sizeof s, "%s%d FRAMES  %.1f MS", st.buffer_auto ? "AUTO: " : "", st.buffer, st.latency_ms);
+                break;
+            case AU_LATENCY:
+                if (st.test == 1)
+                    snprintf(s, sizeof s, "MEASURING...");
+                else if (st.test == 2)
+                    snprintf(s, sizeof s, "%.1f MS ROUND TRIP  (A: AGAIN)", st.test_ms);
+                else if (st.test < 0)
+                    snprintf(s, sizeof s, "NOTHING CAME BACK  (A: AGAIN)"), vc = C_MUTE;
+                else
+                    snprintf(s, sizeof s, "A: MEASURE (A CABLE FROM OUT TO IN)"), vc = sel ? C_TEXT : C_DIM;
+                break;
+            case AU_ROUTE: {
+                snprintf(s, sizeof s, "%s", in_route_name(song.in_route));
+                vc = song.in_route == IN_OFF ? C_DIM : song.in_route == IN_ALL ? C_ACCENT + 0x303030
+                                                                              : vcol[song.in_route - IN_SUB];
+                /* the four FM voices, lit where it goes */
+                int bx = x + w - 16;
+                for (int v = V_PERC; v >= V_SUB; v--) {
+                    int on = song.in_route == IN_ALL || song.in_route - IN_SUB == v;
+                    bx -= gfx_text_w(voice_names[v], FONT_SMALL);
+                    gfx_text(bx, ry, voice_names[v], on ? vcol[v] : C_LINE, FONT_SMALL);
+                    bx -= 12;
+                }
+                break;
+            }
+            case AU_TARGET: snprintf(s, sizeof s, "%s", in_target_name(song.in_target)); break;
+            case AU_DEPTH: {
+                snprintf(s, sizeof s, "%d", song.in_depth);
+                int bw = vw - 60;
+                gfx_fill(vx + 50, ry + 7, bw, 8, C_PANEL2);
+                gfx_fill(vx + 50, ry + 7, bw * song.in_depth / 100, 8, song.in_route == IN_OFF ? C_DIM : C_ACCENT);
+                break;
+            }
+            case AU_GAIN: {
+                snprintf(s, sizeof s, "%+d DB", song.in_gain);
+                /* the input's level, after the gain: red past full scale */
+                int bw = vw - 90;
+                float m = in_disp > 1.2f ? 1.2f : in_disp;
+                gfx_fill(vx + 80, ry + 7, bw, 8, C_PANEL2);
+                gfx_fill(vx + 80, ry + 7, (int)(bw * m / 1.2f), 8, in_disp >= 1.f ? C_MUTE : C_PLAY);
+                gfx_fill(vx + 80 + (int)(bw / 1.2f), ry + 4, 1, 14, C_DIM);
+                break;
+            }
+            }
+        if (sel && dev && aud && r != AU_LATENCY && !(r == AU_INCH && !st.have_input)) {
+            snprintf(s + strlen(s), sizeof s - strlen(s), "  <>");
+        }
+        if (r == AU_DEPTH || r == AU_GAIN || r == AU_ROUTE)
+            gfx_text(vx, ry, s, vc, FONT_SMALL);
+        else
+            text_fit(vx, ry, vw, s, vc);
+        ry += rh;
+    }
+    if (!st.have_input)
+        text_c(SCREEN_W / 2, ry + 2, aud ? "NO INPUT OPEN: PLUG IN A USB AUDIO INTERFACE" : "THE INPUT NEEDS BRICKIO'S AUDIO",
+               C_SOLO, FONT_SMALL);
+    text_c(SCREEN_W / 2, y + h - 26, "^v:ROW  <> Y X:CHANGE  A:TEST/ON-OFF  B:CLOSE", C_DIM, FONT_SMALL);
+}
+
 void ui_draw(uint32_t *fb)
 {
     gfx_target(fb);
@@ -1221,6 +1479,7 @@ void ui_draw(uint32_t *fb)
     else
         draw_fx();
     draw_footer();
+    draw_audio();
     draw_update();
     draw_toast();
 }
@@ -1244,7 +1503,7 @@ void ui_draw_loading(uint32_t *fb, const char *msg)
  * bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
  * the kit. A CC's 0-127 spans the setting's range; an on / off is on from 64. */
 enum { CCK_VOICE, CCK_PARAM, CCK_LEVEL, CCK_PAN, CCK_DRIVE, CCK_SEND, CCK_MUTE, CCK_SOLO, CCK_BPM, CCK_MASTER,
-       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT };
+       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT, CCK_IN_ROUTE, CCK_IN_DEPTH };
 typedef struct {
     unsigned char cc, kind, a, b; /* a, b: the param, or the row and field (0 on, 1 steps, 2 hits, 3 rotate) */
 } CcMap;
@@ -1262,6 +1521,7 @@ static const CcMap cc_map[] = {
     {108, CCK_CELL, ROW_STUT, 2},   {109, CCK_CELL, ROW_STUT, 3},   {110, CCK_CELL, ROW_GLITCH, 0},
     {111, CCK_CELL, ROW_GLITCH, 1}, {112, CCK_CELL, ROW_GLITCH, 2}, {113, CCK_CELL, ROW_GLITCH, 3},
     {114, CCK_SLOT, 0, 0},  {115, CCK_KIT, 0, 0},
+    {116, CCK_IN_ROUTE, 0, 0}, {117, CCK_IN_DEPTH, 0, 0},
 };
 #define NCC_MAP ((int)(sizeof cc_map / sizeof cc_map[0]))
 static int cc_v; /* the voice the voice CCs act on */
@@ -1339,10 +1599,36 @@ int ui_midi_cc(int ch, int cc, int v)
         cc_last_kit = i;
         break;
     }
+    case CCK_IN_ROUTE: song.in_route = v * NINROUTE / 128; break;
+    case CCK_IN_DEPTH: song.in_depth = cc_scale(v, 0, 100); break;
     }
     changed = 1;
     ui_unlock();
     return 1;
+}
+
+/* MIDI notes: the General MIDI drum map, the nearest voice for each */
+static const struct {
+    unsigned char note, voice;
+} note_map[] = {
+    {35, V_SUB}, {36, V_KICK}, {37, V_PERC}, {38, V_SNARE}, {39, V_PERC},
+    {40, V_SNARE}, {42, V_HAT}, {44, V_HAT}, {46, V_HAT},
+};
+#define NNOTE_MAP ((int)(sizeof note_map / sizeof note_map[0]))
+
+int ui_midi_note(int ch, int note, int vel)
+{
+    (void)ch;
+    for (int i = 0; i < NNOTE_MAP; i++)
+        if (note_map[i].note == note) {
+            if (vel > 0) {
+                ui_lock();
+                engine_trigger(note_map[i].voice, vel / 127.f);
+                ui_unlock();
+            }
+            return 1;
+        }
+    return 0;
 }
 
 /* the implementation chart's CC table, as Markdown */
@@ -1351,7 +1637,7 @@ void ui_midi_chart(FILE *f)
     static const char *const names[] = {"VOICE: the one the voice CCs act on", "", "Voice LEVEL", "Voice PAN",
                                         "Voice DRIVE", "Voice SEND (reverb)", "Voice MUTE", "Voice SOLO", "BPM",
                                         "MASTER", "MASTER DRIVE", "REVERB type", "REVERB TIME", "REVERB TONE", "",
-                                        "Pattern SLOT", "KIT"};
+                                        "Pattern SLOT", "KIT", "Audio input ROUTE", "Audio input DEPTH"};
     static const char *const rows[NROW] = {"HIT", "STUT", "GLITCH"}, *const fields[4] = {"ON", "STEPS", "HITS", "ROTATE"};
     fprintf(f, "| CC | Setting | Range |\n|---|---|---|\n");
     for (int i = 0; i < NCC_MAP; i++) {
@@ -1389,6 +1675,10 @@ void ui_midi_chart(FILE *f)
             break;
         case CCK_SLOT: fprintf(f, "| %d | %s | 0-15 A, 16-31 B ... 112-127 H (saved slots) |\n", m->cc, names[m->kind]); break;
         case CCK_KIT: fprintf(f, "| %d | %s | 0-15 1, 16-31 2 ... 112-127 8 (saved kits) |\n", m->cc, names[m->kind]); break;
+        case CCK_IN_ROUTE:
+            fprintf(f, "| %d | %s | 0-21 OFF, 22-42 ALL FM, 43-63 SUB, 64-85 KICK, 86-106 SNARE, 107-127 PERC |\n", m->cc,
+                    names[m->kind]);
+            break;
         default: fprintf(f, "| %d | %s | 0 to 100 |\n", m->cc, names[m->kind]); break;
         }
     }

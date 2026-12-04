@@ -14,12 +14,17 @@ echo performance > $CPU/cpu0/cpufreq/scaling_governor 2>/dev/null
 export LD_LIBRARY_PATH="/usr/lib:$LD_LIBRARY_PATH"
 
 # Optional settings, before ./hi5 (for example HI5_BUFFER=1024 ./hi5):
-#   HI5_BUFFER=1024     bigger audio buffers if you hear crackle (512 by default)
-#   HI5_RATE=44100      a lower sample rate: a little less work
+#   HI5_BUFFER=1024     a fixed audio buffer for every device if you hear crackle (default: AUTO through
+#                       brickio, chosen per device on the AUDIO pop-up, R2+SELECT; 512 through SDL)
+#   HI5_RATE=44100      a lower sample rate: a little less work (brickio: 44100, 48000, 88200 or 96000)
 #   HI5_UPDATE=0        don't check GitHub for a new version
 #   HI5_AUDIO=internal  always the speaker and headphones (default: a USB audio device when one is plugged in)
 #   HI5_AUDIO=<name>    the output device whose name contains <name> (see log.txt)
-#   HI5_MIDI=0          no USB MIDI
+#   HI5_INPUT=<name>    the input (into the FM voices) whose name contains <name>; HI5_INPUT=off: none
+#   HI5_AUDIO_PATH=sdl  the sound through SDL's own device in 16 bits, as before brickio (no audio input)
+#   HI5_DRIVER=builtin  keep the kernel's own USB audio driver (brickio loads a newer one, snd-usb-audio-bk.ko)
+#   HI5_TUNE=0          no audio mode (brickio: the cores, interrupts and priorities set for the sound)
+#   HI5_MIDI=0          no USB MIDI (brickio's reader, clock and link)
 #   HI5_MIDI_CLOCK=0    send no MIDI clock;  HI5_MIDI_FOLLOW=0  ignore MIDI clock coming in
 #   HI5_LINK=0          leave the bottom USB port alone (no clock link from a leading Brick)
 #   HI5_SYNC_LATENCY=n  Wi-Fi sync: the frames the sound driver holds (the buffer size by default)

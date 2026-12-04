@@ -58,6 +58,9 @@ jobs:
             unzip -l $z | grep -q "HI5/wake_screen.sh$"
             unzip -l $z | grep -q "HI5/sysinfo.sh$"
             unzip -l $z | grep -q "HI5/glyph/hi5.svg$"
+            # brickio's newer USB audio driver, loaded from the app's folder, and its script
+            unzip -l $z | grep -q "HI5/snd-usb-audio-bk.ko$"
+            unzip -l $z | grep -q "HI5/bk-usb-audio.sh$"
             unzip -l $z | grep -q "HI5/samples/README.txt$"
             # the self-updater needs these: the CA bundle for HTTPS, and VERSION and DEVICE for install.sh
             unzip -l $z | grep -q "HI5/cacert.pem"
@@ -108,6 +111,11 @@ jobs:
           grep -q "^v0.0.1 save: loaded=1 bpm=99 fx0=REPEAT out_mode=0" $r
           grep -q "^v0.0.7 save: loaded=1 sync=2 kits used=0" $r
           grep -q "^update prompt: shown 1, A installs 1, B closes it 1, pattern untouched 1" $r
+          # the audio input into the FM voices, and the AUDIO pop-up
+          grep -q "^audio input: a kick twice the same 1; input off -> the same sound 1, routed to the snare -> the kick the same 1" $r
+          grep -q "^audio page: R2+SELECT opens it 1, shown 1, input rows 1, device rows asked 1, B closes it 1" $r
+          grep -q "^audio input, all: 1" $r
+          grep -q "^midi notes: .*(want 1: 1)" $r
           # USB MIDI clock and the Brick Pro's sticks
           grep -q "^midi clock in: START plays 1 from the first step 1, 120 BPM -> .* (1), phase within .* (want under 0.1: 1), STOP stops 1" $r
           grep -q "^midi cc: .*CC7 not ours: 1$" $r

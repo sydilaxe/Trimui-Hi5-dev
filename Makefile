@@ -24,8 +24,19 @@ SDL_INC := third_party/SDL2-2.30.9-headers
 SRC    := src/engine.c src/ui.c src/gfx.c src/sync.c src/aclock.c
 HDR    := src/engine.h src/ui.h src/gfx.h src/sync.h src/aclock.h src/font_data.h src/update.h
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/hi5_update
-PLAT   := src/midi.c src/link.c src/perflog.c src/ringleds.c src/main_trimui.c
-PLATH  := src/midi.h src/link.h src/net.h src/perflog.h src/ringleds.h
+PLAT   := src/hi5midi.c src/perflog.c src/ringleds.c src/main_trimui.c
+PLATH  := src/hi5midi.h src/net.h src/perflog.h src/ringleds.h
+# brickio (lib/brickio, brought in with its tools/brickio-sync.sh): the audio, a USB interface straight
+# through ALSA, and its input; and the MIDI: the reader, the musical clock both ways (mclock, mclockio) and
+# the clock link between Bricks (link, linkpos). HI5 keeps its own sync, aclock (the same as brickio's) and perflog
+BK     := lib/brickio
+BKMIDI := $(BK)/midi.c $(BK)/link.c $(BK)/linkpos.c $(BK)/mclock.c $(BK)/mclockio.c
+BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BKMIDI)
+BKHDR  := $(BK)/usbaudio.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
+	$(BK)/midi.h $(BK)/link.h $(BK)/linkpos.h $(BK)/mclock.h $(BK)/mclockio.h $(BK)/aclock.h $(BK)/blink.h
+BKVER  := $(shell sed -n 's/^\#define BRICKIO_VERSION "\([^"]*\)".*/\1/p' $(BK)/brickio.h)
+# the newer USB audio driver for the Brick's kernel, beside the app (kdrv.c loads it), and its script
+BKKMOD := $(BK)/kmod/snd-usb-audio-bk.ko $(BK)/kmod/bk-usb-audio.sh
 CFLAGS := -O2 -std=gnu11 -Wall -Wextra -fno-math-errno
 APP    := dist/HI5
 # the app's version: HI5_VERSION in src/engine.h, or VERSION=x.y.z (CI passes the release tag's)
@@ -49,9 +60,9 @@ src/font_data.h: tools/mkfont.py
 	python3 tools/mkfont.py /usr/share/fonts/google-noto/NotoSansMono-Bold.ttf $@
 
 # a stand-in for the device's libSDL2-2.0.so.0, to link against (the device has the real one)
-build/sdl2/libSDL2-2.0.so.0: tools/mksdlstub.py src/main_trimui.c
+build/sdl2/libSDL2-2.0.so.0: tools/mksdlstub.py src/main_trimui.c $(BKSRC)
 	@mkdir -p build/sdl2
-	python3 tools/mksdlstub.py build/sdl2/sdl2_stub.c src/main_trimui.c
+	python3 tools/mksdlstub.py build/sdl2/sdl2_stub.c src/main_trimui.c $(BKSRC)
 	$(ZIG) cc -target $(TARGET) -shared -Wl,-soname,libSDL2-2.0.so.0 -o $@ build/sdl2/sdl2_stub.c
 
 # Mbed TLS (Apache-2.0) for the updater's HTTPS, from a pinned release, not committed; each
@@ -80,20 +91,21 @@ build/zig/libmbedtls.a: $(MBED_SRC)
 build/host/libmbedtls.a: $(MBED_SRC)
 	$(MAKE) -f tools/mbedtls.mk OUT=build/host MBED_DIR=$(MBED_DIR) CC=cc AR=ar MBED_CFLAGS=-O2
 
-DEVICE_CC = $(ZIG) cc -target $(TARGET) -mcpu=$(CPU) $(CFLAGS) $(VERDEF) -I$(SDL_INC) -I$(MBED_DIR)/include -Isrc
-DEVICE_LINK = build/zig/libmbedtls.a build/sdl2/libSDL2-2.0.so.0 -lm -lpthread -Wl,--allow-shlib-undefined -s
+DEVICE_CC = $(ZIG) cc -target $(TARGET) -mcpu=$(CPU) $(CFLAGS) $(VERDEF) -DBRICKIO_VERSION_TEXT='"$(BKVER)"' \
+	-I$(SDL_INC) -I$(MBED_DIR)/include -Isrc -I$(BK)
+DEVICE_LINK = build/zig/libmbedtls.a build/sdl2/libSDL2-2.0.so.0 -lm -lpthread -ldl -Wl,--allow-shlib-undefined -s
 
-build/brick/hi5: $(SRC) $(NET) $(PLAT) $(HDR) $(PLATH) build/version build/sdl2/libSDL2-2.0.so.0 build/zig/libmbedtls.a
+build/brick/hi5: $(SRC) $(NET) $(PLAT) $(BKSRC) $(HDR) $(PLATH) $(BKHDR) build/version build/sdl2/libSDL2-2.0.so.0 build/zig/libmbedtls.a
 	@mkdir -p build/brick
-	$(DEVICE_CC) -o $@ $(SRC) $(NET) $(PLAT) $(DEVICE_LINK)
+	$(DEVICE_CC) -o $@ $(SRC) $(NET) $(PLAT) $(BKSRC) $(DEVICE_LINK)
 
-build/brickpro/hi5: $(SRC) $(NET) $(PLAT) $(HDR) $(PLATH) build/version build/sdl2/libSDL2-2.0.so.0 build/zig/libmbedtls.a
+build/brickpro/hi5: $(SRC) $(NET) $(PLAT) $(BKSRC) $(HDR) $(PLATH) $(BKHDR) build/version build/sdl2/libSDL2-2.0.so.0 build/zig/libmbedtls.a
 	@mkdir -p build/brickpro
-	$(DEVICE_CC) -DHI5_BRICKPRO -o $@ $(SRC) $(NET) $(PLAT) $(DEVICE_LINK)
+	$(DEVICE_CC) -DHI5_BRICKPRO -o $@ $(SRC) $(NET) $(PLAT) $(BKSRC) $(DEVICE_LINK)
 
-build/hi5_test: $(SRC) src/midi.c src/link.c src/perflog.c src/ringleds.c src/main_test.c $(HDR) src/midi.h src/link.h src/perflog.h src/ringleds.h build/version
+build/hi5_test: $(SRC) src/hi5midi.c $(BKMIDI) src/perflog.c src/ringleds.c src/main_test.c $(HDR) src/hi5midi.h $(BKHDR) src/perflog.h src/ringleds.h build/version
 	@mkdir -p build
-	cc $(CFLAGS) $(VERDEF) -o $@ $(SRC) src/midi.c src/link.c src/perflog.c src/ringleds.c src/main_test.c -lm -lpthread
+	cc $(CFLAGS) $(VERDEF) -Isrc -I$(BK) -o $@ $(SRC) src/hi5midi.c $(BKMIDI) src/perflog.c src/ringleds.c src/main_test.c -lm -lpthread
 
 test: build/hi5_test
 	@mkdir -p build/test
@@ -101,9 +113,9 @@ test: build/hi5_test
 	cd build/test && for f in *.ppm; do $(MAGICK) $$f $${f%.ppm}.png && rm $$f; done
 
 # host-side Wi-Fi sync interop check: run two (or one beside a HI5, Columbia Street or Jaffedrone)
-build/hi5_synctest: $(SRC) src/midi.c src/link.c src/main_synctest.c $(HDR) src/midi.h src/link.h build/version
+build/hi5_synctest: $(SRC) src/hi5midi.c $(BKMIDI) src/main_synctest.c $(HDR) src/hi5midi.h $(BKHDR) build/version
 	@mkdir -p build
-	cc $(CFLAGS) $(VERDEF) -o $@ $(SRC) src/midi.c src/link.c src/main_synctest.c -lm -lpthread
+	cc $(CFLAGS) $(VERDEF) -Isrc -I$(BK) -o $@ $(SRC) src/hi5midi.c $(BKMIDI) src/main_synctest.c -lm -lpthread
 
 build/hi5_update: $(NET) src/main_update.c src/engine.h src/net.h src/update.h build/version build/host/libmbedtls.a
 	cc $(CFLAGS) $(VERDEF) -I$(MBED_DIR)/include -o $@ $(NET) src/main_update.c build/host/libmbedtls.a -lpthread
@@ -119,16 +131,17 @@ version:
 # The app folder and binary, plus mux_launch.sh (how MustardOS starts an app), wake_screen.sh and the list glyph.
 MUX := dist/mustardos
 MUX_APP := HI5
-build/HI5-mustardos-%.muxapp: build/%/hi5 $(APP)/VERSION $(APP)/LICENSE-mbedtls.txt $(MUX)/mux_launch.sh $(MUX)/wake_screen.sh $(MUX)/glyph/hi5.svg
+build/HI5-mustardos-%.muxapp: build/%/hi5 $(APP)/VERSION $(APP)/LICENSE-mbedtls.txt $(MUX)/mux_launch.sh $(MUX)/wake_screen.sh $(MUX)/glyph/hi5.svg $(BKKMOD)
 	rm -rf build/mux-$* $@
 	mkdir -p "build/mux-$*/$(MUX_APP)"
 	cp -r $(APP)/. "build/mux-$*/$(MUX_APP)/"
 	cp -r $(MUX)/. "build/mux-$*/$(MUX_APP)/"
+	cp $(BKKMOD) "build/mux-$*/$(MUX_APP)/"
 	rm -f "build/mux-$*/$(MUX_APP)/"*.sav* "build/mux-$*/$(MUX_APP)/"log*.txt
 	cp build/$*/hi5 "build/mux-$*/$(MUX_APP)/"
 	echo $* > "build/mux-$*/$(MUX_APP)/DEVICE"
 	chmod +x "build/mux-$*/$(MUX_APP)/launch.sh" "build/mux-$*/$(MUX_APP)/mux_launch.sh" \
-		"build/mux-$*/$(MUX_APP)/wake_screen.sh" "build/mux-$*/$(MUX_APP)/hi5"
+		"build/mux-$*/$(MUX_APP)/wake_screen.sh" "build/mux-$*/$(MUX_APP)/hi5" "build/mux-$*/$(MUX_APP)/bk-usb-audio.sh"
 	cd build/mux-$* && zip -qr ../HI5-mustardos-$*.muxapp "$(MUX_APP)"
 
 package: build/HI5-mustardos-brick.muxapp build/HI5-mustardos-brickpro.muxapp
@@ -136,12 +149,13 @@ package: build/HI5-mustardos-brick.muxapp build/HI5-mustardos-brickpro.muxapp
 DEVICE ?= brick
 INSTALL_DIR = $(SD)/MUOS/application/$(MUX_APP)
 INSTALL_ROOT = $(SD)/MUOS
-install: build/$(DEVICE)/hi5 $(APP)/VERSION $(APP)/LICENSE-mbedtls.txt
+install: build/$(DEVICE)/hi5 $(APP)/VERSION $(APP)/LICENSE-mbedtls.txt $(BKKMOD)
 	@test -n "$(SD)" || (echo "usage: make install SD=/path/to/mounted/sdcard [DEVICE=brickpro]" && exit 1)
 	@test -d "$(INSTALL_ROOT)" || (echo "$(INSTALL_ROOT) not found — is this the MustardOS card?" && exit 1)
 	mkdir -p "$(INSTALL_DIR)"
 	cp -r $(APP)/. "$(INSTALL_DIR)/"
 	cp -r $(MUX)/. "$(INSTALL_DIR)/"
+	cp $(BKKMOD) "$(INSTALL_DIR)/"
 	cp build/$(DEVICE)/hi5 "$(INSTALL_DIR)/"
 	echo $(DEVICE) > "$(INSTALL_DIR)/DEVICE"
 	sync

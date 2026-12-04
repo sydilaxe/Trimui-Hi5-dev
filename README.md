@@ -104,6 +104,7 @@ These work on every page:
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
 | R2 + d-pad | Play the punch-in FX in slots 1-4 (up, down, left, right) |
 | R2 + X | Tap tempo |
+| R2 + SELECT | The AUDIO pop-up: the audio devices, and the audio input into the FM voices (see [Audio input into the FM voices](#audio-input-into-the-fm-voices)) |
 | Side switch (Brick), HOME (Brick Pro) | Random sounds: every voice's synth parameters (the hat's sample too) set at random. Flip the switch either way, or press HOME. The mix, the patterns and the FX stay; save a result you like to a kit on the SONG page |
 | MENU | Quit |
 
@@ -198,7 +199,9 @@ through a hub. They are found as they are plugged in, and a message names each o
 gives about 500 mA, so a device that draws more needs a powered hub.
 
 MIDI and audio work at the same time, from one interface that does both or from separate devices
-on a hub.
+on a hub. Both go through brickio: its MIDI reader opens every port of every device (each cable of a
+multi-port interface) and stamps each message as it arrives, from a real-time thread, and its musical
+clock times the clock both ways and the link between Bricks.
 
 - **MIDI on the SONG page:** picks which way the clock goes. **AUTO** (the default) sends it, and
   follows a clock that comes in instead; **SEND** always sends it and ignores one coming in;
@@ -218,21 +221,66 @@ on a hub.
 - **Settings by MIDI CC:** the important voice, mixer, pattern and play settings each have a CC, on
   any channel: CC 2 chooses the voice, 14-24 its params, 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
-  the kit. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
+  the kit, 116-117 the audio input's ROUTE and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
+- **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40
+  SNARE, 37 and 39 PERC, 42, 44 and 46 HAT, at their velocity. A pad controller or a sequencer's drum
+  track plays HI5 alongside its own patterns.
 - **Audio:** a USB sound card or DAC takes the output while it is plugged in, and the speaker and
-  headphones take it back when it is unplugged.
+  headphones take it back when it is unplugged. An interface with an input feeds it into the FM
+  voices (below).
 
 Settings in `launch.sh` in the app folder, before `./hi5`: `HI5_MIDI=0` turns MIDI off (and the link),
 `HI5_MIDI_CLOCK=0` never sends clock, `HI5_MIDI_FOLLOW=0` never follows it, whatever the SONG
 page says; `HI5_LINK=0` leaves the bottom port alone. `HI5_AUDIO=internal`
 keeps the speaker; `HI5_AUDIO=<name>` picks a device by name (`log.txt` lists what was opened).
 
+## Audio input into the FM voices
+
+HI5's sound goes through [brickio](https://github.com/sydilaxe/Brickio-dev) (in `lib/brickio`), the
+sydilaxe apps' shared USB audio: a USB interface is opened straight through ALSA, from a real-time
+thread, in float, and its **input** is a signal into the FM engine. Plug in an interface with an
+input (or one for the output and another for the input, on a hub), feed it a synth, a drum loop, a
+voice, and it modulates the drums as they play.
+
+**R2 + SELECT**, on any page, opens the **AUDIO** pop-up over it (the music keeps playing, START
+still starts and stops it). Up / down picks a row, left / right (or Y / X) changes it, B (or R2 +
+SELECT again) closes it.
+
+| Row | Does |
+| --- | --- |
+| OUTPUT, INPUT | The device each way: AUTO (a USB interface first, the speaker without one), or one by name. Kept in `audio.txt` across restarts and hot-plugs |
+| OUT CH, IN CH | The channel pair of a multichannel interface (1-2, 3-4 ...) |
+| BUFFER | AUTO (from 64 frames, growing if the interface can't keep up, remembered for it) or 32-2048 frames, with the delay it makes |
+| LATENCY | A: the true round trip, measured with a cable from the output to the input |
+| ROUTE | Where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
+| TARGET | What it modulates in each voice it reaches: **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero) |
+| DEPTH | How much, 0-100 |
+| GAIN | The input's trim, -24 to +24 dB, with its level beside it (red past full scale) |
+
+The input modulates the drums only while they sound: each hit takes on the input as it is at that
+moment, and between hits nothing of it is heard. ROUTE, TARGET, DEPTH and GAIN are saved with the
+song (`hi5.sav`); a song saved before has the input OFF. ROUTE and DEPTH also have MIDI CCs (116, 117).
+Without an input open, the pop-up says so and the drums are as they were.
+
+Settings in `launch.sh`: `HI5_INPUT=<name>` picks the input by name, `HI5_INPUT=off` opens none (a USB
+output then plays from brickio's playback-only thread, the least delay); `HI5_AUDIO_PATH=sdl` goes back
+to SDL's own device in 16 bits, as before brickio, with no input (the pop-up keeps the input rows, but
+they have no signal). brickio's own settings, with the `HI5_` prefix (`HI5_DIRECT`, `HI5_DUPLEX`,
+`HI5_TUNE`, `HI5_DRIVER` ...), are in [its README](https://github.com/sydilaxe/Brickio-dev#settings-in-launchsh-with-the-apps-prefix).
+brickio loads a newer USB audio driver for the Brick's kernel (`snd-usb-audio-bk.ko`, in the app
+folder) and moves the interfaces to it; `HI5_DRIVER=builtin` keeps the built-in one, and a run that
+doesn't end cleanly turns it off by itself (`driver-off.txt`). The log's `AUDIO` lines say what
+opened, how and at what latency; the Wi-Fi sync and the MIDI clock out are lined up with that
+latency (`HI5_SYNC_LATENCY=<frames>` overrides it).
+
 ## Audio
 
-The sound is made in 512-frame buffers at 48 kHz (about 11 ms, half the Miyoo's delay), with
-memory locked so it never waits for a page to be read back in; the screen runs below it at 30
+Through brickio (the default) the buffer is AUTO: 64 frames at 48 kHz on a USB interface's direct
+path (about 3 ms out), growing if the interface needs it. Through SDL (`HI5_AUDIO_PATH=sdl`) the
+sound is made in 512-frame buffers (about 11 ms, half the Miyoo's delay). Memory is locked
+so the sound never waits for a page to be read back in; the screen runs below it at 30
 frames a second, and the buttons are read every few milliseconds. If you hear crackles, set
-`HI5_BUFFER=1024`. `HI5_RATE=44100` does a little less work. `HI5_ROTATE=180` turns the picture and
+`HI5_BUFFER=1024` (or a bigger BUFFER on the AUDIO pop-up). `HI5_RATE=44100` does a little less work. `HI5_ROTATE=180` turns the picture and
 `HI5_JOYMAP=A=1,B=0,...` renumbers the buttons (also `L2`, `R2`, `L3`, `R3`, `HOME`), for a firmware that
 differs. The Brick's side switch is read from GPIO 243; `HI5_SWITCH=0` leaves it alone.
 

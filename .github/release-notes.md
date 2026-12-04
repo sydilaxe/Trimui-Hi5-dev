@@ -13,6 +13,20 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New: the audio input into the FM voices, through brickio**
+- The sound now goes through brickio, the sydilaxe apps' shared USB audio: a USB interface straight through ALSA
+  from a real-time thread, in float, at 64 frames by default (about 3 ms out).
+- The interface's input is a signal into the FM engine: routed to every FM voice or one of them, it modulates the
+  carrier, the modulator, the index or the pitch of each hit as it plays.
+- **R2 + SELECT** opens the AUDIO pop-up on any page: the devices, channel pairs, buffer and a latency test, then
+  ROUTE, TARGET, DEPTH and GAIN for the input, with its level. ROUTE and DEPTH also have MIDI CCs (116, 117).
+- MIDI is brickio's too: its reader stamps each message on arrival from a real-time thread, and its musical clock
+  sends and follows the clock (and the link between Bricks) from a real-time thread of its own, tighter than before.
+  The CC map is as it was, and MIDI notes now play the voices by the General MIDI drum map (36 KICK, 38 SNARE,
+  42 HAT ...; `docs/MIDI.md`).
+- `HI5_AUDIO_PATH=sdl` in `launch.sh` goes back to the old path (SDL, 16 bits, no input); `HI5_DRIVER=builtin`
+  keeps the kernel's own USB audio driver.
+
 **Change: MustardOS only**
 - HI5 is now built only for MustardOS, on the Brick (and Brick Hammer) and the Brick Pro. The TrimUI OS zips are
   no longer released; a copy installed from one won't find its update, so install the `.muxapp` instead.

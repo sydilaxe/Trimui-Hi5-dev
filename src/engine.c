@@ -17,7 +17,8 @@
 #define SONG_MAGIC_V7 0x48493507u /* no reverb */
 #define SONG_MAGIC_V8 0x48493508u /* no verb_tone */
 #define SONG_MAGIC_V9 0x48493509u /* no MIDI settings */
-#define SONG_MAGIC 0x4849350au
+#define SONG_MAGIC_V10 0x4849350au /* no audio input settings */
+#define SONG_MAGIC 0x4849350bu
 #define TWO_PI 6.28318531f
 
 static int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -203,6 +204,11 @@ void param_format(int v, int p, char *b, int n)
 }
 
 const char *sweep_rate_name(int i) { return sweep_names[i]; }
+
+static const char *const in_route_names[NINROUTE] = {"OFF", "ALL FM", "SUB", "KICK", "SNARE", "PERC"};
+static const char *const in_target_names[NINTARGET] = {"CARRIER", "MODULATOR", "INDEX", "PITCH"};
+const char *in_route_name(int r) { return in_route_names[clampi(r, 0, NINROUTE - 1)]; }
+const char *in_target_name(int t) { return in_target_names[clampi(t, 0, NINTARGET - 1)]; }
 
 const char *fx_type_name(int t) { return fx_types[t].name; }
 int fx_is_source(int t) { return t <= FXT_REVERSE; }
@@ -523,7 +529,18 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet)
     live.trig_count[v]++;
 }
 
-static inline float fm_tick(Voice *o)
+/* The audio input, as a signal into the FM voices (Song.in_*): set for each
+ * frame by engine_render_io for the voices it reaches, 0 for the others. pm is
+ * the phase it adds (a fraction of a turn, as uint32 phase), ix the INDEX
+ * target's factor (1 = none), pitch the PITCH target's factor on the carrier's
+ * step (1 = none). All three leave the sound as it was when the input is off. */
+typedef struct {
+    uint32_t pm_c, pm_m;
+    float ix, pitch;
+} InMod;
+static const InMod in_none = {0, 0, 1.f, 1.f};
+
+static inline float fm_tick(Voice *o, const InMod *im)
 {
     if (--o->ctl <= 0) {
         o->ctl = 16;
@@ -537,11 +554,12 @@ static inline float fm_tick(Voice *o)
     o->penv *= o->penvk;
     o->ienv *= o->ienvk;
     o->env *= o->envk;
-    float m = sin_u32(o->phm + (uint32_t)(int32_t)(o->fb * o->prevm * PM_SCALE));
+    float m = sin_u32(o->phm + (uint32_t)(int32_t)(o->fb * o->prevm * PM_SCALE) + (uint32_t)im->pm_m);
     o->prevm = m;
-    float c = sin_u32(o->phc + (uint32_t)(int64_t)(o->ieff * m));
+    float c = sin_u32(o->phc + (uint32_t)(int64_t)(o->ieff * im->ix * m) + (uint32_t)im->pm_c);
     o->phm += o->inc_m;
-    o->phc += o->inc_c;
+    /* PITCH: through zero (the carrier runs backwards) once the input is deep enough */
+    o->phc += im->pitch == 1.f ? o->inc_c : (uint32_t)(int64_t)((float)o->inc_c * im->pitch);
     float y = c * o->env;
     if (o->drive > 0.f)
         y = softclip(y * (1.f + o->drive)) * o->drive_norm;
@@ -1016,6 +1034,11 @@ void engine_set_playing(int on)
 }
 
 void engine_audition(int v) { voice_trigger(v, TRIG_HIT, 1.f, 0); }
+void engine_trigger(int v, float vel)
+{
+    if (v >= 0 && v < NV && vel > 0.f)
+        voice_trigger(v, TRIG_HIT, vel > 1.f ? 1.f : vel, 0);
+}
 
 double engine_position(void)
 {
@@ -1060,7 +1083,12 @@ static void flush_denormals(void)
 #endif
 }
 
-void engine_render(int16_t *out, int frames)
+/* the audio input's state, on the audio thread: its DC blocker, its envelope
+ * (INDEX) and its peak for the meter */
+static float in_dc, in_env, in_peak;
+
+/* one of o16 (engine_render) or of (engine_render_io) is set */
+static void render(const float *in, int16_t *o16, float *of, int frames)
 {
     flush_denormals();
     sps = sr * 15.f / song.bpm;
@@ -1125,6 +1153,15 @@ void engine_render(int16_t *out, int frames)
     float master = song.master / 100.f;
     master *= master * 1.4f;
     float dc_step = 1.f / (0.003f * sr);
+    /* the audio input into the FM voices */
+    int in_route = in ? song.in_route : IN_OFF, in_target = song.in_target;
+    float in_g = powf(10.f, song.in_gain / 20.f), in_d = song.in_depth / 100.f;
+    float in_dck = 1.f - expf(-TWO_PI * 15.f / sr); /* below 15 Hz is taken out */
+    float in_att = expf(-1.f / (0.002f * sr)), in_rel = expf(-1.f / (0.08f * sr));
+    /* the depths at 100: the phase in radians (CARRIER, MODULATOR), the index's
+     * multiple (INDEX), the carrier's frequency swing (PITCH, x1 = through zero) */
+    float in_pm = in_d * in_d * (in_target == INT_CARRIER ? 10.f : 6.f) * PM_SCALE;
+    float in_ix = in_d * 10.f, in_pitch = in_d * in_d * 3.f;
 
     for (int n = 0; n < frames; n++) {
         if (live.playing) {
@@ -1136,6 +1173,26 @@ void engine_render(int16_t *out, int frames)
         }
         double clk = clock_steps;
         clock_steps += sync_rate / sps;
+
+        InMod im = in_none;
+        if (in) { /* its level shows on the AUDIO page whether it goes anywhere or not */
+            float x = 0.5f * (in[2 * n] + in[2 * n + 1]) * in_g;
+            if (!(x == x))
+                x = 0.f;
+            in_dc += (x - in_dc) * in_dck;
+            x = fminf(2.f, fmaxf(-2.f, x - in_dc));
+            float a = fabsf(x);
+            in_env = a > in_env ? a + (in_env - a) * in_att : in_env * in_rel;
+            if (a > in_peak)
+                in_peak = a;
+            if (in_route != IN_OFF)
+                switch (in_target) {
+            case INT_CARRIER: im.pm_c = (uint32_t)(int64_t)(x * in_pm); break;
+            case INT_MODULATOR: im.pm_m = (uint32_t)(int64_t)(x * in_pm); break;
+            case INT_INDEX: im.ix = 1.f + in_ix * fminf(1.f, in_env); break;
+            default: im.pitch = 1.f + in_pitch * x; break;
+            }
+        }
 
         float L = 0.f, R = 0.f, sendL = 0.f, sendR = 0.f;
         for (int v = 0; v < NV; v++) {
@@ -1149,7 +1206,8 @@ void engine_render(int16_t *out, int frames)
             }
             if (!o->active)
                 continue;
-            float y = (v == V_HAT ? hat_tick(o) : fm_tick(o)) * o->vel * voice_level[v];
+            const InMod *imv = in_route == IN_ALL || in_route - IN_SUB == v ? &im : &in_none;
+            float y = (v == V_HAT ? hat_tick(o) : fm_tick(o, imv)) * o->vel * voice_level[v];
             if (o->dc_g > 0.f) {
                 y += o->dc_y * o->dc_g;
                 o->dc_g -= dc_step;
@@ -1344,15 +1402,30 @@ void engine_render(int16_t *out, int frames)
         /* held to 16 bits: past full scale a sample would wrap round to the
          * other side (a loud click) where the master's make-up gain lifts the
          * soft clip's ceiling */
-        out[2 * n] = (int16_t)(fminf(1.02f, fmaxf(-1.02f, L)) * 32000.f);
-        out[2 * n + 1] = (int16_t)(fminf(1.02f, fmaxf(-1.02f, R)) * 32000.f);
+        L = fminf(1.02f, fmaxf(-1.02f, L));
+        R = fminf(1.02f, fmaxf(-1.02f, R));
+        if (o16) {
+            o16[2 * n] = (int16_t)(L * 32000.f);
+            o16[2 * n + 1] = (int16_t)(R * 32000.f);
+        }
+        else { /* the same level as the 16 bits */
+            of[2 * n] = L * (32000.f / 32768.f);
+            of[2 * n + 1] = R * (32000.f / 32768.f);
+        }
     }
 
     for (int v = 0; v <= NV; v++) {
         live.meter[v] = meter_acc[v];
         meter_acc[v] = 0.f;
     }
+    if (!in)
+        in_dc = in_env = 0.f;
+    live.in_meter = in_peak;
+    in_peak = 0.f;
 }
+
+void engine_render(int16_t *out, int frames) { render(NULL, out, NULL, frames); }
+void engine_render_io(const float *in, float *out, int frames) { render(in, NULL, out, frames); }
 
 /* --------------------------------------------------------------- samples */
 
@@ -1601,6 +1674,10 @@ void song_default(void)
     song.verb_type = VERB_DIGITAL;
     song.verb_time = 50;
     song.verb_tone = 60;
+    song.in_route = IN_OFF;
+    song.in_target = INT_CARRIER;
+    song.in_depth = 40;
+    song.in_gain = 0;
 }
 
 static void sanitize_cell(Cell *c)
@@ -1650,6 +1727,8 @@ int song_load(const char *path)
         fill_defaults(&s, SONG_V8_SIZE);
     else if (got == SONG_V9_SIZE && s.magic == SONG_MAGIC_V9)
         fill_defaults(&s, SONG_V9_SIZE);
+    else if (got == SONG_V10_SIZE && s.magic == SONG_MAGIC_V10)
+        fill_defaults(&s, SONG_V10_SIZE);
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
     for (int v = 0; v < NV; v++) {
@@ -1718,6 +1797,10 @@ int song_load(const char *path)
     s.verb_tone = clampi(s.verb_tone, 0, 100);
     s.midi_mode = clampi(s.midi_mode, 0, NMIDIMODE - 1);
     s.midi_clock_only = !!s.midi_clock_only;
+    s.in_route = clampi(s.in_route, 0, NINROUTE - 1);
+    s.in_target = clampi(s.in_target, 0, NINTARGET - 1);
+    s.in_depth = clampi(s.in_depth, 0, 100);
+    s.in_gain = clampi(s.in_gain, IN_GAIN_MIN, IN_GAIN_MAX);
     live.cur_slot = -1;
     live.cur_kit = -1;
     chain_pos = chain_bar = 0;
