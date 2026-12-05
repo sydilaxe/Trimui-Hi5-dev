@@ -7,13 +7,19 @@
  * memory locked.
  *
  * Built twice: HI5_BRICKPRO adds the Brick Pro's two analog sticks (and makes
- * the self-updater fetch the Brick Pro's package). */
+ * the self-updater fetch the Brick Pro's package).
+ *
+ * The sound goes through brickio (lib/brickio, usbaudio.h) by default: a USB
+ * interface straight through ALSA from a real-time thread, in float, and its
+ * input into the FM voices (engine_render_io, the AUDIO pop-up). The old path,
+ * SDL's own device in 16 bits with no input, is HI5_AUDIO_PATH=sdl. */
 #define _GNU_SOURCE
 #include <SDL2/SDL.h>
 #include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,19 +33,23 @@
 #include "aclock.h"
 #include "engine.h"
 #include "gfx.h"
-#include "link.h"
-#include "midi.h"
+#include "hi5midi.h"
 #include "net.h"
 #include "perflog.h"
 #include "ringleds.h"
 #include "sync.h"
 #include "ui.h"
 #include "update.h"
+#include "usbaudio.h"
 
 #ifdef HI5_BRICKPRO
 #define DEVICE_NAME "TrimUI Brick Pro"
 #else
 #define DEVICE_NAME "TrimUI Brick"
+#endif
+
+#ifndef BRICKIO_VERSION_TEXT /* the Makefile passes lib/brickio's */
+#define BRICKIO_VERSION_TEXT "?"
 #endif
 
 #define SAVE_PATH "hi5.sav"
@@ -70,14 +80,27 @@ static int rate, bufsz;
 /* the UI's and MIDI's edits against the audio callback; dev_mx keeps the
  * device from being swapped (USB audio plugged in) while one is held */
 static pthread_mutex_t dev_mx = PTHREAD_MUTEX_INITIALIZER;
+/* brickio's path: its audio thread holds eng_mx while the engine renders, as
+ * SDL's holds the device's lock on the old path (priority inheritance: the
+ * real-time thread never waits behind the screen for long) */
+static int use_bk;
+static pthread_mutex_t eng_mx;
 static void lock(void)
 {
+    if (use_bk) {
+        pthread_mutex_lock(&eng_mx);
+        return;
+    }
     pthread_mutex_lock(&dev_mx);
     if (dev)
         SDL_LockAudioDevice(dev);
 }
 static void unlock(void)
 {
+    if (use_bk) {
+        pthread_mutex_unlock(&eng_mx);
+        return;
+    }
     if (dev)
         SDL_UnlockAudioDevice(dev);
     pthread_mutex_unlock(&dev_mx);
@@ -94,6 +117,111 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
     ringleds_audio((const int16_t *)stream, len / 4);   /* the Brick Pro's top bar meter */
     perf_audio_end(t0);
 }
+
+/* ---- brickio's path */
+
+/* its audio thread, each period: the input (stereo float, silence while there
+ * is none) into the FM voices, the sound out in float */
+/* the input feeds the FM voices: one chosen on the pop-up, or with AUTO one that
+ * brickio found (a USB interface). AUTO with none falls back to the system's
+ * default capture, which on MustardOS can be the output's own monitor: that
+ * one is left out, so the drums never modulate themselves */
+static volatile int bk_in_use;
+static int bk_input_usable(const UaStatus *st)
+{
+    const char *want = getenv("HI5_INPUT"); /* named in launch.sh: what it opened, whatever it is */
+    int named = want && *want && strcasecmp(want, "auto");
+    return st->have_input && (!st->in_auto || named || (*st->in_name && strcmp(st->in_name, "DEFAULT")));
+}
+
+static void bk_process(const float *in, float *out, int frames, int have_input, void *ud)
+{
+    (void)ud;
+    have_input &= bk_in_use;
+    static int16_t s16[2 * 512]; /* for the log's click check and the Brick Pro's level bar */
+    pthread_mutex_lock(&eng_mx);
+    uint64_t t0 = perf_audio_begin(frames);
+    aclock_request(t0, frames);
+    engine_render_io(have_input ? in : NULL, out, frames);
+    aclock_made(frames, engine_position(), engine_steps_per_frame());
+    for (int i = 0; i < frames; i += 512) {
+        int k = frames - i < 512 ? frames - i : 512;
+        for (int j = 0; j < 2 * k; j++) {
+            float x = out[2 * i + j] * 32768.f;
+            s16[j] = (int16_t)(x > 32767.f ? 32767.f : x < -32768.f ? -32768.f : x);
+        }
+        perf_audio_output(s16, k);
+        ringleds_audio(s16, k);
+    }
+    perf_audio_end(t0);
+    pthread_mutex_unlock(&eng_mx);
+}
+
+static void bk_log(const char *tag, const char *fmt, ...)
+{
+    char line[400];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    perf_log(tag, "%s", line);
+}
+
+/* a device (re)opened, from ua_start, ua_tick, ua_event or a row of the
+ * pop-up (all on the main thread): the audio clock starts afresh with it */
+static int bk_reopened;
+static void bk_opened(int frames, const char *device)
+{
+    perf_audio_open(rate, frames, device);
+    bk_reopened = 1;
+}
+
+/* the clock out and Wi-Fi sync lined up with the sound as heard: the output's
+ * real queue, from brickio (HI5_SYNC_LATENCY, in frames, overrides it) */
+static int bk_latency_frames = -1;
+static void bk_latency(int force)
+{
+    UaStatus st;
+    ua_status(&st);
+    bk_in_use = bk_input_usable(&st);
+    /* the output's part: brickio's figure is the round trip while an input is
+     * open (with two streams, the input's cushion; full duplex, a period in) */
+    float ms = st.latency_ms;
+    if (st.have_input)
+        ms -= (float)(st.duplex ? st.buffer : (int)st.cushion) * 1000.f / rate;
+    int lat = env_int("HI5_SYNC_LATENCY", (int)(ms * rate / 1000.f + 0.5f));
+    if (lat < 0)
+        lat = 0;
+    if (!force && abs(lat - bk_latency_frames) < 2 * rate / 1000) /* within 2 ms: leave the clock be */
+        return;
+    bk_latency_frames = lat;
+    lock();
+    aclock_init(rate, lat);
+    unlock();
+    midi_set_latency((float)lat / rate);
+    perf_log("AUDIO", "sync latency %d frames (%.1f ms)", lat, lat * 1000.f / rate);
+}
+
+/* the AUDIO pop-up's device rows */
+static void bk_status(UiAudioStatus *u)
+{
+    UaStatus st;
+    ua_status(&st);
+    snprintf(u->out, sizeof u->out, "%s", st.out_name);
+    snprintf(u->in, sizeof u->in, "%s", bk_input_usable(&st) || !st.have_input ? st.in_name : "NONE (NO USB INPUT)");
+    u->out_auto = st.out_auto, u->in_auto = st.in_auto;
+    u->out_pairs = st.out_ch / 2, u->out_pair = st.out_pair;
+    u->in_pairs = st.in_ch / 2, u->in_pair = st.in_pair;
+    u->buffer = st.buffer, u->buffer_auto = st.buffer_auto;
+    u->latency_ms = st.latency_ms;
+    u->test = ua_latency_result(&u->test_ms);
+    u->have_input = bk_input_usable(&st);
+    snprintf(u->path, sizeof u->path, "%s%s%s", st.direct_out ? "DIRECT" : "SHARED",
+             st.duplex ? (st.have_input ? ", FULL DUPLEX" : ", PLAYBACK") : ", SDL",
+             st.rt > 0 ? ", REAL-TIME" : st.rt < 0 ? ", NOT REAL-TIME" : "");
+    snprintf(u->hw, sizeof u->hw, "%s", st.hw_out);
+}
+static const UiAudio bk_ui = {bk_status, ua_cycle_device, ua_cycle_pair, ua_cycle_buffer, ua_latency_test};
 
 static int is_usb_name(const char *n)
 {
@@ -580,7 +708,9 @@ static void on_event(const SDL_Event *e)
         break;
     case SDL_AUDIODEVICEADDED:
     case SDL_AUDIODEVICEREMOVED:
-        if (!e->adevice.iscapture)
+        if (use_bk)
+            ua_event(e);
+        else if (!e->adevice.iscapture)
             audio_hotplug();
         break;
     case SDL_RENDER_TARGETS_RESET:
@@ -762,15 +892,27 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     uint64_t t_start = now_us();
+    /* HI5_AUDIO_PATH=sdl: SDL's own device in 16 bits, as before brickio (no input) */
+    const char *path = getenv("HI5_AUDIO_PATH");
+    use_bk = !(path && !strcasecmp(path, "sdl"));
+    if (use_bk) {
+        ua_pin("HI5"); /* first: before any thread starts, so the audio threads have cores of their own */
+        pthread_mutexattr_t ma;
+        pthread_mutexattr_init(&ma);
+        pthread_mutexattr_setprotocol(&ma, PTHREAD_PRIO_INHERIT);
+        pthread_mutex_init(&eng_mx, &ma);
+        pthread_mutexattr_destroy(&ma);
+    }
     fprintf(stderr, "hi5 v%s for %s\n", HI5_VERSION, DEVICE_NAME);
     perf_init("HI5", HI5_DEVICE); /* the performance log, in log.txt (HI5_LOG) */
+    perf_log("START", "sound through %s", use_bk ? "brickio " BRICKIO_VERSION_TEXT : "SDL (HI5_AUDIO_PATH=sdl)");
 
     rate = env_int("HI5_RATE", 48000);
     bufsz = env_int("HI5_BUFFER", 512); /* the A53s have the time: half the Miyoo's delay */
 
     /* 1 GB: the whole program and its samples stay in memory, so the sound
      * never waits for a page to be read back in */
-    if (env_int("HI5_MLOCK", 1) && mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
+    if (!use_bk && env_int("HI5_MLOCK", 1) && mlockall(MCL_CURRENT | MCL_FUTURE) != 0) /* brickio locks it (HI5_MLOCK) */
         fprintf(stderr, "could not lock memory\n");
 
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, getenv("HI5_SCALE") ? getenv("HI5_SCALE") : "linear");
@@ -848,14 +990,33 @@ int main(int argc, char **argv)
     switch_open();
 #endif
 
-    int have_audio = open_output(pick_output(), 0);
-    if (have_audio) {
+    if (use_bk) {
+        /* the engine's sound, and the interface's input into the FM voices;
+         * the choices in SETUP kept in audio.txt */
+        const char *inp = getenv("HI5_INPUT");
+        int no_input = inp && (!strcasecmp(inp, "off") || !strcasecmp(inp, "none"));
+        UaConfig ac = {.app = "HI5", .process = bk_process, .log = bk_log, .settings = "audio.txt",
+                       .opened = bk_opened, .rate = rate,
+                       /* HI5_INPUT=off: playback only, a USB output on its own direct thread (no input) */
+                       .no_input = no_input};
+        aclock_init(rate, env_int("HI5_SYNC_LATENCY", bufsz)); /* until brickio says what its queue is */
+        ua_start(&ac);
         ui_lock = lock;
         ui_unlock = unlock;
-        SDL_PauseAudioDevice(dev, 0);
+        ui_set_audio(&bk_ui);
+        bk_latency(1);
+        bk_reopened = 0;
     }
-    else
-        fprintf(stderr, "no audio: %s\n", SDL_GetError());
+    else {
+        int have_audio = open_output(pick_output(), 0);
+        if (have_audio) {
+            ui_lock = lock;
+            ui_unlock = unlock;
+            SDL_PauseAudioDevice(dev, 0);
+        }
+        else
+            fprintf(stderr, "no audio: %s\n", SDL_GetError());
+    }
     /* the screen below the sound */
     if (setpriority(PRIO_PROCESS, 0, 10) != 0)
         fprintf(stderr, "could not lower the screen's priority\n");
@@ -863,12 +1024,12 @@ int main(int argc, char **argv)
     ui_init();
     sync_init();
     /* the clock out leaves as the sound is heard, the device's buffer behind the engine */
-    midi_set_latency((float)bufsz / rate);
-    if (env_int("HI5_MIDI", 1)) {
-        midi_start(-1);
-        /* the bottom port as a clock link: a Brick with a hub can lead this one (link.h) */
-        link_follow_start();
-    }
+    if (!use_bk)
+        midi_set_latency((float)bufsz / rate);
+    /* MIDI through brickio: its reader, its musical clock both ways, and the
+     * bottom port as a clock link (a Brick with a hub can lead this one) */
+    if (env_int("HI5_MIDI", 1))
+        hi5_midi_start(lock, unlock);
     int update_auto = env_int("HI5_UPDATE", 1) != 0, update_tries = 0;
     if (update_auto) {
         net_init(CA_BUNDLE);
@@ -885,10 +1046,28 @@ int main(int argc, char **argv)
         char note[48];
         while (midi_take_notice(note, sizeof note))
             ui_notice(note);
+        midi_tick(); /* the SONG page's MIDI settings to the clock; what came in to the queues */
         int mch, mcc, mv;
         while (midi_take_cc(&mch, &mcc, &mv))
             ui_midi_cc(mch, mcc, mv);
+        while (midi_take_note(&mch, &mcc, &mv))
+            ui_midi_note(mch, mcc, mv);
         Uint32 now = SDL_GetTicks();
+        if (use_bk) {
+            /* brickio's watchdog, buffer and log; its notes on screen */
+            int notes = ua_tick();
+            char nb[96];
+            for (int bit = 1; bit <= UA_NOTE_REOPEN; bit <<= 1)
+                if (notes & bit && ua_note_text(bit, nb, sizeof nb)[0])
+                    ui_notice(nb);
+            static Uint32 lat_check;
+            /* a device opened again, or once a second (the direct path measures its queue once running) */
+            if (bk_reopened || (Sint32)(now - lat_check) >= 0) {
+                bk_latency(bk_reopened);
+                bk_reopened = 0;
+                lat_check = now + 1000;
+            }
+        }
         ui_tick((int)(now - last));
         last = now;
         /* the buttons are read every few milliseconds, the screen drawn 30 times a second */
@@ -933,9 +1112,10 @@ int main(int argc, char **argv)
     switch_close();
 #endif
     perf_close();
-    link_follow_stop(); /* the bottom port given back */
-    midi_stop();
+    hi5_midi_stop(); /* the bottom port given back, STOP sent if the clock was going out */
     sync_close();
+    if (use_bk)
+        ua_stop(); /* the devices closed, the system put back, the run's SUMMARY in the log */
     if (dev)
         SDL_CloseAudioDevice(dev);
     SDL_Quit();

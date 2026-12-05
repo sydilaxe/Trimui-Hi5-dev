@@ -3,14 +3,19 @@
 HI5 reads and sends MIDI over USB: plug a class-compliant drum machine, sequencer, controller or interface into the
 TrimUI's USB host port (the Brick's top USB-C, through an OTG adapter or hub). Ports are found as they are plugged in. Everything below works from any page.
 
+It is all brickio's MIDI (`lib/brickio`): its reader opens every port of every device (each cable of a multi-port
+interface), reads them from a real-time thread and stamps each message as it arrives; its musical clock (`mclock`,
+`mclockio`) follows a clock coming in and sends one from a real-time thread of its own every millisecond, timed to the
+sound as it is heard; its clock link carries both to and from other Bricks.
+
 ## Summary
 
 | Function | Transmitted | Recognized | Remarks |
 |---|---|---|---|
 | Basic channel | none | 1-16 (any) | Every message is heard on any channel. |
 | Mode | none | Omni on | |
-| Note number | none | no | |
-| Velocity | none | no | |
+| Note number | none | yes | Plays the voices by the General MIDI drum map (below). |
+| Velocity | none | yes | Note on: the hit's level. Note off and velocity 0: ignored (the voices decay on their own). |
 | Aftertouch | none | no | |
 | Pitch bend | none | no | |
 | Control change | none | yes | The settings in the CC table below. |
@@ -26,13 +31,26 @@ TrimUI's USB host port (the Brick's top USB-C, through an OTG adapter or hub). P
 
 `HI5_MIDI=0` in `launch.sh` turns MIDI off.
 
+## Notes
+
+On any channel, by the General MIDI drum map:
+
+| Note | Voice |
+|---|---|
+| 35 (B0, acoustic bass drum) | SUB |
+| 36 (C1, bass drum) | KICK |
+| 37 (C#1, side stick), 39 (D#1, hand clap) | PERC |
+| 38 (D1, snare), 40 (E1, electric snare) | SNARE |
+| 42 (F#1, closed hat), 44 (G#1, pedal hat), 46 (A#1, open hat) | HAT |
+
 ## Settings by CC
 
 The important voice, mixer, pattern and play settings, all on one channel (any channel is heard). A CC's 0-127 spans
 the setting's whole range; an on / off setting is on from 64. The voice settings act on the voice CC 2 chooses: CC
 14-24 are its params in the order of its page, so their meaning depends on the voice. The CC numbers are ones MIDI
 leaves free, in blocks: 14-30 the voice, 85-90 the tempo and bus, 102-113 the voice's cells, 114-115 the pattern
-slot and kit (each saved slot or kit a knob passes is loaded).
+slot and kit (each saved slot or kit a knob passes is loaded), 116-117 where the audio input goes in the FM voices
+and how deep (the AUDIO pop-up's ROUTE and DEPTH).
 
 <!-- cc table -->
 | CC | Setting | Range |
@@ -75,4 +93,6 @@ slot and kit (each saved slot or kit a knob passes is loaded).
 | 113 | Voice GLITCH cell ROTATE | 0 to its steps - 1 |
 | 114 | Pattern SLOT | 0-15 A, 16-31 B ... 112-127 H (saved slots) |
 | 115 | KIT | 0-15 1, 16-31 2 ... 112-127 8 (saved kits) |
+| 116 | Audio input ROUTE | 0-21 OFF, 22-42 ALL FM, 43-63 SUB, 64-85 KICK, 86-106 SNARE, 107-127 PERC |
+| 117 | Audio input DEPTH | 0 to 100 |
 <!-- end cc table -->

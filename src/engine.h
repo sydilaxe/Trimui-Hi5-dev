@@ -96,7 +96,23 @@ typedef struct {
      * Wi-Fi sync mode; midi_clock_only: follow the clock's tempo (and over the
      * Brick link, its bar) but not START, STOP, CONTINUE or song position */
     int midi_mode, midi_clock_only;
+    /* v0.0.12 (TrimUI): the audio input (through brickio) as a signal into the FM voices:
+     * in_route IN_OFF, IN_ALL (SUB, KICK, SNARE and PERC) or one of them; in_target
+     * what it modulates; in_depth 0..100; in_gain the input's trim in dB */
+    int in_route, in_target, in_depth, in_gain;
 } Song;
+
+/* where the audio input goes: nowhere, every FM voice, or one (the hat is a
+ * sampler, not FM, so it never takes it) */
+enum { IN_OFF, IN_ALL, IN_SUB, IN_KICK, IN_SNARE, IN_PERC, NINROUTE };
+/* what the input modulates in each voice it reaches:
+ *   CARRIER    the carrier's phase, beside the voice's own modulator
+ *   MODULATOR  the modulator's phase, so it comes through the voice's INDEX
+ *   INDEX      the FM index, opened by the input's level (an envelope follower)
+ *   PITCH      the carrier's frequency, up and down with the input (audio-rate FM) */
+enum { INT_CARRIER, INT_MODULATOR, INT_INDEX, INT_PITCH, NINTARGET };
+#define IN_GAIN_MIN -24
+#define IN_GAIN_MAX 24
 
 /* the MIDI clock: AUTO sends it and follows one that comes in, SEND always
  * sends it and ignores one coming in, FOLLOW only follows, OFF neither (CCs
@@ -111,6 +127,7 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V7_SIZE offsetof(Song, send)
 #define SONG_V8_SIZE offsetof(Song, verb_tone)
 #define SONG_V9_SIZE offsetof(Song, midi_mode)
+#define SONG_V10_SIZE offsetof(Song, in_route)
 
 typedef struct {
     float *data;
@@ -134,6 +151,7 @@ typedef struct {
     volatile int cur_slot;      /* slot the pattern was last loaded from / saved to, or -1 */
     volatile int cur_kit;       /* same for kits */
     volatile int chain_pos, chain_bar;
+    volatile float in_meter; /* the audio input's peak, after IN GAIN (0..1+), for the AUDIO page */
 } Live;
 
 extern Song song;
@@ -162,7 +180,14 @@ void song_mode_set(int on);
 
 void engine_init(int sample_rate);
 void engine_render(int16_t *out, int frames);
+/* the same in float (full scale as engine_render's 16 bits), with the audio input:
+ * in is stereo interleaved, or NULL for none. With no input, or IN ROUTE off, the
+ * sound is engine_render's, sample for sample */
+void engine_render_io(const float *in, float *out, int frames);
+const char *in_route_name(int r);
+const char *in_target_name(int t);
 void engine_audition(int v);
+void engine_trigger(int v, float vel); /* a hit at a velocity (0..1): MIDI notes; under the lock */
 void engine_set_playing(int on);
 /* transport position in 16th steps with fraction, and the sync hooks:
  * a hard jump, and a playback speed trim (1.0 = none); all under the lock */

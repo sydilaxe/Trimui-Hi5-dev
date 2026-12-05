@@ -34,6 +34,9 @@ void ui_notice(const char *msg); /* a message on screen (main thread only): USB 
 /* MIDI CC: the important settings, by CC number (any channel); 1 if it was
  * one. Main thread. ui_midi_chart writes the CC table of the MIDI chart. */
 int ui_midi_cc(int ch, int cc, int v);
+/* a MIDI note (any channel) plays a voice, by the General MIDI drum map
+ * (docs/MIDI.md), at its velocity; 1 if it was one. vel 0: a note off (ignored) */
+int ui_midi_note(int ch, int note, int vel);
 void ui_midi_chart(FILE *f);
 /* the Brick Pro's sticks: the FX slot (0-3, as R2 + up / down / left / right)
  * the right stick plays, or -1; and a tap of the tempo (L3) */
@@ -44,3 +47,33 @@ void ui_tap_tempo(void);
  * The Brick Pro's HOME key, the Brick's side switch. */
 void ui_randomize_sounds(void);
 void ui_set_page(int p); /* for the test harness */
+
+/* The AUDIO page: a pop-up over any page (R2 + SELECT), with the audio devices
+ * (when the platform runs its sound through brickio) and where the audio
+ * input goes in the FM engine (Song.in_*). The platform fills in what the
+ * devices are doing and does what the rows ask, on the main thread and never
+ * under ui_lock (a device being reopened waits for the audio thread). */
+typedef struct {
+    char out[128], in[128];        /* the devices open ("" none) */
+    int out_auto, in_auto;         /* chosen automatically (USB first) */
+    int out_pairs, out_pair, in_pairs, in_pair; /* channel pairs: how many, which (from 0) */
+    int buffer, buffer_auto;       /* frames */
+    float latency_ms;              /* what the sound takes, roughly */
+    int test;                      /* the latency test: 0 not run, 1 running, 2 done (test_ms), -1 nothing came back */
+    float test_ms;
+    int have_input;                /* an input is open: the FM rows have a signal */
+    char path[48];                 /* how it runs: "DIRECT, FULL DUPLEX", "SDL" ... */
+    char hw[64];                   /* the output hardware's own format */
+} UiAudioStatus;
+typedef struct {
+    void (*status)(UiAudioStatus *s);
+    void (*cycle_device)(int capture, int dir);
+    void (*cycle_pair)(int capture, int dir);
+    void (*cycle_buffer)(int dir);
+    void (*latency_test)(void);
+} UiAudio;
+/* NULL (the default): the device rows say the audio isn't brickio's, and the
+ * input rows are kept but have no signal */
+void ui_set_audio(const UiAudio *a);
+void ui_audio_open(int open); /* the pop-up, for the test harness */
+int ui_audio_is_open(void);
