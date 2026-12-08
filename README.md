@@ -387,7 +387,7 @@ in statically.
 | `src/ui.c` | Pages, input, drawing |
 | `src/gfx.c`, `src/font_data.h` | Framebuffer drawing and the font |
 | `src/sync.c` | Wi-Fi sync (Columbia Street's) |
-| `src/aclock.c` | Audio clock: where the music is at the speaker, for Wi-Fi sync |
+| `lib/brickio/aclock.c` | Audio clock: where the music is at the speaker, for Wi-Fi sync (brickio's, as in the sibling apps) |
 | `src/update.c`, `src/net.c` | Self-update: GitHub's latest release, the download and unzip; HTTPS |
 | `src/main_trimui.c` | Device entry point (SDL2: video scaled 1.6x, buttons, sticks, USB audio) |
 | `src/midi.c` | USB MIDI clock in and out (ALSA raw MIDI) |

@@ -195,9 +195,16 @@ static void bk_latency(int force)
     if (!force && abs(lat - bk_latency_frames) < 2 * rate / 1000) /* within 2 ms: leave the clock be */
         return;
     bk_latency_frames = lat;
-    lock();
-    aclock_init(rate, lat);
-    unlock();
+    /* a device (re)opened: the audio clock starts afresh with it. Otherwise (the queue measured once the
+     * direct path runs, or the figure moving) the new latency is taken gradually (aclock_set_latency,
+     * brickio 0.6.1), so the clock out and Wi-Fi sync never jump */
+    if (force) {
+        lock();
+        aclock_init(rate, lat);
+        unlock();
+    }
+    else
+        aclock_set_latency(lat);
     midi_set_latency((float)lat / rate);
     perf_log("AUDIO", "sync latency %d frames (%.1f ms)", lat, lat * 1000.f / rate);
 }
