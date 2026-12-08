@@ -1,5 +1,6 @@
 /* Pages, controls and drawing. Platform code feeds button edges and time. */
 #pragma once
+#include "uapanel.h" /* UapRow: the input rows, in brickio's pop-up */
 #include <stdint.h>
 #include <stdio.h>
 
@@ -48,32 +49,14 @@ void ui_tap_tempo(void);
 void ui_randomize_sounds(void);
 void ui_set_page(int p); /* for the test harness */
 
-/* The AUDIO page: a pop-up over any page (R2 + SELECT), with the audio devices
- * (when the platform runs its sound through brickio) and where the audio
- * input goes in the FM engine (Song.in_*). The platform fills in what the
- * devices are doing and does what the rows ask, on the main thread and never
- * under ui_lock (a device being reopened waits for the audio thread). */
-typedef struct {
-    char out[128], in[128];        /* the devices open ("" none) */
-    int out_auto, in_auto;         /* chosen automatically (USB first) */
-    int out_pairs, out_pair, in_pairs, in_pair; /* channel pairs: how many, which (from 0) */
-    int buffer, buffer_auto;       /* frames */
-    float latency_ms;              /* what the sound takes, roughly */
-    int test;                      /* the latency test: 0 not run, 1 running, 2 done (test_ms), -1 nothing came back */
-    float test_ms;
-    int have_input;                /* an input is open: the FM rows have a signal */
-    char path[48];                 /* how it runs: "DIRECT, FULL DUPLEX", "SDL" ... */
-    char hw[64];                   /* the output hardware's own format */
-} UiAudioStatus;
-typedef struct {
-    void (*status)(UiAudioStatus *s);
-    void (*cycle_device)(int capture, int dir);
-    void (*cycle_pair)(int capture, int dir);
-    void (*cycle_buffer)(int dir);
-    void (*latency_test)(void);
-} UiAudio;
-/* NULL (the default): the device rows say the audio isn't brickio's, and the
- * input rows are kept but have no signal */
-void ui_set_audio(const UiAudio *a);
-void ui_audio_open(int open); /* the pop-up, for the test harness */
-int ui_audio_is_open(void);
+/* The audio settings are brickio's shared pop-up (uapanel.h: hold MENU, or
+ * R2 + SELECT here), drawn and driven by the platform. The UI keeps only:
+ *   - the combo: R2 + SELECT calls toggle; is_open says whether it is up (the
+ *     punch-in FX let go while it is). NULL (the default): R2 + SELECT says
+ *     the pop-up needs brickio.
+ *   - its own rows, under "INPUT INTO THE FM VOICES": where the audio input
+ *     goes in the FM engine (Song.in_*), as uapanel rows (UapRow), each taking
+ *     ui_lock itself. Main thread only. */
+void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void));
+const UapRow *ui_input_rows(int *n);
+int ui_held(int b); /* a button is down, as the UI has it */

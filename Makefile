@@ -32,8 +32,8 @@ PLATH  := src/hi5midi.h src/net.h src/perflog.h src/ringleds.h
 # the audio clock is brickio's (aclock, in SRC: the test harness uses it too)
 BK     := lib/brickio
 BKMIDI := $(BK)/midi.c $(BK)/link.c $(BK)/linkpos.c $(BK)/mclock.c $(BK)/mclockio.c
-BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BKMIDI)
-BKHDR  := $(BK)/usbaudio.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
+BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BK)/uapanel.c $(BKMIDI)
+BKHDR  := $(BK)/usbaudio.h $(BK)/uapanel.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
 	$(BK)/midi.h $(BK)/link.h $(BK)/linkpos.h $(BK)/mclock.h $(BK)/mclockio.h $(BK)/aclock.h $(BK)/blink.h
 BKVER  := $(shell sed -n 's/^\#define BRICKIO_VERSION "\([^"]*\)".*/\1/p' $(BK)/brickio.h)
 # the newer USB audio driver for the Brick's kernel, beside the app (kdrv.c loads it), and its script

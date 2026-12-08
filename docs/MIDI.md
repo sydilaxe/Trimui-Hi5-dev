@@ -50,7 +50,7 @@ the setting's whole range; an on / off setting is on from 64. The voice settings
 14-24 are its params in the order of its page, so their meaning depends on the voice. The CC numbers are ones MIDI
 leaves free, in blocks: 14-30 the voice, 85-90 the tempo and bus, 102-113 the voice's cells, 114-115 the pattern
 slot and kit (each saved slot or kit a knob passes is loaded), 116-117 where the audio input goes in the FM voices
-and how deep (the AUDIO pop-up's ROUTE and DEPTH).
+and how deep (the audio pop-up's ROUTE and DEPTH).
 
 <!-- cc table -->
 | CC | Setting | Range |

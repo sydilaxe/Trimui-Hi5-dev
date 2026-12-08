@@ -11,7 +11,7 @@
  *
  * The sound goes through brickio (lib/brickio, usbaudio.h) by default: a USB
  * interface straight through ALSA from a real-time thread, in float, and its
- * input into the FM voices (engine_render_io, the AUDIO pop-up). The old path,
+ * input into the FM voices (engine_render_io, rows of brickio's audio pop-up). The old path,
  * SDL's own device in 16 bits with no input, is HI5_AUDIO_PATH=sdl. */
 #define _GNU_SOURCE
 #include <SDL2/SDL.h>
@@ -39,6 +39,7 @@
 #include "ringleds.h"
 #include "sync.h"
 #include "ui.h"
+#include "uapanel.h"
 #include "update.h"
 #include "usbaudio.h"
 
@@ -209,26 +210,51 @@ static void bk_latency(int force)
     perf_log("AUDIO", "sync latency %d frames (%.1f ms)", lat, lat * 1000.f / rate);
 }
 
-/* the AUDIO pop-up's device rows */
-static void bk_status(UiAudioStatus *u)
+/* brickio's audio pop-up (uapanel.h): hold MENU, or R2 + SELECT; its own rows
+ * the input into the FM voices (ui.c). A MENU tap still quits, on release. */
+static void pop_ui_button(int b, int down)
 {
-    UaStatus st;
-    ua_status(&st);
-    snprintf(u->out, sizeof u->out, "%s", st.out_name);
-    snprintf(u->in, sizeof u->in, "%s", bk_input_usable(&st) || !st.have_input ? st.in_name : "NONE (NO USB INPUT)");
-    u->out_auto = st.out_auto, u->in_auto = st.in_auto;
-    u->out_pairs = st.out_ch / 2, u->out_pair = st.out_pair;
-    u->in_pairs = st.in_ch / 2, u->in_pair = st.in_pair;
-    u->buffer = st.buffer, u->buffer_auto = st.buffer_auto;
-    u->latency_ms = st.latency_ms;
-    u->test = ua_latency_result(&u->test_ms);
-    u->have_input = bk_input_usable(&st);
-    snprintf(u->path, sizeof u->path, "%s%s%s", st.direct_out ? "DIRECT" : "SHARED",
-             st.duplex ? (st.have_input ? ", FULL DUPLEX" : ", PLAYBACK") : ", SDL",
-             st.rt > 0 ? ", REAL-TIME" : st.rt < 0 ? ", NOT REAL-TIME" : "");
-    snprintf(u->hw, sizeof u->hw, "%s", st.hw_out);
+    static const int map[BTN_COUNT] = {[BTN_UP] = UAP_UP + 1, [BTN_DOWN] = UAP_DOWN + 1, [BTN_LEFT] = UAP_LEFT + 1,
+                                       [BTN_RIGHT] = UAP_RIGHT + 1, [BTN_A] = UAP_A + 1, [BTN_B] = UAP_B + 1,
+                                       [BTN_X] = UAP_X + 1, [BTN_Y] = UAP_Y + 1, [BTN_L1] = UAP_L1 + 1,
+                                       [BTN_R1] = UAP_R1 + 1};
+    if (b < 0 || b >= BTN_COUNT)
+        return;
+    if (b == BTN_MENU) {
+        if (down)
+            uap_menu_press(SDL_GetTicks());
+        else if (uap_menu_release(SDL_GetTicks()) == UAP_MENU_QUIT)
+            ui_button(BTN_MENU, 1), ui_button(BTN_MENU, 0);
+        return;
+    }
+    if (down && uap_menu_held())
+        uap_menu_combo();
+    /* while it's up its buttons are its own; START, the L2 filter and R2 (+ SELECT closes it) stay the
+     * UI's, and every release goes to the UI, so nothing held is left down there */
+    if (down && uap_is_open()) {
+        if (map[b]) {
+            uap_button(map[b] - 1);
+            return;
+        }
+        if (b == BTN_SELECT ? !ui_held(BTN_R2) : b != BTN_START && b != BTN_L2 && b != BTN_R2)
+            return;
+    }
+    ui_button(b, down);
 }
-static const UiAudio bk_ui = {bk_status, ua_cycle_device, ua_cycle_pair, ua_cycle_buffer, ua_latency_test};
+static void pop_fill(int x, int y, int w, int h, unsigned rgb, void *ud) { (void)ud, gfx_fill(x, y, w, h, rgb); }
+static void pop_text(int x, int y, const char *t, unsigned rgb, void *ud)
+{
+    (void)ud, gfx_text(x, y, t, rgb, FONT_SMALL);
+}
+static void pop_draw(uint32_t *fb)
+{
+    /* HI5's colours: panel, violet frame and title, the row picked violet-tinted */
+    const UapDraw d = {pop_fill, pop_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL) + 4, 0,
+                       0x161622, 0x8c64ff, 0x8c64ff, 0xe8e8f2, 0x6e6e88, 0x393060, 0x3cdc78, 0xff3c50, NULL};
+    gfx_target(fb);
+    gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
+    uap_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+}
 
 static int is_usb_name(const char *n)
 {
@@ -467,7 +493,7 @@ static void on_hat(int v)
     static const int btn[4] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
     for (int i = 0; i < 4; i++)
         if ((v ^ hat_was) & bits[i])
-            ui_button(btn[i], (v & bits[i]) != 0);
+            pop_ui_button(btn[i], (v & bits[i]) != 0);
     hat_was = v;
 }
 
@@ -653,7 +679,7 @@ static void on_event(const SDL_Event *e)
     case SDL_KEYDOWN:
     case SDL_KEYUP:
         if (!e->key.repeat)
-            ui_button(map_key(e->key.keysym.sym), e->type == SDL_KEYDOWN);
+            pop_ui_button(map_key(e->key.keysym.sym), e->type == SDL_KEYDOWN);
         break;
     case SDL_JOYBUTTONDOWN:
     case SDL_JOYBUTTONUP: {
@@ -667,7 +693,7 @@ static void on_event(const SDL_Event *e)
         if (pad < 0)
             break;
         if (m >= 0 && m < BTN_COUNT)
-            ui_button(m, down);
+            pop_ui_button(m, down);
         else if (m == JB_HOME) {
             if (down)
                 ui_randomize_sounds();
@@ -679,7 +705,7 @@ static void on_event(const SDL_Event *e)
         }
         else if (m == JB_R3) {
             if (down)
-                ui_button(BTN_SELECT, 1), ui_button(BTN_SELECT, 0);
+                pop_ui_button(BTN_SELECT, 1), pop_ui_button(BTN_SELECT, 0);
         }
 #endif
         else if (down && perf_level() != PERF_DETAIL) /* worth knowing on a new firmware */
@@ -903,6 +929,8 @@ int main(int argc, char **argv)
     const char *path = getenv("HI5_AUDIO_PATH");
     use_bk = !(path && !strcasecmp(path, "sdl"));
     if (use_bk) {
+        uap_set_title("HI5");
+        ua_settings("audio.txt"); /* where ua_pin reads the audio mode */
         ua_pin("HI5"); /* first: before any thread starts, so the audio threads have cores of their own */
         pthread_mutexattr_t ma;
         pthread_mutexattr_init(&ma);
@@ -1010,7 +1038,10 @@ int main(int argc, char **argv)
         ua_start(&ac);
         ui_lock = lock;
         ui_unlock = unlock;
-        ui_set_audio(&bk_ui);
+        int nrows;
+        const UapRow *rows = ui_input_rows(&nrows);
+        uap_set_rows("INPUT INTO THE FM VOICES", rows, nrows);
+        ui_set_audio_popup(uap_toggle, uap_is_open);
         bk_latency(1);
         bk_reopened = 0;
     }
@@ -1060,6 +1091,10 @@ int main(int argc, char **argv)
         while (midi_take_note(&mch, &mcc, &mv))
             ui_midi_note(mch, mcc, mv);
         Uint32 now = SDL_GetTicks();
+        if (uap_menu_tick(now) == UAP_MENU_OPEN && !use_bk) {
+            uap_open(0);
+            ui_notice("THE AUDIO POP-UP NEEDS BRICKIO");
+        }
         if (use_bk) {
             /* brickio's watchdog, buffer and log; its notes on screen */
             int notes = ua_tick();
@@ -1093,6 +1128,8 @@ int main(int argc, char **argv)
             break;
         uint64_t f0 = now_us();
         ui_draw(fb);
+        if (uap_is_open())
+            pop_draw(fb);
         present();
         perf_frame(now_us() - f0);
         perf_tick();

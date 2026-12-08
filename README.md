@@ -31,7 +31,7 @@ the analog sticks.
 2. Copy it into the `ARCHIVE` folder at the root of the first SD card (SD1).
 3. On the device, open **Applications → Archive Manager** and install it. It lands in
    `MUOS/application/HI5` (on SD2 if you have one, else SD1).
-4. Launch **HI5** from **Applications**. Press MENU to quit.
+4. Launch **HI5** from **Applications**. Press MENU to quit (hold it for the audio settings).
 
 By hand instead: unzip the `.muxapp` (it is a zip) and copy its `HI5` folder into
 `MUOS/application/` on the card. `make install SD=/path/to/card` (add
@@ -104,9 +104,9 @@ These work on every page:
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
 | R2 + d-pad | Play the punch-in FX in slots 1-4 (up, down, left, right) |
 | R2 + X | Tap tempo |
-| R2 + SELECT | The AUDIO pop-up: the audio devices, and the audio input into the FM voices (see [Audio input into the FM voices](#audio-input-into-the-fm-voices)) |
+| MENU (hold), or R2 + SELECT | The audio pop-up, the one every sydilaxe app shares (brickio's): the audio devices, and HI5's own rows for the audio input into the FM voices (see [Audio input into the FM voices](#audio-input-into-the-fm-voices)) |
 | Side switch (Brick), HOME (Brick Pro) | Random sounds: every voice's synth parameters (the hat's sample too) set at random. Flip the switch either way, or press HOME. The mix, the patterns and the FX stay; save a result you like to a kit on the SONG page |
-| MENU | Quit |
+| MENU (tap) | Quit |
 
 When a new version is out, a prompt covers the page: A updates and restarts, B (or MENU) says
 not now. The sequencer keeps playing, and the rest of the buttons wait until it closes.
@@ -242,9 +242,11 @@ thread, in float, and its **input** is a signal into the FM engine. Plug in an i
 input (or one for the output and another for the input, on a hub), feed it a synth, a drum loop, a
 voice, and it modulates the drums as they play.
 
-**R2 + SELECT**, on any page, opens the **AUDIO** pop-up over it (the music keeps playing, START
-still starts and stops it). Up / down picks a row, left / right (or Y / X) changes it, B (or R2 +
-SELECT again) closes it.
+**Hold MENU** (or press **R2 + SELECT**), on any page, to open the audio pop-up over it: brickio's,
+the same in every sydilaxe app, with HI5's own rows under **INPUT INTO THE FM VOICES**. The music
+keeps playing, and START still starts and stops it. Up / down picks a row, left / right (or Y / X)
+changes it, A presses it, and B, MENU or R2 + SELECT again closes it. Below the rows it shows what
+runs: the path, the hardware's format, the latency, dropouts and underruns.
 
 | Row | Does |
 | --- | --- |
@@ -252,20 +254,21 @@ SELECT again) closes it.
 | OUT CH, IN CH | The channel pair of a multichannel interface (1-2, 3-4 ...) |
 | BUFFER | AUTO (from 64 frames, growing if the interface can't keep up, remembered for it) or 32-2048 frames, with the delay it makes |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
+| AUDIO MODE, DRIVER, WI-FI | brickio's: the processor at full speed for the audio, the newer USB audio driver or the built-in one (both from the next start), Wi-Fi on or off. See [its README](https://github.com/sydilaxe/Brickio-dev) |
 | ROUTE | Where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
 | TARGET | What it modulates in each voice it reaches: **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero) |
-| DEPTH | How much, 0-100 |
-| GAIN | The input's trim, -24 to +24 dB, with its level beside it (red past full scale) |
+| DEPTH | How much, 0-100, in steps of 5 |
+| GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
 
 The input modulates the drums only while they sound: each hit takes on the input as it is at that
 moment, and between hits nothing of it is heard. ROUTE, TARGET, DEPTH and GAIN are saved with the
 song (`hi5.sav`); a song saved before has the input OFF. ROUTE and DEPTH also have MIDI CCs (116, 117).
-Without an input open, the pop-up says so and the drums are as they were.
+Without an input open, the drums are as they were.
 
 Settings in `launch.sh`: `HI5_INPUT=<name>` picks the input by name, `HI5_INPUT=off` opens none (a USB
 output then plays from brickio's playback-only thread, the least delay); `HI5_AUDIO_PATH=sdl` goes back
-to SDL's own device in 16 bits, as before brickio, with no input (the pop-up keeps the input rows, but
-they have no signal). brickio's own settings, with the `HI5_` prefix (`HI5_DIRECT`, `HI5_DUPLEX`,
+to SDL's own device in 16 bits, as before brickio, with no input and no audio pop-up (holding MENU says it
+needs brickio; the input rows' settings stay in the song). brickio's own settings, with the `HI5_` prefix (`HI5_DIRECT`, `HI5_DUPLEX`,
 `HI5_TUNE`, `HI5_DRIVER` ...), are in [its README](https://github.com/sydilaxe/Brickio-dev#settings-in-launchsh-with-the-apps-prefix).
 brickio loads a newer USB audio driver for the Brick's kernel (`snd-usb-audio-bk.ko`, in the app
 folder) and moves the interfaces to it; `HI5_DRIVER=builtin` keeps the built-in one, and a run that
@@ -280,7 +283,7 @@ path (about 3 ms out), growing if the interface needs it. Through SDL (`HI5_AUDI
 sound is made in 512-frame buffers (about 11 ms, half the Miyoo's delay). Memory is locked
 so the sound never waits for a page to be read back in; the screen runs below it at 30
 frames a second, and the buttons are read every few milliseconds. If you hear crackles, set
-`HI5_BUFFER=1024` (or a bigger BUFFER on the AUDIO pop-up). `HI5_RATE=44100` does a little less work. `HI5_ROTATE=180` turns the picture and
+`HI5_BUFFER=1024` (or a bigger BUFFER on the audio pop-up). `HI5_RATE=44100` does a little less work. `HI5_ROTATE=180` turns the picture and
 `HI5_JOYMAP=A=1,B=0,...` renumbers the buttons (also `L2`, `R2`, `L3`, `R3`, `HOME`), for a firmware that
 differs. The Brick's side switch is read from GPIO 243; `HI5_SWITCH=0` leaves it alone.
 

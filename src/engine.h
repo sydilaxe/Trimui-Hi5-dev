@@ -151,7 +151,7 @@ typedef struct {
     volatile int cur_slot;      /* slot the pattern was last loaded from / saved to, or -1 */
     volatile int cur_kit;       /* same for kits */
     volatile int chain_pos, chain_bar;
-    volatile float in_meter; /* the audio input's peak, after IN GAIN (0..1+), for the AUDIO page */
+    volatile float in_meter; /* the audio input's peak, after IN GAIN (0..1+), for the audio pop-up's GAIN row */
 } Live;
 
 extern Song song;
