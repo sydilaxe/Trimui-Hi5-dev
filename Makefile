@@ -21,18 +21,19 @@ TARGET := aarch64-linux-gnu.2.28
 CPU    := cortex_a53
 SDL_INC := third_party/SDL2-2.30.9-headers
 
-SRC    := src/engine.c src/ui.c src/gfx.c src/sync.c src/aclock.c
-HDR    := src/engine.h src/ui.h src/gfx.h src/sync.h src/aclock.h src/font_data.h src/update.h
+SRC    := src/engine.c src/ui.c src/gfx.c src/sync.c lib/brickio/aclock.c
+HDR    := src/engine.h src/ui.h src/gfx.h src/sync.h lib/brickio/aclock.h src/font_data.h src/update.h
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/hi5_update
 PLAT   := src/hi5midi.c src/perflog.c src/ringleds.c src/main_trimui.c
 PLATH  := src/hi5midi.h src/net.h src/perflog.h src/ringleds.h
 # brickio (lib/brickio, brought in with its tools/brickio-sync.sh): the audio, a USB interface straight
 # through ALSA, and its input; and the MIDI: the reader, the musical clock both ways (mclock, mclockio) and
-# the clock link between Bricks (link, linkpos). HI5 keeps its own sync, aclock (the same as brickio's) and perflog
+# the clock link between Bricks (link, linkpos). HI5 keeps its own sync and perflog;
+# the audio clock is brickio's (aclock, in SRC: the test harness uses it too)
 BK     := lib/brickio
 BKMIDI := $(BK)/midi.c $(BK)/link.c $(BK)/linkpos.c $(BK)/mclock.c $(BK)/mclockio.c
-BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BKMIDI)
-BKHDR  := $(BK)/usbaudio.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
+BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BK)/uapanel.c $(BKMIDI)
+BKHDR  := $(BK)/usbaudio.h $(BK)/uapanel.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
 	$(BK)/midi.h $(BK)/link.h $(BK)/linkpos.h $(BK)/mclock.h $(BK)/mclockio.h $(BK)/aclock.h $(BK)/blink.h
 BKVER  := $(shell sed -n 's/^\#define BRICKIO_VERSION "\([^"]*\)".*/\1/p' $(BK)/brickio.h)
 # the newer USB audio driver for the Brick's kernel, beside the app (kdrv.c loads it), and its script

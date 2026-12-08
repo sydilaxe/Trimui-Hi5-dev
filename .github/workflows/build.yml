@@ -113,7 +113,7 @@ jobs:
           grep -q "^update prompt: shown 1, A installs 1, B closes it 1, pattern untouched 1" $r
           # the audio input into the FM voices, and the AUDIO pop-up
           grep -q "^audio input: a kick twice the same 1; input off -> the same sound 1, routed to the snare -> the kick the same 1" $r
-          grep -q "^audio page: R2+SELECT opens it 1, shown 1, input rows 1, device rows asked 1, B closes it 1" $r
+          grep -q "^audio page: brickio's pop-up, R2+SELECT opens it 1, closes it 1, punch-in let go 1, without brickio nothing 1, input rows 1, level shown 1" $r
           grep -q "^audio input, all: 1" $r
           grep -q "^midi notes: .*(want 1: 1)" $r
           # USB MIDI clock and the Brick Pro's sticks

@@ -27,8 +27,14 @@ Where the code comes from:
   there: with the sticks at rest, `build/test/session.wav` matches the Miyoo harness's sample for
   sample. The TrimUI additions are small and marked (the audio clock hooks, the Brick Pro's
   `live.sweep_hand`, 64-bit ARM flush-to-zero, the update prompt).
-- `src/sync.c`, `src/aclock.c`: Columbia Street's, the newer HI5S sync. Shared with the sibling
-  apps; keep the copies the same (they are byte for byte Columbia Street's).
+- `src/sync.c`: Columbia Street's, the newer HI5S sync. Shared with the sibling apps; keep the
+  copies the same (byte for byte Columbia Street's). The audio clock is brickio's (`lib/brickio/aclock.c`),
+  as in the sibling apps: a change to it goes into brickio and is synced.
+- The audio settings are brickio's shared pop-up (`lib/brickio/uapanel.c`), as in Columbia Street:
+  `main_trimui.c` passes it MENU and the buttons while it is up and draws it over the page; `ui.c`
+  keeps only R2 + SELECT (through `ui_set_audio_popup`) and the input-into-FM rows it hands over as
+  `UapRow`s (`ui_input_rows`). Don't grow an audio page of HI5's own again: a row every app wants
+  goes into brickio.
 - `src/main_trimui.c`, `src/midi.c`, `src/link.c`, `src/update.c`, `src/net.c`, `install.sh`, `tools/`,
   `dist/mustardos/`: Columbia Street's TrimUI platform layer, renamed for HI5. `src/link.c` is the
   clock link between Bricks (a follower's bottom port as a USB gadget through configfs and

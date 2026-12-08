@@ -267,25 +267,10 @@ static void sim_sync(int echo, double *mean_ms, double *worst_ms, float *delay)
 }
 
 /* ---- the audio input into the FM voices (engine_render_io) and the AUDIO pop-up */
-static int fake_cycles, fake_tests;
-static void fake_status(UiAudioStatus *st)
-{
-    snprintf(st->out, sizeof st->out, "USB Audio CODEC");
-    snprintf(st->in, sizeof st->in, "USB Audio CODEC");
-    st->out_auto = st->in_auto = 1;
-    st->out_pairs = 1, st->in_pairs = 2, st->in_pair = 1;
-    st->buffer = 64, st->buffer_auto = 1;
-    st->latency_ms = 4.0f;
-    st->test = 2, st->test_ms = 6.3f;
-    st->have_input = 1;
-    snprintf(st->path, sizeof st->path, "DIRECT, FULL DUPLEX, REAL-TIME");
-    snprintf(st->hw, sizeof st->hw, "S24_3LE 48000 Hz 2 ch, period 64");
-}
-static void fake_cycle_device(int capture, int dir) { (void)capture, (void)dir, fake_cycles++; }
-static void fake_cycle_pair(int capture, int dir) { (void)capture, (void)dir, fake_cycles++; }
-static void fake_cycle_buffer(int dir) { (void)dir, fake_cycles++; }
-static void fake_latency_test(void) { fake_tests++; }
-static const UiAudio fake_audio = {fake_status, fake_cycle_device, fake_cycle_pair, fake_cycle_buffer, fake_latency_test};
+/* brickio's pop-up, as the platform hands it over: only whether R2 + SELECT reaches it */
+static int fake_open, fake_toggles;
+static void fake_toggle(void) { fake_open = !fake_open, fake_toggles++; }
+static int fake_is_open(void) { return fake_open; }
 
 static void press(int b)
 {
@@ -316,6 +301,7 @@ static double rms_diff(const float *a, const float *b, int n)
 
 static void test_audio_input(const char *out, uint32_t *fb)
 {
+    (void)fb;
     char path[512];
     static float in[2 * IN_FR], ref[2 * IN_FR], got[2 * IN_FR];
     for (int i = 0; i < IN_FR; i++) /* 330 Hz at half scale */
@@ -404,52 +390,47 @@ static void test_audio_input(const char *out, uint32_t *fb)
     printf("audio input saved: kept %d, a v0.0.11 save loads with it off %d\n", kept, old);
     all_ok &= kept && old;
 
-    /* the pop-up: R2 + SELECT opens it on any page, its rows change the
-     * input and ask the platform for the devices, B closes it */
+    /* brickio's pop-up: R2 + SELECT opens and closes it on any page (without
+     * brickio it only says so); the punch-in FX let go while it is up; the
+     * input's rows (its app rows) change the input, A on ROUTE off / every FM voice */
     song_default();
-    ui_set_page(PAGE_PATTERN);
+    ui_set_page(PAGE_FX);
     int sweep = song.sweep_rate;
+    Cell c0 = song.cell[0][0];
     ui_button(BTN_R2, 1);
+    press(BTN_SELECT); /* no pop-up set: nothing opens, nothing changes */
+    int sdl_ok = !fake_toggles && song.sweep_rate == sweep;
+    ui_set_audio_popup(fake_toggle, fake_is_open);
+    press(BTN_SELECT);
+    int opened = fake_open && fake_toggles == 1;
+    ui_button(BTN_UP, 1); /* R2 + up would punch in FX slot 1: not while the pop-up is up */
+    int let_go = !live.fx_held[0];
+    ui_button(BTN_UP, 0);
     press(BTN_SELECT);
     ui_button(BTN_R2, 0);
-    int opened = ui_audio_is_open() && song.sweep_rate == sweep;
-    ui_audio_open(0);
-    /* without brickio (the SDL path): only the input's rows */
-    ui_set_audio(NULL);
-    ui_audio_open(1);
+    int closed = !fake_open && fake_toggles == 2 && song.sweep_rate == sweep && !memcmp(&c0, &song.cell[0][0], sizeof c0);
+    int nr;
+    const UapRow *ir = ui_input_rows(&nr);
+    ir[0].adjust(+1, ir[0].ud); /* ROUTE: OFF -> ALL FM */
+    ir[1].adjust(+1, ir[1].ud); /* TARGET: CARRIER -> MODULATOR */
+    ir[2].adjust(+1, ir[2].ud), ir[2].adjust(+1, ir[2].ud); /* DEPTH 40 -> 50 */
+    int routed = nr == 4 && song.in_route == IN_ALL && song.in_target == INT_MODULATOR && song.in_depth == 50;
+    ir[0].press(ir[0].ud);
+    int off = song.in_route == IN_OFF;
+    ir[0].press(ir[0].ud);
+    routed &= off && song.in_route == IN_ALL;
+    live.in_meter = 0.5f;
     ui_tick(10);
-    ui_draw(fb);
-    snprintf(path, sizeof path, "%s/audio_sdl.ppm", out);
-    write_ppm(path, fb);
-    ui_audio_open(0);
-    ui_set_audio(&fake_audio);
-    ui_audio_open(1);
-    press(BTN_RIGHT); /* ROUTE: OFF -> ALL FM */
-    press(BTN_DOWN);
-    press(BTN_X); /* TARGET: CARRIER -> MODULATOR */
-    press(BTN_DOWN);
-    for (int i = 0; i < 10; i++)
-        press(BTN_X); /* DEPTH 40 -> 50 */
-    int routed = song.in_route == IN_ALL && song.in_target == INT_MODULATOR && song.in_depth == 50;
-    for (int i = 0; i < 3; i++)
-        press(BTN_UP); /* past ROUTE to LATENCY */
-    press(BTN_A);
-    press(BTN_UP);
-    press(BTN_LEFT); /* BUFFER */
-    int asked = fake_tests == 1 && fake_cycles == 1;
-    Cell c0 = song.cell[0][0];
-    live.in_meter = 0.6f;
-    ui_tick(10);
-    ui_draw(fb);
-    snprintf(path, sizeof path, "%s/audio.ppm", out);
-    write_ppm(path, fb);
-    int shown = (fb[14 * SCREEN_W + SCREEN_W / 2] & 0xffffff) == 0x8c64ff; /* the panel's border */
-    press(BTN_B);
-    int closed = !ui_audio_is_open() && !memcmp(&c0, &song.cell[0][0], sizeof c0);
-    printf("audio page: R2+SELECT opens it %d, shown %d, input rows %d, device rows asked %d, B closes it %d\n", opened,
-           shown, routed, asked, closed);
-    all_ok &= opened && shown && routed && asked && closed;
-    ui_set_audio(NULL);
+    char v[64];
+    ir[3].value(v, sizeof v, ir[3].ud);
+    int level = !strcmp(v, "+0 DB   LEVEL -6 DB");
+    ir[0].value(v, sizeof v, ir[0].ud);
+    level &= !strcmp(v, in_route_name(IN_ALL));
+    printf("audio page: brickio's pop-up, R2+SELECT opens it %d, closes it %d, punch-in let go %d, without brickio "
+           "nothing %d, input rows %d, level shown %d\n",
+           opened, closed, let_go, sdl_ok, routed, level);
+    all_ok &= opened && closed && let_go && sdl_ok && routed && level;
+    ui_set_audio_popup(NULL, NULL);
     live.in_meter = 0.f;
     song_default();
     printf("audio input, all: %d\n", all_ok);

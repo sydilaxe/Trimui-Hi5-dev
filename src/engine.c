@@ -1175,7 +1175,7 @@ static void render(const float *in, int16_t *o16, float *of, int frames)
         clock_steps += sync_rate / sps;
 
         InMod im = in_none;
-        if (in) { /* its level shows on the AUDIO page whether it goes anywhere or not */
+        if (in) { /* its level shows on the audio pop-up whether it goes anywhere or not */
             float x = 0.5f * (in[2 * n] + in[2 * n + 1]) * in_g;
             if (!(x == x))
                 x = 0.f;
