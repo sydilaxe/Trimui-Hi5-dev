@@ -100,11 +100,17 @@ typedef struct {
      * in_route IN_OFF, IN_ALL (SUB, KICK, SNARE and PERC) or one of them; in_target
      * what it modulates; in_depth 0..100; in_gain the input's trim in dB */
     int in_route, in_target, in_depth, in_gain;
+    /* v0.0.13 (TrimUI, brickio 0.7.2): MULTICHANNEL on: out 1-2 the mix, 3-7 the five voices each
+     * mono, and each FM voice its own input, in_src (mcroute.h: 0 off, 1-8 a mono channel, 9-12 a
+     * pair; the hat's unused), in place of in_route. Off (0, older songs): as before */
+    int multichannel;
+    int in_src[NV];
 } Song;
 
 /* where the audio input goes: nowhere, every FM voice, or one (the hat is a
  * sampler, not FM, so it never takes it) */
 enum { IN_OFF, IN_ALL, IN_SUB, IN_KICK, IN_SNARE, IN_PERC, NINROUTE };
+#define NINSRC 13 /* Song.in_src's choices: mcroute.h's MCR_NSRC */
 /* what the input modulates in each voice it reaches:
  *   CARRIER    the carrier's phase, beside the voice's own modulator
  *   MODULATOR  the modulator's phase, so it comes through the voice's INDEX
@@ -128,6 +134,7 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V8_SIZE offsetof(Song, verb_tone)
 #define SONG_V9_SIZE offsetof(Song, midi_mode)
 #define SONG_V10_SIZE offsetof(Song, in_route)
+#define SONG_V11_SIZE offsetof(Song, multichannel)
 
 typedef struct {
     float *data;
@@ -184,6 +191,10 @@ void engine_render(int16_t *out, int frames);
  * in is stereo interleaved, or NULL for none. With no input, or IN ROUTE off, the
  * sound is engine_render's, sample for sample */
 void engine_render_io(const float *in, float *out, int frames);
+/* MULTICHANNEL (TrimUI): each FM voice's own input, mono (vin[v] where vin_on[v], in_src's), into it as
+ * engine_render_io does with in_route; out the stereo mix, as engine_render_io's; lanes (NV a frame,
+ * interleaved, or NULL) each voice alone, post-fader, pre-pan, through the master as the mix is */
+void engine_render_mc(const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, int frames);
 const char *in_route_name(int r);
 const char *in_target_name(int t);
 void engine_audition(int v);

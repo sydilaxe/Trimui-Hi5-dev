@@ -12,6 +12,7 @@
 #include "gfx.h"
 #include "hi5midi.h"
 #include "link.h" /* brickio's: link_follow_state */
+#include "mcroute.h"
 #include "sync.h"
 #include "update.h"
 
@@ -556,11 +557,26 @@ static void action(int b, int repeats)
 
 /* ---------------------------------------------------------------- AUDIO */
 
-/* the input into the FM voices: rows of brickio's pop-up, under its devices */
-enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, NIROW };
+/* the input into the FM voices: rows of brickio's pop-up, under its devices. MULTICHANNEL first (brickio
+ * 0.7.2): off, ROUTE as before; on, each FM voice's own input (SUB IN ... PERC IN) in its place */
+enum { IR_MULTI, IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_SRC0 }; /* IR_SRC0 + v: voice v's input */
+static int in_chans = 2, out_chans = 2; /* the interface's, from the platform (ui_set_channels) */
+void ui_set_channels(int in_ch, int out_ch) { in_chans = in_ch, out_chans = out_ch; }
 static void in_value(char *v, int n, void *ud)
 {
-    switch ((int)(intptr_t)ud) {
+    int k = (int)(intptr_t)ud;
+    if (k >= IR_SRC0) {
+        int src = song.in_src[k - IR_SRC0];
+        snprintf(v, (size_t)n, "%s%s", mcr_src_name(src), mcr_src_present(src, in_chans) ? "" : "   NOT ON THIS INTERFACE");
+        return;
+    }
+    switch (k) {
+    case IR_MULTI:
+        if (!song.multichannel)
+            snprintf(v, (size_t)n, "OFF   MIX ON OUT CH, INPUT FROM IN CH");
+        else
+            snprintf(v, (size_t)n, "ON   1-2 MIX, 3-7 VOICES%s", out_chans > 2 ? "" : "   (MIX ONLY HERE)");
+        break;
     case IR_ROUTE: snprintf(v, (size_t)n, "%s", in_route_name(song.in_route)); break;
     case IR_TARGET: snprintf(v, (size_t)n, "%s", in_target_name(song.in_target)); break;
     case IR_DEPTH: snprintf(v, (size_t)n, "%d", song.in_depth); break;
@@ -578,7 +594,11 @@ static void in_value(char *v, int n, void *ud)
 static void in_adjust(int dir, void *ud)
 {
     ui_lock();
-    switch ((int)(intptr_t)ud) {
+    int k = (int)(intptr_t)ud;
+    if (k >= IR_SRC0)
+        song.in_src[k - IR_SRC0] = wrap(song.in_src[k - IR_SRC0] + dir, NINSRC);
+    switch (k) {
+    case IR_MULTI: song.multichannel = !song.multichannel; break;
     case IR_ROUTE: song.in_route = wrap(song.in_route + dir, NINROUTE); break;
     case IR_TARGET: song.in_target = wrap(song.in_target + dir, NINTARGET); break;
     case IR_DEPTH: song.in_depth = clampi(song.in_depth + dir * 5, 0, 100); break;
@@ -595,16 +615,30 @@ static void in_route_press(void *ud) /* A: off, or back to every FM voice */
     changed = 1;
     ui_unlock();
 }
-static const UapRow in_rows[NIROW] = {
-    {"ROUTE", in_value, in_adjust, in_route_press, (void *)(intptr_t)IR_ROUTE},
-    {"TARGET", in_value, in_adjust, NULL, (void *)(intptr_t)IR_TARGET},
-    {"DEPTH", in_value, in_adjust, NULL, (void *)(intptr_t)IR_DEPTH},
-    {"GAIN", in_value, in_adjust, NULL, (void *)(intptr_t)IR_GAIN},
+static void in_src_press(void *ud) /* A: off, or the first pair */
+{
+    int v = (int)(intptr_t)ud - IR_SRC0;
+    ui_lock();
+    song.in_src[v] = song.in_src[v] == MCR_SRC_OFF ? MCR_SRC_PAIR1 : MCR_SRC_OFF;
+    changed = 1;
+    ui_unlock();
+}
+#define ROW(l, k, p) {l, in_value, in_adjust, p, (void *)(intptr_t)(k)}
+static const UapRow in_rows[] = {
+    ROW("MULTICHANNEL", IR_MULTI, NULL), ROW("ROUTE", IR_ROUTE, in_route_press), ROW("TARGET", IR_TARGET, NULL),
+    ROW("DEPTH", IR_DEPTH, NULL),        ROW("GAIN", IR_GAIN, NULL),
 };
+static const UapRow in_rows_mc[] = {
+    ROW("MULTICHANNEL", IR_MULTI, NULL),        ROW("SUB IN", IR_SRC0 + V_SUB, in_src_press),
+    ROW("KICK IN", IR_SRC0 + V_KICK, in_src_press), ROW("SNARE IN", IR_SRC0 + V_SNARE, in_src_press),
+    ROW("PERC IN", IR_SRC0 + V_PERC, in_src_press), ROW("TARGET", IR_TARGET, NULL),
+    ROW("DEPTH", IR_DEPTH, NULL),               ROW("GAIN", IR_GAIN, NULL),
+};
+#undef ROW
 const UapRow *ui_input_rows(int *n)
 {
-    *n = NIROW;
-    return in_rows;
+    *n = song.multichannel ? (int)(sizeof in_rows_mc / sizeof *in_rows_mc) : (int)(sizeof in_rows / sizeof *in_rows);
+    return song.multichannel ? in_rows_mc : in_rows;
 }
 int ui_held(int b) { return b >= 0 && b < BTN_COUNT && held[b]; }
 

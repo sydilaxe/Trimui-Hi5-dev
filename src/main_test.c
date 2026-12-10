@@ -15,6 +15,7 @@
 #include "gfx.h"
 #include "hi5midi.h"
 #include "link.h" /* brickio's */
+#include "mcroute.h"
 #include "perflog.h"
 #include "ringleds.h"
 #include "sync.h"
@@ -299,6 +300,212 @@ static double rms_diff(const float *a, const float *b, int n)
     return sqrt(d / (2 * n));
 }
 
+/* ---- MULTICHANNEL (brickio 0.7.2's process_mc, mcroute.c) */
+/* one callback's worth through the table, as bk_process does it, for the routing alone: the input taken
+ * apart, a known mix and known lanes put on the output */
+static int near(float a, float b) { return fabsf(a - b) < 1e-6f; }
+static int test_routing(void)
+{
+    enum { F = 16 };
+    static float in[F * MCR_MAXCH], out[F * 32], mix[2 * F], lanes[MCR_NV * F], st[2 * F];
+    static float vb[MCR_NV][MCR_MAXFR];
+    float *const vin[MCR_NV] = {vb[0], vb[1], vb[2], vb[3], vb[4]};
+    int on[MCR_NV];
+    for (int i = 0; i < F; i++) {
+        mix[2 * i] = 0.25f, mix[2 * i + 1] = -0.25f;
+        for (int v = 0; v < MCR_NV; v++)
+            lanes[i * MCR_NV + v] = 0.1f * (v + 1); /* SUB 0.1 ... HAT 0.5 */
+    }
+    McRoute r;
+    int src[MCR_NV] = {0};
+    int ok_off = 1, ok_lay = 1, ok_in = 1, ok_past = 1;
+
+    /* off: the mix on the pop-up's pair, exactly as brickio's emit; nothing else */
+    int pairs[][3] = {{2, 0, 0}, {4, 1, 2}, {8, 3, 6}, {4, 3, 0} /* a pair it hasn't: 1-2 */};
+    for (int k = 0; k < 4; k++) {
+        int ch = pairs[k][0];
+        mcr_build(&r, 0, src, 0, pairs[k][1]);
+        memset(out, 0, sizeof out);
+        mcr_outputs(&r, mix, lanes, out, ch, F);
+        for (int i = 0; i < F; i++)
+            for (int c = 0; c < ch; c++) {
+                float want = c == pairs[k][2] ? 0.25f : c == pairs[k][2] + 1 ? -0.25f : 0.f;
+                ok_off &= near(out[i * ch + c], want);
+            }
+    }
+    mcr_build(&r, 0, src, 0, 0); /* mono out: the two sides' mean */
+    memset(out, 0, sizeof out);
+    mcr_outputs(&r, mix, lanes, out, 1, F);
+    ok_off &= near(out[0], 0.f) && near(out[F - 1], 0.f);
+
+    /* on: 1-2 the mix, 3-7 the voices, on 2, 4 and 8 channels: a lane past out_ch is dropped, nothing
+     * written past out_ch (the guard band after it stays at its marker) */
+    int chans[] = {2, 4, 8};
+    for (int k = 0; k < 3; k++) {
+        int ch = chans[k];
+        mcr_build(&r, 1, src, 0, 3);
+        for (int i = 0; i < F * 32; i++)
+            out[i] = 0.f;
+        for (int i = F * ch; i < F * 32; i++)
+            out[i] = 9.f;
+        mcr_outputs(&r, mix, lanes, out, ch, F);
+        for (int i = 0; i < F; i++)
+            for (int c = 0; c < ch; c++) {
+                float want = c == 0 ? 0.25f : c == 1 ? -0.25f : c - 2 < MCR_NV ? 0.1f * (c - 1) : 0.f;
+                ok_lay &= near(out[i * ch + c], want);
+            }
+        for (int i = F * ch; i < F * 32; i++)
+            ok_past &= out[i] == 9.f;
+    }
+    printf("multichannel out: off, the mix on the chosen pair %d; on, 1-2 the mix and 3-7 the voices on 2, 4, 8 "
+           "channels %d, nothing past out_ch %d\n",
+           ok_off, ok_lay, ok_past);
+
+    /* the input: off, the chosen pair (mono into both, a pair it hasn't the first); on, each voice's own,
+     * mono or pair, silent past in_ch, a pair with only its first channel that one alone */
+    for (int i = 0; i < F; i++)
+        for (int c = 0; c < MCR_MAXCH; c++)
+            in[i * MCR_MAXCH + c] = (float)(c + 1); /* channel n reads n */
+    mcr_build(&r, 0, src, 2, 0);
+    mcr_inputs(&r, in, 8, F, st, vin, on);
+    ok_in &= st[0] == 5.f && st[1] == 6.f;
+    mcr_build(&r, 0, src, 2, 0);
+    mcr_inputs(&r, in, 4, F, st, vin, on); /* (in 4 channels the layout reads as 4 a frame) */
+    ok_in &= st[0] == 1.f && st[1] == 2.f;
+    mcr_inputs(&r, in, 1, F, st, vin, on);
+    ok_in &= st[0] == 1.f && st[1] == 1.f;
+    int msrc[MCR_NV] = {MCR_SRC_MONO1 + 2, MCR_SRC_PAIR1 + 2, MCR_SRC_OFF, MCR_SRC_MONO1 + 7, MCR_SRC_PAIR1};
+    mcr_build(&r, 1, msrc, 0, 0); /* SUB IN 3, KICK IN 5-6, SNARE off, PERC IN 8, the hat's ignored */
+    mcr_inputs(&r, in, 8, F, st, vin, on);
+    ok_in &= on[0] && vin[0][F - 1] == 3.f && on[1] && vin[1][0] == 5.5f && !on[2] && on[3] && vin[3][0] == 8.f && !on[4];
+    mcr_inputs(&r, in, 4, F, st, vin, on); /* 4 channels: 5-6 and 8 aren't there */
+    int past = on[0] && !on[1] && !on[3];
+    mcr_inputs(&r, in, 5, F, st, vin, on); /* 5 channels: 5-6 reads 5 alone */
+    past &= on[1] && vin[1][0] == 5.f;
+    mcr_inputs(&r, in, 0, F, st, vin, on);
+    past &= !on[0] && !on[1] && !on[3];
+    int names = !strcmp(mcr_src_name(MCR_SRC_PAIR1 + 3), "IN 7-8") && !strcmp(mcr_src_name(MCR_SRC_MONO1), "IN 1") &&
+                mcr_src_present(MCR_SRC_PAIR1 + 1, 4) && !mcr_src_present(MCR_SRC_PAIR1 + 2, 4) &&
+                mcr_src_present(MCR_SRC_OFF, 0);
+    printf("multichannel in: off the chosen pair %d; on, mono and pair inputs %d, past in_ch silent %d, names %d\n", ok_in,
+           ok_in, past, names);
+
+    /* the table handed over: the first at once, the next once the audio thread has taken the last */
+    McRoute a, b;
+    mcr_build(&a, 1, msrc, 0, 0);
+    mcr_build(&b, 0, src, 1, 1);
+    mcr_publish(&a);
+    int handed = mcr_acquire()->multichannel == 1;
+    handed &= mcr_publish(&b) && mcr_acquire()->multichannel == 0 && mcr_acquire()->in_pair == 1;
+    handed &= mcr_publish(&a); /* taken: the other slot is free */
+    int held = !mcr_publish(&b); /* not taken yet: wait */
+    handed &= mcr_acquire()->multichannel == 1 && mcr_publish(&b) && mcr_acquire()->multichannel == 0;
+    printf("multichannel table: handed over %d, held while in use %d\n", handed, held);
+    return ok_off && ok_lay && ok_past && ok_in && past && names && handed && held;
+}
+
+/* the engine with MULTICHANNEL: each FM voice's own input, and the voices alone on their lanes */
+static void kick_mc(const float *const vin[NV], const int on[NV], float *o, float *lanes)
+{
+    static float quiet[2 * RATE];
+    engine_set_playing(0);
+    for (int i = 0; i < 4; i++)
+        engine_render_io(NULL, quiet, RATE);
+    engine_audition(V_KICK);
+    engine_render_mc(vin, on, o, lanes, IN_FR);
+}
+static int test_multichannel(const char *out)
+{
+    char path[512];
+    static float in[2 * IN_FR], mono[IN_FR], ref[2 * IN_FR], got[2 * IN_FR], lanes[NV * IN_FR];
+    for (int i = 0; i < IN_FR; i++) {
+        in[2 * i] = in[2 * i + 1] = 0.5f * sinf(6.2831853f * 330.f * i / RATE);
+        mono[i] = 0.5f * (in[2 * i] + in[2 * i + 1]);
+    }
+    const float *vin[NV] = {mono, mono, mono, mono, mono};
+    int none[NV] = {0}, kick[NV] = {0}, snare[NV] = {0};
+    kick[V_KICK] = 1, snare[V_SNARE] = 1;
+    song_default();
+    for (int v = 0; v < NV; v++)
+        song.param[v][P_NOISE] = 0, song.send[v] = 0;
+    song.in_depth = 60;
+    /* no input: the mix is engine_render_io's, sample for sample, lanes or not */
+    kick_with_input(NULL, ref);
+    kick_mc(vin, none, got, NULL);
+    int same = !memcmp(ref, got, sizeof ref);
+    kick_mc(vin, none, got, lanes);
+    same &= !memcmp(ref, got, sizeof ref);
+    /* the kick's lane carries the kick, the others nothing (only the kick sounds) */
+    double e[NV] = {0};
+    for (int i = 0; i < IN_FR; i++)
+        for (int v = 0; v < NV; v++)
+            e[v] += (double)lanes[i * NV + v] * lanes[i * NV + v];
+    int lane_ok = e[V_KICK] > 1.0 && e[V_SUB] == 0 && e[V_SNARE] == 0 && e[V_PERC] == 0 && e[V_HAT] == 0;
+    /* the kick's own input: as ROUTE KICK did with the same signal, for every target; the snare's: the kick
+     * untouched */
+    int as_route = 1;
+    for (int t = 0; t < NINTARGET; t++) {
+        song.in_target = t;
+        song.in_route = IN_KICK;
+        kick_with_input(in, ref);
+        song.in_route = IN_OFF;
+        kick_mc(vin, kick, got, NULL);
+        as_route &= !memcmp(ref, got, sizeof ref) && rms_diff(ref, got, IN_FR) == 0.0;
+    }
+    song.in_target = INT_CARRIER;
+    kick_with_input(NULL, ref);
+    kick_mc(vin, snare, got, NULL);
+    int other = !memcmp(ref, got, sizeof ref);
+    printf("multichannel engine: no input the same sound %d, the kick on its own lane %d, the kick's input as ROUTE KICK "
+           "%d, the snare's leaves the kick %d\n",
+           same, lane_ok, as_route, other);
+
+    /* saved with the song; a v0.0.12 save (no multichannel settings) loads with it off */
+    song_default();
+    song.multichannel = 1, song.in_src[V_SUB] = MCR_SRC_PAIR1 + 1, song.in_src[V_PERC] = MCR_SRC_MONO1 + 7;
+    snprintf(path, sizeof path, "%s/multichannel.sav", out);
+    song_save(path);
+    song_default();
+    int kept = song_load(path) && song.multichannel == 1 && song.in_src[V_SUB] == MCR_SRC_PAIR1 + 1 &&
+               song.in_src[V_PERC] == MCR_SRC_MONO1 + 7 && song.in_src[V_KICK] == 0;
+    song_default();
+    song.magic = 0x4849350bu;
+    song.in_route = IN_SNARE;
+    snprintf(path, sizeof path, "%s/v12.sav", out);
+    FILE *sf = fopen(path, "wb");
+    fwrite(&song, SONG_V11_SIZE, 1, sf);
+    fclose(sf);
+    song.multichannel = 1;
+    int old = song_load(path) && !song.multichannel && song.in_route == IN_SNARE && !song.in_src[V_KICK];
+    /* the rows: MULTICHANNEL on puts each FM voice's input in ROUTE's place, "NOT ON THIS INTERFACE" past
+     * the input's channels */
+    song_default();
+    int nr;
+    const UapRow *ir = ui_input_rows(&nr);
+    ir[0].adjust(+1, ir[0].ud);
+    ir = ui_input_rows(&nr);
+    int rows = song.multichannel && nr == 8 && !strcmp(ir[1].label, "SUB IN") && !strcmp(ir[4].label, "PERC IN");
+    ir[2].press(ir[2].ud); /* KICK IN: OFF -> IN 1-2 */
+    ir[1].adjust(-1, ir[1].ud); /* SUB IN: OFF -> IN 7-8 */
+    rows &= song.in_src[V_KICK] == MCR_SRC_PAIR1 && song.in_src[V_SUB] == MCR_SRC_PAIR1 + 3;
+    char v[80];
+    ui_set_channels(2, 2);
+    ir[1].value(v, sizeof v, ir[1].ud);
+    rows &= !strcmp(v, "IN 7-8   NOT ON THIS INTERFACE");
+    ir[2].value(v, sizeof v, ir[2].ud);
+    rows &= !strcmp(v, "IN 1-2");
+    ui_set_channels(8, 8);
+    ir[1].value(v, sizeof v, ir[1].ud);
+    rows &= !strcmp(v, "IN 7-8");
+    ir[0].adjust(+1, ir[0].ud);
+    ir = ui_input_rows(&nr);
+    rows &= !song.multichannel && nr == 5 && !strcmp(ir[1].label, "ROUTE");
+    ui_set_channels(2, 2);
+    song_default();
+    printf("multichannel saved: kept %d, a v0.0.12 save loads with it off %d; rows %d\n", kept, old, rows);
+    return test_routing() && same && lane_ok && as_route && other && kept && old && rows;
+}
+
 static void test_audio_input(const char *out, uint32_t *fb)
 {
     (void)fb;
@@ -410,21 +617,22 @@ static void test_audio_input(const char *out, uint32_t *fb)
     ui_button(BTN_R2, 0);
     int closed = !fake_open && fake_toggles == 2 && song.sweep_rate == sweep && !memcmp(&c0, &song.cell[0][0], sizeof c0);
     int nr;
-    const UapRow *ir = ui_input_rows(&nr);
-    ir[0].adjust(+1, ir[0].ud); /* ROUTE: OFF -> ALL FM */
-    ir[1].adjust(+1, ir[1].ud); /* TARGET: CARRIER -> MODULATOR */
-    ir[2].adjust(+1, ir[2].ud), ir[2].adjust(+1, ir[2].ud); /* DEPTH 40 -> 50 */
-    int routed = nr == 4 && song.in_route == IN_ALL && song.in_target == INT_MODULATOR && song.in_depth == 50;
-    ir[0].press(ir[0].ud);
+    const UapRow *ir = ui_input_rows(&nr); /* MULTICHANNEL (off), ROUTE, TARGET, DEPTH, GAIN */
+    ir[1].adjust(+1, ir[1].ud); /* ROUTE: OFF -> ALL FM */
+    ir[2].adjust(+1, ir[2].ud); /* TARGET: CARRIER -> MODULATOR */
+    ir[3].adjust(+1, ir[3].ud), ir[3].adjust(+1, ir[3].ud); /* DEPTH 40 -> 50 */
+    int routed = nr == 5 && !strcmp(ir[0].label, "MULTICHANNEL") && song.in_route == IN_ALL &&
+                 song.in_target == INT_MODULATOR && song.in_depth == 50;
+    ir[1].press(ir[1].ud);
     int off = song.in_route == IN_OFF;
-    ir[0].press(ir[0].ud);
+    ir[1].press(ir[1].ud);
     routed &= off && song.in_route == IN_ALL;
     live.in_meter = 0.5f;
     ui_tick(10);
     char v[64];
-    ir[3].value(v, sizeof v, ir[3].ud);
+    ir[4].value(v, sizeof v, ir[4].ud);
     int level = !strcmp(v, "+0 DB   LEVEL -6 DB");
-    ir[0].value(v, sizeof v, ir[0].ud);
+    ir[1].value(v, sizeof v, ir[1].ud);
     level &= !strcmp(v, in_route_name(IN_ALL));
     printf("audio page: brickio's pop-up, R2+SELECT opens it %d, closes it %d, punch-in let go %d, without brickio "
            "nothing %d, input rows %d, level shown %d\n",
@@ -433,6 +641,7 @@ static void test_audio_input(const char *out, uint32_t *fb)
     ui_set_audio_popup(NULL, NULL);
     live.in_meter = 0.f;
     song_default();
+    all_ok &= test_multichannel(out);
     printf("audio input, all: %d\n", all_ok);
 }
 

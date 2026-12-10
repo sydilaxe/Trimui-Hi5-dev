@@ -243,7 +243,7 @@ input (or one for the output and another for the input, on a hub), feed it a syn
 voice, and it modulates the drums as they play.
 
 **Hold MENU** (or press **R2 + SELECT**), on any page, to open the audio pop-up over it: brickio's,
-the same in every sydilaxe app, with HI5's own rows under **INPUT INTO THE FM VOICES**. The music
+the same in every sydilaxe app, with HI5's own rows under **MULTICHANNEL, INPUT INTO THE FM VOICES**. The music
 keeps playing, and START still starts and stops it. Up / down picks a row, left / right (or Y / X)
 changes it, A presses it, and B, MENU or R2 + SELECT again closes it. Below the rows it shows what
 runs: the path, the hardware's format, the latency, dropouts and underruns.
@@ -251,24 +251,32 @@ runs: the path, the hardware's format, the latency, dropouts and underruns.
 | Row | Does |
 | --- | --- |
 | OUTPUT, INPUT | The device each way: AUTO (a USB interface first, the speaker without one), or one by name. Kept in `audio.txt` across restarts and hot-plugs |
-| OUT CH, IN CH | The channel pair of a multichannel interface (1-2, 3-4 ...) |
+| OUT CH, IN CH | The channel pair of a multichannel interface (1-2, 3-4 ...), with MULTICHANNEL off |
+| CLOCK | The clock source of an interface that has more than one (the MCHStreamer: INTERNAL or ADAT), kept for it. Only shown for such an interface; "CLOCK ... NOT LOCKED" shows on screen when the source isn't locked |
 | BUFFER | AUTO (from 64 frames, growing if the interface can't keep up, remembered for it) or 32-2048 frames, with the delay it makes |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
 | AUDIO MODE, DRIVER, WI-FI | brickio's: the processor at full speed for the audio, the newer USB audio driver or the built-in one (both from the next start), Wi-Fi on or off. See [its README](https://github.com/sydilaxe/Brickio-dev) |
-| ROUTE | Where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
-| TARGET | What it modulates in each voice it reaches: **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero) |
+| MULTICHANNEL | **OFF** (the default): the mix on the OUT CH pair and the input from the IN CH pair, as before. **ON**: out 1-2 the mix, 3-7 SUB, KICK, SNARE, PERC and HAT, each alone and mono (post-fader, before the pan, through MASTER; each stays in the mix too), and each FM voice takes its own input (the rows below). On an interface with fewer outputs, the voices it hasn't the channels for are only in the mix; on the speaker or a stereo interface the sound is the mix, as with OFF |
+| SUB IN, KICK IN, SNARE IN, PERC IN | With MULTICHANNEL on, in ROUTE's place: each FM voice's own input, OFF, a mono channel (IN 1 to IN 8) or a pair (IN 1-2 to IN 7-8, its two sides mixed). A toggles OFF / IN 1-2. An input the interface hasn't says NOT ON THIS INTERFACE and is silent (a pair with only its first channel there takes that one) |
+| ROUTE | With MULTICHANNEL off: where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
+| TARGET | What it modulates in each voice it reaches (with MULTICHANNEL on too, for every voice's input): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero) |
 | DEPTH | How much, 0-100, in steps of 5 |
 | GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
 
 The input modulates the drums only while they sound: each hit takes on the input as it is at that
-moment, and between hits nothing of it is heard. ROUTE, TARGET, DEPTH and GAIN are saved with the
-song (`hi5.sav`); a song saved before has the input OFF. ROUTE and DEPTH also have MIDI CCs (116, 117).
+moment, and between hits nothing of it is heard. MULTICHANNEL, the voices' inputs, ROUTE, TARGET, DEPTH and
+GAIN are saved with the song (`hi5.sav`); a song saved before has the input OFF and MULTICHANNEL off. ROUTE and
+DEPTH also have MIDI CCs (116, 117); ROUTE's does nothing while MULTICHANNEL is on.
 Without an input open, the drums are as they were.
+
+An interface with more channels in a second USB configuration (the MixPre-6 II: 8 in / 4 out in its USB 2
+mode) is moved to it with `HI5_USBCONFIG=more` in `launch.sh`.
 
 Settings in `launch.sh`: `HI5_INPUT=<name>` picks the input by name, `HI5_INPUT=off` opens none (a USB
 output then plays from brickio's playback-only thread, the least delay); `HI5_AUDIO_PATH=sdl` goes back
-to SDL's own device in 16 bits, as before brickio, with no input and no audio pop-up (holding MENU says it
-needs brickio; the input rows' settings stay in the song). brickio's own settings, with the `HI5_` prefix (`HI5_DIRECT`, `HI5_DUPLEX`,
+to SDL's own device in 16 bits, as before brickio, with no input, no multichannel and no audio pop-up (holding
+MENU says it needs brickio; the input rows' settings stay in the song). An interface's clock source is
+`clock@<vendor:product>=internal|adat` in `audio.txt` (the CLOCK row writes it). brickio's own settings, with the `HI5_` prefix (`HI5_DIRECT`, `HI5_DUPLEX`,
 `HI5_TUNE`, `HI5_DRIVER` ...), are in [its README](https://github.com/sydilaxe/Brickio-dev#settings-in-launchsh-with-the-apps-prefix).
 brickio loads a newer USB audio driver for the Brick's kernel (`snd-usb-audio-bk.ko`, in the app
 folder) and moves the interfaces to it; `HI5_DRIVER=builtin` keeps the built-in one, and a run that

@@ -13,6 +13,17 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New: multichannel out and an input for each voice (brickio 0.7.2)**
+- **MULTICHANNEL** on the audio pop-up (hold MENU, or R2 + SELECT), off by default: on, out 1-2 carry the mix and
+  3-7 SUB, KICK, SNARE, PERC and HAT, each alone in mono, for a mixer or a recorder; each stays in the mix too.
+- With it on, each FM voice takes its own input (SUB IN, KICK IN, SNARE IN, PERC IN): off, a mono channel 1-8 or a
+  pair 1-2 to 7-8. An input the interface hasn't says NOT ON THIS INTERFACE.
+- Off, or on the speaker or a stereo interface, the sound is exactly as before.
+- brickio 0.7.2: the MCHStreamer's clock source (a CLOCK row, and "CLOCK ... NOT LOCKED" on screen), settings for
+  the MCHStreamer ADAT, MixPre-6 II, bluebox and OP-Z out of the box, high-speed interfaces kept on the built-in
+  driver, and a fixed newer USB audio driver (no more "open: Invalid argument" on high-speed interfaces).
+  `HI5_USBCONFIG=more` moves the MixPre-6 II to its 8 in / 4 out mode.
+
 **New: the audio input into the FM voices, through brickio**
 - The sound now goes through brickio, the sydilaxe apps' shared USB audio: a USB interface straight through ALSA
   from a real-time thread, in float, at 64 frames by default (about 3 ms out).
