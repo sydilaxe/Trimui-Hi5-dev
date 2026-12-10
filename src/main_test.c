@@ -304,19 +304,20 @@ static double rms_diff(const float *a, const float *b, int n)
 /* one callback's worth through the table, as bk_process does it, for the routing alone: the input taken
  * apart, a known mix and known lanes put on the output */
 static int near(float a, float b) { return fabsf(a - b) < 1e-6f; }
-static int test_routing(void)
+static int test_routing(const char *outdir)
 {
     enum { F = 16 };
-    static float in[F * MCR_MAXCH], out[F * 32], mix[2 * F], lanes[MCR_NV * F], st[2 * F];
+    static float in[F * MCR_MAXCH], out[F * 32], mix[2 * F], lanes[MCR_NLANE * F], st[2 * F];
     static float vb[MCR_NV][MCR_MAXFR];
     float *const vin[MCR_NV] = {vb[0], vb[1], vb[2], vb[3], vb[4]};
     int on[MCR_NV];
     for (int i = 0; i < F; i++) {
         mix[2 * i] = 0.25f, mix[2 * i + 1] = -0.25f;
-        for (int v = 0; v < MCR_NV; v++)
-            lanes[i * MCR_NV + v] = 0.1f * (v + 1); /* SUB 0.1 ... HAT 0.5 */
+        for (int l = 0; l < MCR_NLANE; l++)
+            lanes[i * MCR_NLANE + l] = 0.1f * (l + 1); /* SUB 0.1 ... HAT 0.5, the reverb 0.6 */
     }
     McRoute r;
+    McSettings off = {0, 0}, onmc = {1, 0}, onleave = {1, 1};
     int src[MCR_NV] = {0};
     int ok_off = 1, ok_lay = 1, ok_in = 1, ok_past = 1;
 
@@ -324,7 +325,7 @@ static int test_routing(void)
     int pairs[][3] = {{2, 0, 0}, {4, 1, 2}, {8, 3, 6}, {4, 3, 0} /* a pair it hasn't: 1-2 */};
     for (int k = 0; k < 4; k++) {
         int ch = pairs[k][0];
-        mcr_build(&r, 0, src, 0, pairs[k][1]);
+        mcr_build(&r, &off, src, 0, pairs[k][1]);
         memset(out, 0, sizeof out);
         mcr_outputs(&r, mix, lanes, out, ch, F);
         for (int i = 0; i < F; i++)
@@ -333,49 +334,52 @@ static int test_routing(void)
                 ok_off &= near(out[i * ch + c], want);
             }
     }
-    mcr_build(&r, 0, src, 0, 0); /* mono out: the two sides' mean */
+    mcr_build(&r, &off, src, 0, 0); /* mono out: the two sides' mean */
     memset(out, 0, sizeof out);
     mcr_outputs(&r, mix, lanes, out, 1, F);
-    ok_off &= near(out[0], 0.f) && near(out[F - 1], 0.f);
+    ok_off &= near(out[0], 0.f) && near(out[F - 1], 0.f) && !mcr_lanes_here(&r, 8) && !mcr_leave(&r, 8);
 
-    /* on: 1-2 the mix, 3-7 the voices, on 2, 4 and 8 channels: a lane past out_ch is dropped, nothing
-     * written past out_ch (the guard band after it stays at its marker) */
+    /* on: 1-2 the mix, 3-7 the voices, 8 the reverb, on 2, 4 and 8 channels: a lane past out_ch is dropped,
+     * nothing written past out_ch (the guard band after it stays at its marker) */
     int chans[] = {2, 4, 8};
     for (int k = 0; k < 3; k++) {
         int ch = chans[k];
-        mcr_build(&r, 1, src, 0, 3);
+        mcr_build(&r, &onmc, src, 0, 3);
         for (int i = 0; i < F * 32; i++)
-            out[i] = 0.f;
-        for (int i = F * ch; i < F * 32; i++)
-            out[i] = 9.f;
+            out[i] = i < F * ch ? 0.f : 9.f;
         mcr_outputs(&r, mix, lanes, out, ch, F);
         for (int i = 0; i < F; i++)
             for (int c = 0; c < ch; c++) {
-                float want = c == 0 ? 0.25f : c == 1 ? -0.25f : c - 2 < MCR_NV ? 0.1f * (c - 1) : 0.f;
+                float want = c == 0 ? 0.25f : c == 1 ? -0.25f : 0.1f * (c - 1);
                 ok_lay &= near(out[i * ch + c], want);
             }
         for (int i = F * ch; i < F * 32; i++)
             ok_past &= out[i] == 9.f;
     }
-    printf("multichannel out: off, the mix on the chosen pair %d; on, 1-2 the mix and 3-7 the voices on 2, 4, 8 "
-           "channels %d, nothing past out_ch %d\n",
-           ok_off, ok_lay, ok_past);
+    /* the lanes out of the mix: only those the interface has, only with SENT ONES IN MIX off */
+    mcr_build(&r, &onmc, src, 0, 0);
+    int leave = !mcr_leave(&r, 8) && mcr_lanes_here(&r, 4) == 3u && mcr_lanes_here(&r, 2) == 0 && mcr_lanes_here(&r, 12) == 0x3fu;
+    mcr_build(&r, &onleave, src, 0, 0);
+    leave &= mcr_leave(&r, 2) == 0 && mcr_leave(&r, 4) == 3u && mcr_leave(&r, 7) == 0x1fu && mcr_leave(&r, 8) == 0x3fu;
+    printf("multichannel out: off, the mix on the chosen pair %d; on, 1-2 the mix, 3-7 the voices and 8 the reverb "
+           "on 2, 4, 8 channels %d, nothing past out_ch %d, out of the mix only where they have a channel %d\n",
+           ok_off, ok_lay, ok_past, leave);
 
     /* the input: off, the chosen pair (mono into both, a pair it hasn't the first); on, each voice's own,
-     * mono or pair, silent past in_ch, a pair with only its first channel that one alone */
+     * mono or pair, silent past in_ch, a pair with only its first channel that one alone; another voice is
+     * the engine's (no input here) */
     for (int i = 0; i < F; i++)
         for (int c = 0; c < MCR_MAXCH; c++)
             in[i * MCR_MAXCH + c] = (float)(c + 1); /* channel n reads n */
-    mcr_build(&r, 0, src, 2, 0);
+    mcr_build(&r, &off, src, 2, 0);
     mcr_inputs(&r, in, 8, F, st, vin, on);
     ok_in &= st[0] == 5.f && st[1] == 6.f;
-    mcr_build(&r, 0, src, 2, 0);
     mcr_inputs(&r, in, 4, F, st, vin, on); /* (in 4 channels the layout reads as 4 a frame) */
     ok_in &= st[0] == 1.f && st[1] == 2.f;
     mcr_inputs(&r, in, 1, F, st, vin, on);
     ok_in &= st[0] == 1.f && st[1] == 1.f;
-    int msrc[MCR_NV] = {MCR_SRC_MONO1 + 2, MCR_SRC_PAIR1 + 2, MCR_SRC_OFF, MCR_SRC_MONO1 + 7, MCR_SRC_PAIR1};
-    mcr_build(&r, 1, msrc, 0, 0); /* SUB IN 3, KICK IN 5-6, SNARE off, PERC IN 8, the hat's ignored */
+    int msrc[MCR_NV] = {MCR_SRC_MONO1 + 2, MCR_SRC_PAIR1 + 2, MCR_SRC_VOICE1 + 1, MCR_SRC_MONO1 + 7, MCR_SRC_PAIR1};
+    mcr_build(&r, &onmc, msrc, 0, 0); /* SUB IN 3, KICK IN 5-6, SNARE from the KICK, PERC IN 8, the hat's ignored */
     mcr_inputs(&r, in, 8, F, st, vin, on);
     ok_in &= on[0] && vin[0][F - 1] == 3.f && on[1] && vin[1][0] == 5.5f && !on[2] && on[3] && vin[3][0] == 8.f && !on[4];
     mcr_inputs(&r, in, 4, F, st, vin, on); /* 4 channels: 5-6 and 8 aren't there */
@@ -385,39 +389,61 @@ static int test_routing(void)
     mcr_inputs(&r, in, 0, F, st, vin, on);
     past &= !on[0] && !on[1] && !on[3];
     int names = !strcmp(mcr_src_name(MCR_SRC_PAIR1 + 3), "IN 7-8") && !strcmp(mcr_src_name(MCR_SRC_MONO1), "IN 1") &&
-                mcr_src_present(MCR_SRC_PAIR1 + 1, 4) && !mcr_src_present(MCR_SRC_PAIR1 + 2, 4) &&
-                mcr_src_present(MCR_SRC_OFF, 0);
+                !strcmp(mcr_src_name(MCR_SRC_VOICE1 + 3), "PERC") && mcr_src_present(MCR_SRC_PAIR1 + 1, 4) &&
+                !mcr_src_present(MCR_SRC_PAIR1 + 2, 4) && mcr_src_present(MCR_SRC_OFF, 0) &&
+                mcr_src_present(MCR_SRC_VOICE1, 0) && MCR_NSRC == NINSRC && MCR_SRC_VOICE1 == INSRC_VOICE &&
+                MCR_NLANE == NLANE;
     printf("multichannel in: off the chosen pair %d; on, mono and pair inputs %d, past in_ch silent %d, names %d\n", ok_in,
            ok_in, past, names);
 
     /* the table handed over: the first at once, the next once the audio thread has taken the last */
     McRoute a, b;
-    mcr_build(&a, 1, msrc, 0, 0);
-    mcr_build(&b, 0, src, 1, 1);
+    mcr_build(&a, &onmc, msrc, 0, 0);
+    mcr_build(&b, &off, src, 1, 1);
     mcr_publish(&a);
     int handed = mcr_acquire()->multichannel == 1;
     handed &= mcr_publish(&b) && mcr_acquire()->multichannel == 0 && mcr_acquire()->in_pair == 1;
     handed &= mcr_publish(&a); /* taken: the other slot is free */
     int held = !mcr_publish(&b); /* not taken yet: wait */
     handed &= mcr_acquire()->multichannel == 1 && mcr_publish(&b) && mcr_acquire()->multichannel == 0;
-    printf("multichannel table: handed over %d, held while in use %d\n", handed, held);
-    return ok_off && ok_lay && ok_past && ok_in && past && names && handed && held;
+
+    /* routing.txt: kept and read back; no file, the defaults */
+    char path[512];
+    snprintf(path, sizeof path, "%s/routing.txt", outdir);
+    mcr_set.multichannel = 1, mcr_set.leave_mix = 1;
+    int file = mcr_save(path);
+    mcr_set.multichannel = mcr_set.leave_mix = 0;
+    file &= mcr_load(path) && mcr_set.multichannel == 1 && mcr_set.leave_mix == 1;
+    snprintf(path, sizeof path, "%s/no-such-routing.txt", outdir);
+    mcr_set.multichannel = mcr_set.leave_mix = 0;
+    file &= !mcr_load(path) && !mcr_set.multichannel;
+    printf("multichannel table: handed over %d, held while in use %d; routing.txt %d\n", handed, held, file);
+    return ok_off && ok_lay && ok_past && leave && ok_in && past && names && handed && held && file;
 }
 
-/* the engine with MULTICHANNEL: each FM voice's own input, and the voices alone on their lanes */
-static void kick_mc(const float *const vin[NV], const int on[NV], float *o, float *lanes)
+/* the engine with MULTICHANNEL: each FM voice's own modulator, the voices alone on their lanes */
+static void hits_mc(int v1, int v2, const float *const vin[NV], const int on[NV], float *o, float *lanes, unsigned leave)
 {
     static float quiet[2 * RATE];
     engine_set_playing(0);
     for (int i = 0; i < 4; i++)
         engine_render_io(NULL, quiet, RATE);
-    engine_audition(V_KICK);
-    engine_render_mc(vin, on, o, lanes, IN_FR);
+    engine_audition(v1);
+    if (v2 >= 0)
+        engine_audition(v2);
+    engine_render_mc(vin, on, o, lanes, leave, 0, IN_FR);
+}
+static double lane_energy(const float *lanes, int l)
+{
+    double e = 0;
+    for (int i = 0; i < IN_FR; i++)
+        e += (double)lanes[i * NLANE + l] * lanes[i * NLANE + l];
+    return e;
 }
 static int test_multichannel(const char *out)
 {
     char path[512];
-    static float in[2 * IN_FR], mono[IN_FR], ref[2 * IN_FR], got[2 * IN_FR], lanes[NV * IN_FR];
+    static float in[2 * IN_FR], mono[IN_FR], ref[2 * IN_FR], got[2 * IN_FR], lanes[NLANE * IN_FR], lref[NLANE * IN_FR];
     for (int i = 0; i < IN_FR; i++) {
         in[2 * i] = in[2 * i + 1] = 0.5f * sinf(6.2831853f * 330.f * i / RATE);
         mono[i] = 0.5f * (in[2 * i] + in[2 * i + 1]);
@@ -428,46 +454,101 @@ static int test_multichannel(const char *out)
     song_default();
     for (int v = 0; v < NV; v++)
         song.param[v][P_NOISE] = 0, song.send[v] = 0;
-    song.in_depth = 60;
     /* no input: the mix is engine_render_io's, sample for sample, lanes or not */
     kick_with_input(NULL, ref);
-    kick_mc(vin, none, got, NULL);
+    hits_mc(V_KICK, -1, vin, none, got, NULL, 0);
     int same = !memcmp(ref, got, sizeof ref);
-    kick_mc(vin, none, got, lanes);
+    hits_mc(V_KICK, -1, vin, none, got, lanes, 0);
     same &= !memcmp(ref, got, sizeof ref);
-    /* the kick's lane carries the kick, the others nothing (only the kick sounds) */
-    double e[NV] = {0};
-    for (int i = 0; i < IN_FR; i++)
-        for (int v = 0; v < NV; v++)
-            e[v] += (double)lanes[i * NV + v] * lanes[i * NV + v];
-    int lane_ok = e[V_KICK] > 1.0 && e[V_SUB] == 0 && e[V_SNARE] == 0 && e[V_PERC] == 0 && e[V_HAT] == 0;
-    /* the kick's own input: as ROUTE KICK did with the same signal, for every target; the snare's: the kick
-     * untouched */
+    /* the kick's lane carries the kick, the others nothing (only the kick sounds, no reverb send) */
+    int lane_ok = lane_energy(lanes, V_KICK) > 1.0 && lane_energy(lanes, V_SUB) == 0 && lane_energy(lanes, V_SNARE) == 0 &&
+                  lane_energy(lanes, V_PERC) == 0 && lane_energy(lanes, V_HAT) == 0 && lane_energy(lanes, NV) == 0;
+    /* out of the mix: the kick only on its lane */
+    memcpy(lref, lanes, sizeof lanes);
+    hits_mc(V_KICK, -1, vin, none, got, lanes, 1u << V_KICK);
+    double mixe = 0;
+    for (int i = 0; i < 2 * IN_FR; i++)
+        mixe += (double)got[i] * got[i];
+    int left = mixe < 1e-6 && !memcmp(lref, lanes, sizeof lanes);
+    /* the reverb's return on its own lane (the reverb isn't twice the same: its state carries on) */
+    song.send[V_KICK] = 60;
+    hits_mc(V_KICK, -1, vin, none, ref, NULL, 0);
+    hits_mc(V_KICK, -1, vin, none, got, lanes, 0);
+    int verb = lane_energy(lanes, NV) > 0.01;
+    song.send[V_KICK] = 0;
+    /* the kick's own input: as ROUTE KICK did with the same signal (its own target and depth as TARGET and
+     * DEPTH), for every target, RATIO and FEEDBACK too; the snare's: the kick untouched */
     int as_route = 1;
     for (int t = 0; t < NINTARGET; t++) {
-        song.in_target = t;
+        song.in_target = song.in_vtarget[V_KICK] = t;
+        song.in_depth = song.in_vdepth[V_KICK] = 60;
         song.in_route = IN_KICK;
         kick_with_input(in, ref);
         song.in_route = IN_OFF;
-        kick_mc(vin, kick, got, NULL);
-        as_route &= !memcmp(ref, got, sizeof ref) && rms_diff(ref, got, IN_FR) == 0.0;
+        hits_mc(V_KICK, -1, vin, kick, got, NULL, 0);
+        as_route &= !memcmp(ref, got, sizeof ref);
     }
-    song.in_target = INT_CARRIER;
+    song.in_target = song.in_vtarget[V_KICK] = INT_CARRIER;
     kick_with_input(NULL, ref);
-    kick_mc(vin, snare, got, NULL);
+    hits_mc(V_KICK, -1, vin, snare, got, NULL, 0);
     int other = !memcmp(ref, got, sizeof ref);
-    printf("multichannel engine: no input the same sound %d, the kick on its own lane %d, the kick's input as ROUTE KICK "
-           "%d, the snare's leaves the kick %d\n",
-           same, lane_ok, as_route, other);
+    /* voice-to-voice FM: the snare modulated by the kick changes the snare; with the kick silent, nothing */
+    song.in_vtarget[V_SNARE] = INT_CARRIER, song.in_vdepth[V_SNARE] = 80;
+    hits_mc(V_KICK, V_SNARE, vin, none, got, lref, 0);
+    song.in_src[V_SNARE] = INSRC_VOICE + V_KICK;
+    hits_mc(V_KICK, V_SNARE, vin, none, got, lanes, 0);
+    double d = 0;
+    for (int i = 0; i < IN_FR; i++)
+        d += fabs(lanes[i * NLANE + V_SNARE] - lref[i * NLANE + V_SNARE]);
+    int xfm = d > 1.0;
+    for (int i = 0; i < IN_FR; i++) /* (the kick itself untouched) */
+        xfm &= lanes[i * NLANE + V_KICK] == lref[i * NLANE + V_KICK];
+    hits_mc(V_SNARE, -1, vin, none, got, lanes, 0);
+    song.in_src[V_SNARE] = 0;
+    hits_mc(V_SNARE, -1, vin, none, ref, lref, 0);
+    int silent_mod = !memcmp(ref, got, sizeof ref);
+    printf("multichannel engine: no input the same sound %d, the kick on its own lane %d, out of the mix %d, the reverb "
+           "on its own %d, the kick's input as ROUTE KICK %d, the snare's leaves the kick %d, the kick into the snare %d, "
+           "a silent one nothing %d\n",
+           same, lane_ok, left, verb, as_route, other, xfm, silent_mod);
 
-    /* saved with the song; a v0.0.12 save (no multichannel settings) loads with it off */
+    /* MONO + CLOCK: with the clock on its own lane (out 8 there) the mix stays stereo; without, as before */
     song_default();
-    song.multichannel = 1, song.in_src[V_SUB] = MCR_SRC_PAIR1 + 1, song.in_src[V_PERC] = MCR_SRC_MONO1 + 7;
+    song.out_mode = OUT_MONO_CLOCK, song.clk_side = 0;
+    static float clk_lanes[NLANE * 4800], clk_mix[2 * 4800];
+    engine_set_position(0.0);
+    engine_set_playing(1);
+    int pulses = 0, r_clockish = 1, r_free = 0;
+    for (int b = 0; b < 20; b++) {
+        engine_render_mc(vin, none, clk_mix, clk_lanes, 0, 1, 4800);
+        for (int i = 0; i < 4800; i++) {
+            pulses += clk_lanes[i * NLANE + NV] > 0.9f;
+            r_free |= clk_mix[2 * i + 1] != 0.f && fabsf(clk_mix[2 * i + 1] - 0.95f * 32000.f / 32768.f) > 1e-4f;
+        }
+    }
+    int pulses_old = 0;
+    for (int b = 0; b < 20; b++) {
+        engine_render_mc(vin, none, clk_mix, clk_lanes, 0, 0, 4800);
+        for (int i = 0; i < 4800; i++) {
+            float r = clk_mix[2 * i + 1];
+            pulses_old += r > 0.9f;
+            r_clockish &= r == 0.f || fabsf(r - 0.95f * 32000.f / 32768.f) < 1e-4f;
+        }
+    }
+    engine_set_playing(0);
+    int clock = pulses > 0 && r_free && pulses_old > 0 && r_clockish && engine_mono_clock();
+    printf("multichannel clock: on out 8 %d pulses, the mix stereo %d; without out 8 on the mix's side as before %d (%d)\n",
+           pulses > 0, r_free, pulses_old > 0 && r_clockish, clock);
+
+    /* saved with the song; a v0.0.12 save (no per-voice modulators) loads with them off */
+    song_default();
+    song.in_src[V_SUB] = MCR_SRC_PAIR1 + 1, song.in_src[V_PERC] = INSRC_VOICE + V_KICK;
+    song.in_vtarget[V_PERC] = INT_RATIO, song.in_vdepth[V_PERC] = 85;
     snprintf(path, sizeof path, "%s/multichannel.sav", out);
     song_save(path);
     song_default();
-    int kept = song_load(path) && song.multichannel == 1 && song.in_src[V_SUB] == MCR_SRC_PAIR1 + 1 &&
-               song.in_src[V_PERC] == MCR_SRC_MONO1 + 7 && song.in_src[V_KICK] == 0;
+    int kept = song_load(path) && song.in_src[V_SUB] == MCR_SRC_PAIR1 + 1 && song.in_src[V_PERC] == INSRC_VOICE + V_KICK &&
+               song.in_vtarget[V_PERC] == INT_RATIO && song.in_vdepth[V_PERC] == 85 && song.in_src[V_KICK] == 0;
     song_default();
     song.magic = 0x4849350bu;
     song.in_route = IN_SNARE;
@@ -475,35 +556,58 @@ static int test_multichannel(const char *out)
     FILE *sf = fopen(path, "wb");
     fwrite(&song, SONG_V11_SIZE, 1, sf);
     fclose(sf);
-    song.multichannel = 1;
-    int old = song_load(path) && !song.multichannel && song.in_route == IN_SNARE && !song.in_src[V_KICK];
-    /* the rows: MULTICHANNEL on puts each FM voice's input in ROUTE's place, "NOT ON THIS INTERFACE" past
-     * the input's channels */
+    song.in_src[V_KICK] = 3;
+    int old = song_load(path) && song.in_route == IN_SNARE && !song.in_src[V_KICK] && song.in_vdepth[V_KICK] == 40 &&
+              song.in_vtarget[V_KICK] == INT_CARRIER;
+
+    /* the rows: MULTICHANNEL on puts OUTPUTS, SENT ONES IN MIX and each FM voice's IN and MOD in ROUTE's place */
     song_default();
+    mcr_set.multichannel = mcr_set.leave_mix = 0, mcr_dirty = 0;
     int nr;
     const UapRow *ir = ui_input_rows(&nr);
     ir[0].adjust(+1, ir[0].ud);
     ir = ui_input_rows(&nr);
-    int rows = song.multichannel && nr == 8 && !strcmp(ir[1].label, "SUB IN") && !strcmp(ir[4].label, "PERC IN");
-    ir[2].press(ir[2].ud); /* KICK IN: OFF -> IN 1-2 */
-    ir[1].adjust(-1, ir[1].ud); /* SUB IN: OFF -> IN 7-8 */
-    rows &= song.in_src[V_KICK] == MCR_SRC_PAIR1 && song.in_src[V_SUB] == MCR_SRC_PAIR1 + 3;
+    int rows = mcr_set.multichannel && mcr_dirty && nr == 12 && !strcmp(ir[1].label, "OUTPUTS") && !ir[1].adjust &&
+               !strcmp(ir[3].label, "SUB IN") && !strcmp(ir[4].label, "SUB MOD") && !strcmp(ir[10].label, "PERC MOD");
+    ir[5].press(ir[5].ud);      /* KICK IN: OFF -> IN 1-2 */
+    ir[3].adjust(-1, ir[3].ud); /* SUB IN: OFF -> PERC (the last) */
+    ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud),
+        ir[7].adjust(-1, ir[7].ud); /* SNARE IN: OFF -> back past the voices to IN 7-8 */
+    ir[6].press(ir[6].ud), ir[6].adjust(+1, ir[6].ud); /* KICK MOD: CARRIER -> MODULATOR, 40 -> 45 */
+    rows &= song.in_src[V_KICK] == MCR_SRC_PAIR1 && song.in_src[V_SUB] == INSRC_VOICE + 3 &&
+            song.in_src[V_SNARE] == MCR_SRC_PAIR1 + 3 && song.in_vtarget[V_KICK] == INT_MODULATOR && song.in_vdepth[V_KICK] == 45;
     char v[80];
     ui_set_channels(2, 2);
+    ir[7].value(v, sizeof v, ir[7].ud);
+    rows &= !strcmp(v, "IN 7-8: NOT ON THIS INTERFACE");
+    ir[3].value(v, sizeof v, ir[3].ud);
+    rows &= !strcmp(v, "FM FROM PERC");
+    ir[6].value(v, sizeof v, ir[6].ud);
+    rows &= !strcmp(v, "MODULATOR 45");
     ir[1].value(v, sizeof v, ir[1].ud);
-    rows &= !strcmp(v, "IN 7-8   NOT ON THIS INTERFACE");
-    ir[2].value(v, sizeof v, ir[2].ud);
-    rows &= !strcmp(v, "IN 1-2");
+    rows &= !strcmp(v, "ALL IN THE MIX (2 CH HERE)");
+    ui_set_channels(8, 4);
+    ir[1].value(v, sizeof v, ir[1].ud);
+    rows &= !strcmp(v, "3 SUB 4 KICK, REST MIX");
+    ir[7].value(v, sizeof v, ir[7].ud);
+    rows &= !strcmp(v, "IN 7-8");
     ui_set_channels(8, 8);
     ir[1].value(v, sizeof v, ir[1].ud);
-    rows &= !strcmp(v, "IN 7-8");
+    rows &= !strcmp(v, "3 SUB 4 KICK 5 SNARE 6 PERC 7 HAT 8 VERB");
+    ir[2].adjust(+1, ir[2].ud);
+    ir[2].value(v, sizeof v, ir[2].ud);
+    rows &= mcr_set.leave_mix && !strcmp(v, "NO: ITS OWN OUTPUT ONLY");
     ir[0].adjust(+1, ir[0].ud);
     ir = ui_input_rows(&nr);
-    rows &= !song.multichannel && nr == 5 && !strcmp(ir[1].label, "ROUTE");
+    rows &= !mcr_set.multichannel && nr == 5 && !strcmp(ir[1].label, "ROUTE");
+    ir[0].value(v, sizeof v, ir[0].ud);
+    rows &= !strcmp(v, "OFF: THE MIX ON OUT CH");
+    mcr_set.leave_mix = 0, mcr_dirty = 0;
     ui_set_channels(2, 2);
     song_default();
-    printf("multichannel saved: kept %d, a v0.0.12 save loads with it off %d; rows %d\n", kept, old, rows);
-    return test_routing() && same && lane_ok && as_route && other && kept && old && rows;
+    printf("multichannel saved: kept %d, a v0.0.12 save loads with them off %d; rows %d\n", kept, old, rows);
+    return test_routing(out) && same && lane_ok && left && verb && as_route && other && xfm && silent_mod && clock && kept &&
+           old && rows;
 }
 
 static void test_audio_input(const char *out, uint32_t *fb)

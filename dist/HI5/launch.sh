@@ -25,6 +25,8 @@ export LD_LIBRARY_PATH="/usr/lib:$LD_LIBRARY_PATH"
 #   HI5_DRIVER=builtin  keep the kernel's own USB audio driver (brickio loads a newer one, snd-usb-audio-bk.ko)
 #   HI5_USBCONFIG=more  an interface with a USB configuration of more channels moved to it (the MixPre-6 II:
 #                       8 in / 4 out), for MULTICHANNEL on the audio pop-up (out 3-7 the voices, an input each)
+# routing.txt (HI5's, beside hi5): multichannel=0|1 and leave_mix=0|1, the pop-up's MULTICHANNEL and
+#   SENT ONES IN MIX rows
 # In audio.txt (brickio's, beside hi5; the audio pop-up writes most of it), one interface's own lines:
 #   clock@<vendor:product>=internal|adat   its clock source, for one that has more than one (the MCHStreamer;
 #                       the pop-up's CLOCK row); "CLOCK ... NOT LOCKED" shows when the source isn't locked

@@ -243,7 +243,7 @@ input (or one for the output and another for the input, on a hub), feed it a syn
 voice, and it modulates the drums as they play.
 
 **Hold MENU** (or press **R2 + SELECT**), on any page, to open the audio pop-up over it: brickio's,
-the same in every sydilaxe app, with HI5's own rows under **MULTICHANNEL, INPUT INTO THE FM VOICES**. The music
+the same in every sydilaxe app, with HI5's own rows under **HI5**. The music
 keeps playing, and START still starts and stops it. Up / down picks a row, left / right (or Y / X)
 changes it, A presses it, and B, MENU or R2 + SELECT again closes it. Below the rows it shows what
 runs: the path, the hardware's format, the latency, dropouts and underruns.
@@ -256,17 +256,25 @@ runs: the path, the hardware's format, the latency, dropouts and underruns.
 | BUFFER | AUTO (from 64 frames, growing if the interface can't keep up, remembered for it) or 32-2048 frames, with the delay it makes |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
 | AUDIO MODE, DRIVER, WI-FI | brickio's: the processor at full speed for the audio, the newer USB audio driver or the built-in one (both from the next start), Wi-Fi on or off. See [its README](https://github.com/sydilaxe/Brickio-dev) |
-| MULTICHANNEL | **OFF** (the default): the mix on the OUT CH pair and the input from the IN CH pair, as before. **ON**: out 1-2 the mix, 3-7 SUB, KICK, SNARE, PERC and HAT, each alone and mono (post-fader, before the pan, through MASTER; each stays in the mix too), and each FM voice takes its own input (the rows below). On an interface with fewer outputs, the voices it hasn't the channels for are only in the mix; on the speaker or a stereo interface the sound is the mix, as with OFF |
-| SUB IN, KICK IN, SNARE IN, PERC IN | With MULTICHANNEL on, in ROUTE's place: each FM voice's own input, OFF, a mono channel (IN 1 to IN 8) or a pair (IN 1-2 to IN 7-8, its two sides mixed). A toggles OFF / IN 1-2. An input the interface hasn't says NOT ON THIS INTERFACE and is silent (a pair with only its first channel there takes that one) |
+| MULTICHANNEL | **OFF** (the default): the mix on the OUT CH pair and the input from the IN CH pair, as before. **ON**: out 1-2 the mix; 3-7 SUB, KICK, SNARE, PERC and HAT, each alone in mono; 8 the reverb's return (in MONO + CLOCK mode, the clock pulses instead, and the mix then stays stereo). The voices' outputs are post-fader, before the pan, through MASTER and a soft saturation of their own (clean below about -12 dB, rounding the peaks) in place of the master drive. On an interface with fewer outputs, the ones it hasn't the channels for stay in the mix; on the speaker or a stereo interface the sound is the mix, as with OFF. Kept in `routing.txt` (your setup, not the song) |
+| OUTPUTS | With MULTICHANNEL on: where each one goes on the interface open now ("3 SUB 4 KICK, REST MIX" on four outputs) |
+| SENT ONES IN MIX | With MULTICHANNEL on: **YES** (the default) a voice or the reverb on its own output stays in the mix too; **NO** it leaves the mix, for mixing them outside. Only those the interface has a channel for leave it. Kept in `routing.txt` |
+| SUB IN, KICK IN, SNARE IN, PERC IN | With MULTICHANNEL on, in ROUTE's place: what modulates each FM voice. OFF; an input's mono channel (IN 1 to IN 8) or pair (IN 1-2 to IN 7-8, its two sides mixed); or another voice (FM FROM SUB, KICK, SNARE or PERC: that voice's sound, before its fader, so a muted voice can still be a modulator). A toggles OFF / IN 1-2. An input the interface hasn't says NOT ON THIS INTERFACE and is silent (a pair with only its first channel there takes that one) |
+| SUB MOD ... PERC MOD | With MULTICHANNEL on: what the voice's modulator does, its own TARGET (A: the next) and DEPTH (left / right, in steps of 5) |
 | ROUTE | With MULTICHANNEL off: where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
-| TARGET | What it modulates in each voice it reaches (with MULTICHANNEL on too, for every voice's input): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero) |
-| DEPTH | How much, 0-100, in steps of 5 |
+| TARGET | With MULTICHANNEL off: what it modulates in each voice it reaches (with it on, each voice's MOD row chooses its own): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero); **RATIO** the modulator's ratio, opened by the input's level towards the next harmonic step (louder, more inharmonic and bell-like); **FEEDBACK** the modulator's self-feedback, opened by the input's level (from a pure tone to FM grit) |
+| DEPTH | With MULTICHANNEL off: how much, 0-100, in steps of 5 |
 | GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
 
 The input modulates the drums only while they sound: each hit takes on the input as it is at that
-moment, and between hits nothing of it is heard. MULTICHANNEL, the voices' inputs, ROUTE, TARGET, DEPTH and
-GAIN are saved with the song (`hi5.sav`); a song saved before has the input OFF and MULTICHANNEL off. ROUTE and
-DEPTH also have MIDI CCs (116, 117); ROUTE's does nothing while MULTICHANNEL is on.
+moment, and between hits nothing of it is heard. ROUTE, TARGET, DEPTH, GAIN and each voice's IN and MOD are
+saved with the song (`hi5.sav`); a song saved before has the input OFF and every voice's IN off. MULTICHANNEL
+and SENT ONES IN MIX are your setup's, in `routing.txt`. ROUTE and DEPTH also have MIDI CCs (116, 117); they do
+nothing while MULTICHANNEL is on. Voice-to-voice FM needs no interface: on the speaker, turn MULTICHANNEL on for
+the voices' IN and MOD rows (the sound out stays the mix).
+
+The voices' outputs carry each voice's own sound: its stutters and glitches, not the punch-in FX (R2 + d-pad)
+or the L2 filter, which act on the mix.
 Without an input open, the drums are as they were.
 
 An interface with more channels in a second USB configuration (the MixPre-6 II: 8 in / 4 out in its USB 2

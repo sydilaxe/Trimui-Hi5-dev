@@ -18,7 +18,7 @@
 #define SONG_MAGIC_V8 0x48493508u /* no verb_tone */
 #define SONG_MAGIC_V9 0x48493509u /* no MIDI settings */
 #define SONG_MAGIC_V10 0x4849350au /* no audio input settings */
-#define SONG_MAGIC_V11 0x4849350bu /* no multichannel settings */
+#define SONG_MAGIC_V11 0x4849350bu /* no per-voice modulators */
 #define SONG_MAGIC 0x4849350cu
 #define TWO_PI 6.28318531f
 
@@ -207,7 +207,7 @@ void param_format(int v, int p, char *b, int n)
 const char *sweep_rate_name(int i) { return sweep_names[i]; }
 
 static const char *const in_route_names[NINROUTE] = {"OFF", "ALL FM", "SUB", "KICK", "SNARE", "PERC"};
-static const char *const in_target_names[NINTARGET] = {"CARRIER", "MODULATOR", "INDEX", "PITCH"};
+static const char *const in_target_names[NINTARGET] = {"CARRIER", "MODULATOR", "INDEX", "PITCH", "RATIO", "FEEDBACK"};
 const char *in_route_name(int r) { return in_route_names[clampi(r, 0, NINROUTE - 1)]; }
 const char *in_target_name(int t) { return in_target_names[clampi(t, 0, NINTARGET - 1)]; }
 
@@ -288,6 +288,10 @@ static inline uint32_t xr(void)
 static inline float frand(void) { return (xr() >> 8) * (1.f / 16777216.f); }
 static inline float fnoise(void) { return frand() * 2.f - 1.f; }
 
+/* MONO + CLOCK with the clock on its own output (engine_render_mc's clock_lane): the mix stays stereo */
+static volatile int clock_lane_now;
+int engine_mono_clock(void) { return song.out_mode == OUT_MONO_CLOCK && !clock_lane_now; }
+
 static inline float softclip(float x)
 {
     if (x > 3.f)
@@ -309,6 +313,7 @@ typedef struct {
     float drive, drive_norm;
     float penv, penvk, ienv, ienvk, nenv, nenvk;
     int ctl;
+    float rinv; /* TrimUI: 1 / ratio, for the input's RATIO target */
     /* micro-loop sampler */
     const Sample *smp;
     float ph, rate, drift;
@@ -492,8 +497,8 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet)
     o->active = 1;
     o->vel = vel;
     /* mono + clock output sums the channels, so pan is centred there */
-    float pan = song.out_mode == OUT_MONO_CLOCK ? 0.f : song.pan[v] / 100.f;
-    if (glitch && song.out_mode != OUT_MONO_CLOCK)
+    float pan = engine_mono_clock() ? 0.f : song.pan[v] / 100.f;
+    if (glitch && !engine_mono_clock())
         pan += fnoise() * (0.3f + 0.6f * g);
     set_pan(o, fmaxf(-1.f, fminf(1.f, pan)));
 
@@ -538,8 +543,9 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet)
 typedef struct {
     uint32_t pm_c, pm_m;
     float ix, pitch;
+    float radd, fb; /* TrimUI: RATIO, harmonics added to the modulator's ratio; FEEDBACK, added to its own */
 } InMod;
-static const InMod in_none = {0, 0, 1.f, 1.f};
+static const InMod in_none = {0, 0, 1.f, 1.f, 0.f, 0.f};
 
 static inline float fm_tick(Voice *o, const InMod *im)
 {
@@ -551,14 +557,16 @@ static inline float fm_tick(Voice *o, const InMod *im)
         o->inc_c = (uint32_t)(fc * 4294967296.f);
         o->inc_m = (uint32_t)(fm * 4294967296.f);
         o->ieff = o->index * (0.25f + 0.75f * o->ienv) * PM_SCALE;
+        o->rinv = 1.f / fmaxf(o->ratio, 0.25f);
     }
     o->penv *= o->penvk;
     o->ienv *= o->ienvk;
     o->env *= o->envk;
-    float m = sin_u32(o->phm + (uint32_t)(int32_t)(o->fb * o->prevm * PM_SCALE) + (uint32_t)im->pm_m);
+    float m = sin_u32(o->phm + (uint32_t)(int32_t)((o->fb + im->fb) * o->prevm * PM_SCALE) + (uint32_t)im->pm_m);
     o->prevm = m;
     float c = sin_u32(o->phc + (uint32_t)(int64_t)(o->ieff * im->ix * m) + (uint32_t)im->pm_c);
-    o->phm += o->inc_m;
+    /* RATIO (TrimUI): towards the next harmonic step with the input's level */
+    o->phm += im->radd == 0.f ? o->inc_m : (uint32_t)(int64_t)((float)o->inc_m * (1.f + im->radd * o->rinv));
     /* PITCH: through zero (the carrier runs backwards) once the input is deep enough */
     o->phc += im->pitch == 1.f ? o->inc_c : (uint32_t)(int64_t)((float)o->inc_c * im->pitch);
     float y = c * o->env;
@@ -1090,10 +1098,26 @@ static float in_dc, in_env, in_peak;
 /* MULTICHANNEL (TrimUI): the same for each FM voice's own input */
 static float vin_dc[NV], vin_env[NV];
 
+/* the input's sample x (and its envelope) on its target, at depth d (0..1) with the depth's factors */
+static inline void in_mod(InMod *im, int target, float x, float env, float d, float pm, float ixd, float pitchd)
+{
+    switch (target) {
+    case INT_CARRIER: im->pm_c = (uint32_t)(int64_t)(x * pm); break;
+    case INT_MODULATOR: im->pm_m = (uint32_t)(int64_t)(x * pm); break;
+    case INT_INDEX: im->ix = 1.f + ixd * fminf(1.f, env); break;
+    case INT_RATIO: im->radd = d * fminf(1.f, env); break;           /* one harmonic step at 100 */
+    case INT_FEEDBACK: im->fb = d * 1.6f * fminf(1.f, env); break;  /* FEEDBK's whole range at 100 */
+    default: im->pitch = 1.f + pitchd * x; break;
+    }
+}
+/* the depth's factors: the phase in radians (CARRIER, MODULATOR), the index's multiple (INDEX), the carrier's
+ * frequency swing (PITCH, x1 = through zero) */
+static inline float in_pm_of(int t, float d) { return d * d * (t == INT_CARRIER ? 10.f : 6.f) * PM_SCALE; }
+
 /* one of o16 (engine_render) or of (engine_render_io, engine_render_mc) is set; vin (engine_render_mc):
  * each voice's own input, in place of in; lanes: each voice alone */
 static void render(const float *in, const float *const *vin, const int *vin_on, int16_t *o16, float *of,
-                   float *lanes, int frames)
+                   float *lanes, unsigned leave, int frames)
 {
     flush_denormals();
     sps = sr * 15.f / song.bpm;
@@ -1165,8 +1189,23 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
     float in_att = expf(-1.f / (0.002f * sr)), in_rel = expf(-1.f / (0.08f * sr));
     /* the depths at 100: the phase in radians (CARRIER, MODULATOR), the index's
      * multiple (INDEX), the carrier's frequency swing (PITCH, x1 = through zero) */
-    float in_pm = in_d * in_d * (in_target == INT_CARRIER ? 10.f : 6.f) * PM_SCALE;
+    float in_pm = in_pm_of(in_target, in_d);
     float in_ix = in_d * 10.f, in_pitch = in_d * in_d * 3.f;
+    /* MULTICHANNEL: each FM voice's own: an input (vin_on) or another voice (vsrc), its target and depth */
+    int vsrc[NV], vtg[NV];
+    float vd[NV], vpm[NV], vix[NV], vpitch[NV];
+    if (vin)
+        for (int v = 0; v < NV; v++) {
+            int src = v == V_HAT ? 0 : song.in_src[v];
+            vsrc[v] = src >= INSRC_VOICE && src < INSRC_VOICE + 4 ? src - INSRC_VOICE : -1;
+            vtg[v] = song.in_vtarget[v];
+            vd[v] = song.in_vdepth[v] / 100.f;
+            vpm[v] = in_pm_of(vtg[v], vd[v]);
+            vix[v] = vd[v] * 10.f, vpitch[v] = vd[v] * vd[v] * 3.f;
+        }
+    int clk_lane = lanes && clock_lane_now && song.out_mode == OUT_MONO_CLOCK;
+    if (clk_lane) /* out 8 the clock: the reverb stays in the mix */
+        leave &= ~(1u << NV);
 
     for (int n = 0; n < frames; n++) {
         if (live.playing) {
@@ -1184,23 +1223,21 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
         if (vin)
             for (int v = 0; v < NV; v++) {
                 imx[v] = in_none;
-                if (!vin_on[v])
+                int ext = vin_on[v], u = vsrc[v];
+                if (!ext && u < 0)
                     continue;
-                float x = vin[v][n] * in_g;
+                /* an input after its GAIN, or another voice's sound as it stands (this frame's for one before
+                 * this voice, the last frame's for itself and those after it) */
+                float x = ext ? vin[v][n] * in_g : vox[u].last;
                 if (!(x == x))
                     x = 0.f;
                 vin_dc[v] += (x - vin_dc[v]) * in_dck;
                 x = fminf(2.f, fmaxf(-2.f, x - vin_dc[v]));
                 float a = fabsf(x);
                 vin_env[v] = a > vin_env[v] ? a + (vin_env[v] - a) * in_att : vin_env[v] * in_rel;
-                if (a > in_peak)
+                if (ext && a > in_peak) /* (the meter is the input's) */
                     in_peak = a;
-                switch (in_target) {
-                case INT_CARRIER: imx[v].pm_c = (uint32_t)(int64_t)(x * in_pm); break;
-                case INT_MODULATOR: imx[v].pm_m = (uint32_t)(int64_t)(x * in_pm); break;
-                case INT_INDEX: imx[v].ix = 1.f + in_ix * fminf(1.f, vin_env[v]); break;
-                default: imx[v].pitch = 1.f + in_pitch * x; break;
-                }
+                in_mod(&imx[v], vtg[v], x, vin_env[v], vd[v], vpm[v], vix[v], vpitch[v]);
             }
         else if (in) { /* its level shows on the audio pop-up whether it goes anywhere or not */
             float x = 0.5f * (in[2 * n] + in[2 * n + 1]) * in_g;
@@ -1213,20 +1250,17 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
             if (a > in_peak)
                 in_peak = a;
             if (in_route != IN_OFF)
-                switch (in_target) {
-            case INT_CARRIER: im.pm_c = (uint32_t)(int64_t)(x * in_pm); break;
-            case INT_MODULATOR: im.pm_m = (uint32_t)(int64_t)(x * in_pm); break;
-            case INT_INDEX: im.ix = 1.f + in_ix * fminf(1.f, in_env); break;
-            default: im.pitch = 1.f + in_pitch * x; break;
-            }
+                in_mod(&im, in_target, x, in_env, in_d, in_pm, in_ix, in_pitch);
         }
 
         float L = 0.f, R = 0.f, sendL = 0.f, sendR = 0.f;
+        if (lanes)
+            lanes[n * NLANE + NV] = 0.f;
         for (int v = 0; v < NV; v++) {
             Voice *o = &vox[v];
             gain_cur[v] += gstep[v];
             if (lanes)
-                lanes[n * NV + v] = 0.f;
+                lanes[n * NLANE + v] = 0.f;
             if (o->rat_left > 0 && --o->rat_cd <= 0) {
                 o->rat_cd = o->rat_int;
                 o->rat_left--;
@@ -1245,11 +1279,13 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
             if (vdrive[v] > 0.f)
                 y = softclip(y * (1.f + vdrive[v])) * vnorm[v];
             y *= gain_cur[v];
-            if (lanes) /* MULTICHANNEL: the voice alone, through the master as the mix (16 bits' level) */
-                lanes[n * NV + v] = fminf(1.02f, fmaxf(-1.02f, softclip(y * master * (1.f + mdrive)) * mnorm)) *
-                                    (32000.f / 32768.f);
-            L += y * o->gl;
-            R += y * o->gr;
+            if (lanes) /* MULTICHANNEL: the voice alone through MASTER, a soft saturation (clean below about
+                        * -12 dB, rounding the peaks) in place of the master drive, at the 16 bits' level */
+                lanes[n * NLANE + v] = softclip(y * master) * (32000.f / 32768.f);
+            if (!(leave >> v & 1)) {
+                L += y * o->gl;
+                R += y * o->gr;
+            }
             sendL += y * o->gl * vsend[v];
             sendR += y * o->gr * vsend[v];
             float a = fabsf(y);
@@ -1261,8 +1297,12 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
         if (any_send || verb_env > 1e-4f) {
             float wl = 0.f, wr = 0.f;
             reverb_tick(0.5f * (sendL + sendR), &wl, &wr, song.verb_type, verb_decay, verb_tone);
-            L += wl;
-            R += wr;
+            if (lanes && !clk_lane) /* MULTICHANNEL: the return on its own (out 8), as the voices' lanes */
+                lanes[n * NLANE + NV] = softclip(0.5f * (wl + wr) * master) * (32000.f / 32768.f);
+            if (!(leave >> NV & 1)) {
+                L += wl;
+                R += wr;
+            }
             float a = fmaxf(fabsf(wl), fabsf(wr));
             verb_env = fmaxf(a, verb_env * 0.9995f);
         }
@@ -1424,7 +1464,9 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
             meter_acc[NV] = a;
 
         /* mono audio on one side, sync pulses on the other */
-        if (song.out_mode == OUT_MONO_CLOCK) {
+        if (clk_lane) /* MULTICHANNEL: the pulses on their own output (out 8), the mix left stereo */
+            lanes[n * NLANE + NV] = live.playing && fmod(clk, clk_period) * sps < clk_pulse ? 0.95f : 0.f;
+        else if (song.out_mode == OUT_MONO_CLOCK) {
             float mono = 0.5f * (L + R), c = 0.f;
             if (live.playing && fmod(clk, clk_period) * sps < clk_pulse)
                 c = 0.95f;
@@ -1459,11 +1501,21 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
     in_peak = 0.f;
 }
 
-void engine_render(int16_t *out, int frames) { render(NULL, NULL, NULL, out, NULL, NULL, frames); }
-void engine_render_io(const float *in, float *out, int frames) { render(in, NULL, NULL, NULL, out, NULL, frames); }
-void engine_render_mc(const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, int frames)
+void engine_render(int16_t *out, int frames)
 {
-    render(NULL, vin, vin_on, NULL, out, lanes, frames);
+    clock_lane_now = 0;
+    render(NULL, NULL, NULL, out, NULL, NULL, 0, frames);
+}
+void engine_render_io(const float *in, float *out, int frames)
+{
+    clock_lane_now = 0;
+    render(in, NULL, NULL, NULL, out, NULL, 0, frames);
+}
+void engine_render_mc(const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, unsigned leave,
+                      int clock_lane, int frames)
+{
+    clock_lane_now = lanes && clock_lane;
+    render(NULL, vin, vin_on, NULL, out, lanes, lanes ? leave : 0, frames);
 }
 
 /* --------------------------------------------------------------- samples */
@@ -1717,6 +1769,8 @@ void song_default(void)
     song.in_target = INT_CARRIER;
     song.in_depth = 40;
     song.in_gain = 0;
+    for (int v = 0; v < NV; v++)
+        song.in_vtarget[v] = INT_CARRIER, song.in_vdepth[v] = 40;
 }
 
 static void sanitize_cell(Cell *c)
@@ -1842,9 +1896,11 @@ int song_load(const char *path)
     s.in_target = clampi(s.in_target, 0, NINTARGET - 1);
     s.in_depth = clampi(s.in_depth, 0, 100);
     s.in_gain = clampi(s.in_gain, IN_GAIN_MIN, IN_GAIN_MAX);
-    s.multichannel = !!s.multichannel;
-    for (int v = 0; v < NV; v++)
+    for (int v = 0; v < NV; v++) {
         s.in_src[v] = v == V_HAT ? 0 : clampi(s.in_src[v], 0, NINSRC - 1);
+        s.in_vtarget[v] = clampi(s.in_vtarget[v], 0, NINTARGET - 1);
+        s.in_vdepth[v] = clampi(s.in_vdepth[v], 0, 100);
+    }
     live.cur_slot = -1;
     live.cur_kit = -1;
     chain_pos = chain_bar = 0;

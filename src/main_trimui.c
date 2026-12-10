@@ -13,7 +13,7 @@
  * interface straight through ALSA from a real-time thread, in float, and its
  * input into the FM voices (engine_render_io, rows of brickio's audio pop-up). Every channel
  * comes and goes through process_mc (brickio 0.7.2), routed by mcroute.c: MULTICHANNEL off,
- * the pop-up's pairs as before; on, out 3-7 the voices and an input for each FM voice. The old path,
+ * the pop-up's pairs as before; on, out 3-7 the voices, 8 the reverb, and a modulator for each FM voice. The old path,
  * SDL's own device in 16 bits with no input, is HI5_AUDIO_PATH=sdl. */
 #define _GNU_SOURCE
 #include <SDL2/SDL.h>
@@ -57,6 +57,7 @@
 #endif
 
 #define SAVE_PATH "hi5.sav"
+#define ROUTING_PATH "routing.txt" /* MULTICHANNEL and SENT ONES IN MIX: the setup's, not the song's (mcroute.h) */
 #define SAMPLE_DIR "samples"
 #define CA_BUNDLE "cacert.pem"
 
@@ -140,7 +141,7 @@ static int bk_input_usable(const UaStatus *st)
 
 /* every channel (process_mc): the routing table of the moment (mcroute.h) takes the input apart and
  * puts the mix, and with MULTICHANNEL the voices, on the output's channels. Static buffers only */
-static float mc_stereo_in[2 * MCR_MAXFR], mc_mix[2 * MCR_MAXFR], mc_lanes[MCR_NV * MCR_MAXFR];
+static float mc_stereo_in[2 * MCR_MAXFR], mc_mix[2 * MCR_MAXFR], mc_lanes[MCR_NLANE * MCR_MAXFR];
 static float mc_vin_buf[MCR_NV][MCR_MAXFR];
 static float *const mc_vin[MCR_NV] = {mc_vin_buf[0], mc_vin_buf[1], mc_vin_buf[2], mc_vin_buf[3], mc_vin_buf[4]};
 static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, int frames, int have_input, void *ud)
@@ -160,8 +161,9 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     pthread_mutex_lock(&eng_mx);
     uint64_t t0 = perf_audio_begin(frames);
     aclock_request(t0, frames);
-    if (rt->multichannel)
-        engine_render_mc((const float *const *)mc_vin, vin_on, out, out_ch > 2 ? mc_lanes : NULL, frames);
+    if (rt->multichannel) /* out 8 the reverb, or the clock (MONO + CLOCK) where the interface has it */
+        engine_render_mc((const float *const *)mc_vin, vin_on, out, out_ch > 2 ? mc_lanes : NULL, mcr_leave(rt, out_ch),
+                         out_ch >= 8, frames);
     else
         engine_render_io(have_input ? mc_stereo_in : NULL, out, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
@@ -188,17 +190,24 @@ static void bk_route_tick(void)
     UaStatus st;
     ua_status(&st);
     ui_set_channels(st.have_input ? st.in_ch : 0, st.out_ch);
-    mcr_build(&want, song.multichannel, song.in_src, st.in_pair, st.out_pair);
+    if (mcr_dirty) { /* a row changed MULTICHANNEL or SENT ONES IN MIX: the setup's, kept in routing.txt */
+        mcr_dirty = 0;
+        if (!mcr_save(ROUTING_PATH))
+            perf_log("AUDIO", "could not save %s", ROUTING_PATH);
+    }
+    mcr_build(&want, &mcr_set, song.in_src, st.in_pair, st.out_pair);
     if ((!have_sent || memcmp(&want, &sent, sizeof want)) && mcr_publish(&want)) {
-        if (have_sent && want.multichannel != sent.multichannel)
-            perf_log("AUDIO", "multichannel %s", want.multichannel ? "on: out 1-2 the mix, 3-7 the voices" : "off");
+        if (!have_sent || want.multichannel != sent.multichannel || want.leave_mix != sent.leave_mix)
+            perf_log("AUDIO", "multichannel %s", !want.multichannel ? "off: the mix on OUT CH, the input from IN CH"
+                                                 : want.leave_mix ? "on: 1-2 the mix, 3-7 the voices, 8 the reverb (out of the mix)"
+                                                                  : "on: 1-2 the mix, 3-7 the voices, 8 the reverb (in the mix too)");
         sent = want, have_sent = 1;
     }
-    if (rows_mc != song.multichannel) {
+    if (rows_mc != mcr_set.multichannel) {
         int nrows;
         const UapRow *rows = ui_input_rows(&nrows);
-        uap_set_rows("MULTICHANNEL, INPUT INTO THE FM VOICES", rows, nrows);
-        rows_mc = song.multichannel;
+        uap_set_rows("HI5", rows, nrows);
+        rows_mc = mcr_set.multichannel;
     }
 }
 
@@ -1074,6 +1083,7 @@ int main(int argc, char **argv)
          * the choices in SETUP kept in audio.txt */
         const char *inp = getenv("HI5_INPUT");
         int no_input = inp && (!strcasecmp(inp, "off") || !strcasecmp(inp, "none"));
+        mcr_load(ROUTING_PATH);
         bk_route_tick(); /* the routing in place before the first callback */
         UaConfig ac = {.app = "HI5", .process_mc = bk_process, .log = bk_log, .settings = "audio.txt",
                        .opened = bk_opened, .rate = rate,

@@ -2,22 +2,58 @@
 #include "mcroute.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
+
+McSettings mcr_set;
+int mcr_dirty;
+
+int mcr_load(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return 0;
+    char line[96];
+    while (fgets(line, sizeof line, f)) {
+        int v;
+        if (sscanf(line, "multichannel=%d", &v) == 1)
+            mcr_set.multichannel = !!v;
+        else if (sscanf(line, "leave_mix=%d", &v) == 1)
+            mcr_set.leave_mix = !!v;
+    }
+    fclose(f);
+    return 1;
+}
+
+int mcr_save(const char *path)
+{
+    char tmp[512];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return 0;
+    fprintf(f, "# HI5's outputs on a multichannel interface (the audio pop-up's MULTICHANNEL rows)\n"
+               "multichannel=%d\nleave_mix=%d\n",
+            mcr_set.multichannel, mcr_set.leave_mix);
+    int ok = fclose(f) == 0;
+    return ok && rename(tmp, path) == 0;
+}
 
 static void src_channels(int src, int *a, int *b)
 {
-    if (src >= MCR_SRC_PAIR1 && src < MCR_NSRC)
+    if (src >= MCR_SRC_PAIR1 && src < MCR_SRC_VOICE1)
         *a = 2 * (src - MCR_SRC_PAIR1), *b = *a + 1;
     else if (src >= MCR_SRC_MONO1 && src < MCR_SRC_PAIR1)
         *a = *b = src - MCR_SRC_MONO1;
     else
-        *a = *b = -1;
+        *a = *b = -1; /* off, or another voice (the engine's) */
 }
 
-void mcr_build(McRoute *r, int multichannel, const int in_src[MCR_NV], int in_pair, int out_pair)
+void mcr_build(McRoute *r, const McSettings *s, const int in_src[MCR_NV], int in_pair, int out_pair)
 {
     memset(r, 0, sizeof *r);
-    r->multichannel = !!multichannel;
+    r->multichannel = !!s->multichannel;
+    r->leave_mix = r->multichannel && s->leave_mix;
     r->in_pair = in_pair > 0 ? in_pair : 0;
     r->out_pair = out_pair > 0 ? out_pair : 0;
     for (int v = 0; v < MCR_NV; v++)
@@ -69,7 +105,7 @@ void mcr_inputs(const McRoute *r, const float *in, int in_ch, int frames, float 
     }
     for (int v = 0; v < MCR_NV; v++) {
         int a = r->in_a[v], b = r->in_b[v];
-        vin_on[v] = a >= 0 && a < in_ch && in;
+        vin_on[v] = in != NULL && a >= 0 && a < in_ch;
         if (!vin_on[v])
             continue;
         if (b >= in_ch)
@@ -83,6 +119,16 @@ void mcr_inputs(const McRoute *r, const float *in, int in_ch, int frames, float 
                 d[i] = 0.5f * (clean(in[i * in_ch + a]) + clean(in[i * in_ch + b]));
     }
 }
+
+unsigned mcr_lanes_here(const McRoute *r, int out_ch)
+{
+    if (!r->multichannel)
+        return 0;
+    int nl = out_ch - 2 < MCR_NLANE ? out_ch - 2 : MCR_NLANE;
+    return nl > 0 ? (1u << nl) - 1 : 0;
+}
+
+unsigned mcr_leave(const McRoute *r, int out_ch) { return r->leave_mix ? mcr_lanes_here(r, out_ch) : 0; }
 
 void mcr_outputs(const McRoute *r, const float *mix, const float *lanes, float *out, int out_ch, int frames)
 {
@@ -99,17 +145,19 @@ void mcr_outputs(const McRoute *r, const float *mix, const float *lanes, float *
             out[i * out_ch + p] = mix[2 * i], out[i * out_ch + p + 1] = mix[2 * i + 1];
     if (!r->multichannel || !lanes)
         return;
-    /* 3-7: each voice, mono, where the interface has the channel (past out_ch: dropped, it is in the mix) */
-    int nl = out_ch - 2 < MCR_NV ? out_ch - 2 : MCR_NV;
-    for (int v = 0; v < nl; v++)
+    /* 3-8: each voice and the reverb, mono, where the interface has the channel (past out_ch: dropped, and
+     * the engine keeps it in the mix: mcr_leave) */
+    int nl = out_ch - 2 < MCR_NLANE ? out_ch - 2 : MCR_NLANE;
+    for (int l = 0; l < nl; l++)
         for (int i = 0; i < frames; i++)
-            out[i * out_ch + 2 + v] = lanes[i * MCR_NV + v];
+            out[i * out_ch + 2 + l] = lanes[i * MCR_NLANE + l];
 }
 
 const char *mcr_src_name(int src)
 {
-    static const char *const n[MCR_NSRC] = {"OFF",    "IN 1",   "IN 2",   "IN 3",   "IN 4",   "IN 5",  "IN 6",
-                                            "IN 7",   "IN 8",   "IN 1-2", "IN 3-4", "IN 5-6", "IN 7-8"};
+    static const char *const n[MCR_NSRC] = {"OFF",    "IN 1",   "IN 2",   "IN 3",   "IN 4", "IN 5",
+                                            "IN 6",   "IN 7",   "IN 8",   "IN 1-2", "IN 3-4", "IN 5-6",
+                                            "IN 7-8", "SUB",    "KICK",   "SNARE",  "PERC"};
     return src >= 0 && src < MCR_NSRC ? n[src] : n[0];
 }
 

@@ -54,13 +54,14 @@ void ui_set_page(int p); /* for the test harness */
  *   - the combo: R2 + SELECT calls toggle; is_open says whether it is up (the
  *     punch-in FX let go while it is). NULL (the default): R2 + SELECT says
  *     the pop-up needs brickio.
- *   - its own rows, under "MULTICHANNEL, INPUT INTO THE FM VOICES": where the audio input
+ *   - its own rows, under "HI5": where the audio input
  *     goes in the FM engine (Song.in_*), as uapanel rows (UapRow), each taking
  *     ui_lock itself. Main thread only. */
 void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void));
-/* the rows: MULTICHANNEL, then ROUTE (off) or each FM voice's input (on), TARGET, DEPTH, GAIN. Which rows
- * they are follows Song.multichannel: hand them over again when it changes */
+/* the rows: MULTICHANNEL, then (off) ROUTE, TARGET, DEPTH, GAIN or (on) OUTPUTS, SENT ONES IN MIX, each FM
+ * voice's IN and MOD, GAIN. Which rows they are follows mcr_set.multichannel (mcroute.h): hand them over
+ * again when it changes; mcr_dirty says routing.txt wants saving */
 const UapRow *ui_input_rows(int *n);
-/* the interface's channels each way (0: no input), for the rows' "NOT ON THIS INTERFACE" */
+/* the interface's channels each way (0: no input), for the rows' "NOT ON THIS INTERFACE" and OUTPUTS */
 void ui_set_channels(int in_ch, int out_ch);
 int ui_held(int b); /* a button is down, as the UI has it */

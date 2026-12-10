@@ -35,8 +35,11 @@ Where the code comes from:
   keeps only R2 + SELECT (through `ui_set_audio_popup`) and the MULTICHANNEL and input-into-FM rows it hands
   over as `UapRow`s (`ui_input_rows`, which change with MULTICHANNEL: `main_trimui.c` hands them over again).
   Every channel comes through brickio's `process_mc`; `src/mcroute.c` routes it (MULTICHANNEL off: the
-  pop-up's pairs, as brickio did; on: out 3-7 the voices, an input for each FM voice), its table handed to the
-  audio thread through two slots and an atomic index. Don't grow an audio page of HI5's own again: a row every app wants
+  pop-up's pairs, as brickio did; on: out 3-7 the voices, 8 the reverb or the clock, a modulator for each FM
+  voice), its table handed to the audio thread through two slots and an atomic index. MULTICHANNEL and SENT
+  ONES IN MIX are the setup's (`routing.txt`); the voices' modulators (`Song.in_src`, `in_vtarget`,
+  `in_vdepth`) are the song's. `engine_render_mc` and the RATIO / FEEDBACK targets are TrimUI additions: with
+  them unused, the engine is the Miyoo's sample for sample. Don't grow an audio page of HI5's own again: a row every app wants
   goes into brickio.
 - `src/main_trimui.c`, `src/midi.c`, `src/link.c`, `src/update.c`, `src/net.c`, `install.sh`, `tools/`,
   `dist/mustardos/`: Columbia Street's TrimUI platform layer, renamed for HI5. `src/link.c` is the

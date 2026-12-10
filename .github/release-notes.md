@@ -13,12 +13,19 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
-**New: multichannel out and an input for each voice (brickio 0.7.2)**
-- **MULTICHANNEL** on the audio pop-up (hold MENU, or R2 + SELECT), off by default: on, out 1-2 carry the mix and
-  3-7 SUB, KICK, SNARE, PERC and HAT, each alone in mono, for a mixer or a recorder; each stays in the mix too.
-- With it on, each FM voice takes its own input (SUB IN, KICK IN, SNARE IN, PERC IN): off, a mono channel 1-8 or a
-  pair 1-2 to 7-8. An input the interface hasn't says NOT ON THIS INTERFACE.
-- Off, or on the speaker or a stereo interface, the sound is exactly as before.
+**New: multichannel out, and a modulator for each FM voice (brickio 0.7.2)**
+- **MULTICHANNEL** on the audio pop-up (hold MENU, or R2 + SELECT), off by default and kept with your setup
+  (`routing.txt`): on, out 1-2 carry the mix, 3-7 SUB, KICK, SNARE, PERC and HAT each alone in mono, and 8 the
+  reverb's return, for a mixer or a recorder. In MONO + CLOCK mode the clock pulses go to out 8 and the mix stays
+  stereo. **SENT ONES IN MIX** chooses whether they stay in the mix too; **OUTPUTS** shows where each one goes.
+- The voices' outputs have a soft saturation of their own in place of the master drive: clean at normal levels,
+  rounding the peaks.
+- Each FM voice takes its own modulator (SUB IN ... PERC IN): an input's channel or pair, or **another voice**
+  (the kick into the snare's carrier, the sub sweeping the perc's index), with its own target and depth (SUB MOD
+  ...). Voice-to-voice FM works on the speaker too.
+- Two new targets for the input: **RATIO** (the modulator's ratio opened towards the next harmonic step, more
+  bell-like the louder) and **FEEDBACK** (the modulator's self-feedback opened, from a pure tone to grit).
+- MULTICHANNEL off, or on the speaker or a stereo interface, the sound is exactly as before.
 - brickio 0.7.2: the MCHStreamer's clock source (a CLOCK row, and "CLOCK ... NOT LOCKED" on screen), settings for
   the MCHStreamer ADAT, MixPre-6 II, bluebox and OP-Z out of the box, high-speed interfaces kept on the built-in
   driver, and a fixed newer USB audio driver (no more "open: Invalid argument" on high-speed interfaces).

@@ -114,11 +114,12 @@ jobs:
           # the audio input into the FM voices, and the AUDIO pop-up
           grep -q "^audio input: a kick twice the same 1; input off -> the same sound 1, routed to the snare -> the kick the same 1" $r
           grep -q "^audio page: brickio's pop-up, R2+SELECT opens it 1, closes it 1, punch-in let go 1, without brickio nothing 1, input rows 1, level shown 1" $r
-          grep -q "^multichannel engine: no input the same sound 1, the kick on its own lane 1, the kick's input as ROUTE KICK 1, the snare's leaves the kick 1" $r
-          grep -q "^multichannel saved: kept 1, a v0.0.12 save loads with it off 1; rows 1" $r
-          grep -q "^multichannel out: off, the mix on the chosen pair 1; on, 1-2 the mix and 3-7 the voices on 2, 4, 8 channels 1, nothing past out_ch 1" $r
-          grep -q "^multichannel in: off the chosen pair 1; on, mono and pair inputs 1, past in_ch silent 1, names 1" $r
-          grep -q "^multichannel table: handed over 1, held while in use 1" $r
+          grep -qF "multichannel engine: no input the same sound 1, the kick on its own lane 1, out of the mix 1, the reverb on its own 1, the kick's input as ROUTE KICK 1, the snare's leaves the kick 1, the kick into the snare 1, a silent one nothing 1" $r
+          grep -qF "multichannel clock: on out 8 1 pulses, the mix stereo 1; without out 8 on the mix's side as before 1 (1)" $r
+          grep -qF "multichannel saved: kept 1, a v0.0.12 save loads with them off 1; rows 1" $r
+          grep -qF "multichannel out: off, the mix on the chosen pair 1; on, 1-2 the mix, 3-7 the voices and 8 the reverb on 2, 4, 8 channels 1, nothing past out_ch 1, out of the mix only where they have a channel 1" $r
+          grep -qF "multichannel in: off the chosen pair 1; on, mono and pair inputs 1, past in_ch silent 1, names 1" $r
+          grep -qF "multichannel table: handed over 1, held while in use 1; routing.txt 1" $r
           grep -q "^audio input, all: 1" $r
           grep -q "^midi notes: .*(want 1: 1)" $r
           # USB MIDI clock and the Brick Pro's sticks
