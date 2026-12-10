@@ -11,7 +11,9 @@
  *
  * The sound goes through brickio (lib/brickio, usbaudio.h) by default: a USB
  * interface straight through ALSA from a real-time thread, in float, and its
- * input into the FM voices (engine_render_io, rows of brickio's audio pop-up). The old path,
+ * input into the FM voices (engine_render_io, rows of brickio's audio pop-up). Every channel
+ * comes and goes through process_mc (brickio 0.7.2), routed by mcroute.c: MULTICHANNEL off,
+ * the pop-up's pairs as before; on, out 3-7 the voices, 8 the reverb, and a modulator for each FM voice. The old path,
  * SDL's own device in 16 bits with no input, is HI5_AUDIO_PATH=sdl. */
 #define _GNU_SOURCE
 #include <SDL2/SDL.h>
@@ -33,6 +35,7 @@
 #include "aclock.h"
 #include "engine.h"
 #include "gfx.h"
+#include "mcroute.h"
 #include "hi5midi.h"
 #include "net.h"
 #include "perflog.h"
@@ -54,6 +57,7 @@
 #endif
 
 #define SAVE_PATH "hi5.sav"
+#define ROUTING_PATH "routing.txt" /* MULTICHANNEL and SENT ONES IN MIX: the setup's, not the song's (mcroute.h) */
 #define SAMPLE_DIR "samples"
 #define CA_BUNDLE "cacert.pem"
 
@@ -135,15 +139,33 @@ static int bk_input_usable(const UaStatus *st)
     return st->have_input && (!st->in_auto || named || (*st->in_name && strcmp(st->in_name, "DEFAULT")));
 }
 
-static void bk_process(const float *in, float *out, int frames, int have_input, void *ud)
+/* every channel (process_mc): the routing table of the moment (mcroute.h) takes the input apart and
+ * puts the mix, and with MULTICHANNEL the voices, on the output's channels. Static buffers only */
+static float mc_stereo_in[2 * MCR_MAXFR], mc_mix[2 * MCR_MAXFR], mc_lanes[MCR_NLANE * MCR_MAXFR];
+static float mc_vin_buf[MCR_NV][MCR_MAXFR];
+static float *const mc_vin[MCR_NV] = {mc_vin_buf[0], mc_vin_buf[1], mc_vin_buf[2], mc_vin_buf[3], mc_vin_buf[4]};
+static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, int frames, int have_input, void *ud)
 {
     (void)ud;
     have_input &= bk_in_use;
+    if (frames > MCR_MAXFR)
+        frames = MCR_MAXFR;
+    const McRoute *rt = mcr_acquire();
+    int vin_on[MCR_NV] = {0};
+    if (have_input && in_ch > 0)
+        mcr_inputs(rt, in, in_ch, frames, mc_stereo_in, mc_vin, vin_on);
+    else
+        have_input = 0;
+    float *out = mc_mix;
     static int16_t s16[2 * 512]; /* for the log's click check and the Brick Pro's level bar */
     pthread_mutex_lock(&eng_mx);
     uint64_t t0 = perf_audio_begin(frames);
     aclock_request(t0, frames);
-    engine_render_io(have_input ? in : NULL, out, frames);
+    if (rt->multichannel) /* out 8 the reverb, or the clock (MONO + CLOCK) where the interface has it */
+        engine_render_mc((const float *const *)mc_vin, vin_on, out, out_ch > 2 ? mc_lanes : NULL, mcr_leave(rt, out_ch),
+                         out_ch >= 8, frames);
+    else
+        engine_render_io(have_input ? mc_stereo_in : NULL, out, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
     for (int i = 0; i < frames; i += 512) {
         int k = frames - i < 512 ? frames - i : 512;
@@ -156,6 +178,37 @@ static void bk_process(const float *in, float *out, int frames, int have_input, 
     }
     perf_audio_end(t0);
     pthread_mutex_unlock(&eng_mx);
+    mcr_outputs(rt, out, rt->multichannel && out_ch > 2 ? mc_lanes : NULL, dev_out, out_ch, frames);
+}
+
+/* the routing handed to the audio thread when MULTICHANNEL, a voice's input or the pop-up's pairs change
+ * (main thread, each frame); and the pop-up's rows, which follow MULTICHANNEL */
+static void bk_route_tick(void)
+{
+    static McRoute want, sent;
+    static int have_sent, rows_mc = -1;
+    UaStatus st;
+    ua_status(&st);
+    ui_set_channels(st.have_input ? st.in_ch : 0, st.out_ch);
+    if (mcr_dirty) { /* a row changed MULTICHANNEL or SENT ONES IN MIX: the setup's, kept in routing.txt */
+        mcr_dirty = 0;
+        if (!mcr_save(ROUTING_PATH))
+            perf_log("AUDIO", "could not save %s", ROUTING_PATH);
+    }
+    mcr_build(&want, &mcr_set, song.in_src, st.in_pair, st.out_pair);
+    if ((!have_sent || memcmp(&want, &sent, sizeof want)) && mcr_publish(&want)) {
+        if (!have_sent || want.multichannel != sent.multichannel || want.leave_mix != sent.leave_mix)
+            perf_log("AUDIO", "multichannel %s", !want.multichannel ? "off: the mix on OUT CH, the input from IN CH"
+                                                 : want.leave_mix ? "on: 1-2 the mix, 3-7 the voices, 8 the reverb (out of the mix)"
+                                                                  : "on: 1-2 the mix, 3-7 the voices, 8 the reverb (in the mix too)");
+        sent = want, have_sent = 1;
+    }
+    if (rows_mc != mcr_set.multichannel) {
+        int nrows;
+        const UapRow *rows = ui_input_rows(&nrows);
+        uap_set_rows("HI5", rows, nrows);
+        rows_mc = mcr_set.multichannel;
+    }
 }
 
 static void bk_log(const char *tag, const char *fmt, ...)
@@ -1030,7 +1083,9 @@ int main(int argc, char **argv)
          * the choices in SETUP kept in audio.txt */
         const char *inp = getenv("HI5_INPUT");
         int no_input = inp && (!strcasecmp(inp, "off") || !strcasecmp(inp, "none"));
-        UaConfig ac = {.app = "HI5", .process = bk_process, .log = bk_log, .settings = "audio.txt",
+        mcr_load(ROUTING_PATH);
+        bk_route_tick(); /* the routing in place before the first callback */
+        UaConfig ac = {.app = "HI5", .process_mc = bk_process, .log = bk_log, .settings = "audio.txt",
                        .opened = bk_opened, .rate = rate,
                        /* HI5_INPUT=off: playback only, a USB output on its own direct thread (no input) */
                        .no_input = no_input};
@@ -1038,9 +1093,6 @@ int main(int argc, char **argv)
         ua_start(&ac);
         ui_lock = lock;
         ui_unlock = unlock;
-        int nrows;
-        const UapRow *rows = ui_input_rows(&nrows);
-        uap_set_rows("INPUT INTO THE FM VOICES", rows, nrows);
         ui_set_audio_popup(uap_toggle, uap_is_open);
         bk_latency(1);
         bk_reopened = 0;
@@ -1099,9 +1151,10 @@ int main(int argc, char **argv)
             /* brickio's watchdog, buffer and log; its notes on screen */
             int notes = ua_tick();
             char nb[96];
-            for (int bit = 1; bit <= UA_NOTE_REOPEN; bit <<= 1)
+            for (int bit = 1; bit <= UA_NOTE_LAST; bit <<= 1) /* every note, CLOCK ... NOT LOCKED and later ones too */
                 if (notes & bit && ua_note_text(bit, nb, sizeof nb)[0])
                     ui_notice(nb);
+            bk_route_tick();
             static Uint32 lat_check;
             /* a device opened again, or once a second (the direct path measures its queue once running) */
             if (bk_reopened || (Sint32)(now - lat_check) >= 0) {

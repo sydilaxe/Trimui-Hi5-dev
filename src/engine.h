@@ -100,17 +100,26 @@ typedef struct {
      * in_route IN_OFF, IN_ALL (SUB, KICK, SNARE and PERC) or one of them; in_target
      * what it modulates; in_depth 0..100; in_gain the input's trim in dB */
     int in_route, in_target, in_depth, in_gain;
+    /* v0.0.13 (TrimUI, brickio 0.7.2): with MULTICHANNEL on (routing.txt, mcroute.h), in place of
+     * in_route / in_target / in_depth: each FM voice's own modulator, in_src (0 off, 1-8 an input's
+     * mono channel, 9-12 an input's pair, 13-16 another voice: SUB, KICK, SNARE, PERC; the hat's
+     * unused), what it modulates (in_vtarget) and how much (in_vdepth 0..100) */
+    int in_src[NV], in_vtarget[NV], in_vdepth[NV];
 } Song;
 
 /* where the audio input goes: nowhere, every FM voice, or one (the hat is a
  * sampler, not FM, so it never takes it) */
 enum { IN_OFF, IN_ALL, IN_SUB, IN_KICK, IN_SNARE, IN_PERC, NINROUTE };
+#define NINSRC 17     /* Song.in_src's choices: mcroute.h's MCR_NSRC */
+#define INSRC_VOICE 13 /* in_src 13-16: voice 0-3's own sound, one frame behind for itself and those after it */
 /* what the input modulates in each voice it reaches:
  *   CARRIER    the carrier's phase, beside the voice's own modulator
  *   MODULATOR  the modulator's phase, so it comes through the voice's INDEX
  *   INDEX      the FM index, opened by the input's level (an envelope follower)
  *   PITCH      the carrier's frequency, up and down with the input (audio-rate FM) */
-enum { INT_CARRIER, INT_MODULATOR, INT_INDEX, INT_PITCH, NINTARGET };
+/*   RATIO      the modulator's ratio, opened by the input's level towards the next harmonic step
+ *   FEEDBACK   the modulator's self-feedback, opened by the input's level (pure tone to grit) */
+enum { INT_CARRIER, INT_MODULATOR, INT_INDEX, INT_PITCH, INT_RATIO, INT_FEEDBACK, NINTARGET };
 #define IN_GAIN_MIN -24
 #define IN_GAIN_MAX 24
 
@@ -128,6 +137,7 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V8_SIZE offsetof(Song, verb_tone)
 #define SONG_V9_SIZE offsetof(Song, midi_mode)
 #define SONG_V10_SIZE offsetof(Song, in_route)
+#define SONG_V11_SIZE offsetof(Song, in_src)
 
 typedef struct {
     float *data;
@@ -184,6 +194,17 @@ void engine_render(int16_t *out, int frames);
  * in is stereo interleaved, or NULL for none. With no input, or IN ROUTE off, the
  * sound is engine_render's, sample for sample */
 void engine_render_io(const float *in, float *out, int frames);
+/* MULTICHANNEL (TrimUI): each FM voice's own modulator (Song.in_src: an input, mono in vin[v] where vin_on[v],
+ * or another voice), with its own in_vtarget and in_vdepth; out the stereo mix, as engine_render_io's.
+ * lanes (NLANE a frame, interleaved, or NULL): each voice alone (post-fader, pre-pan, through MASTER and a
+ * soft saturation, not the master drive), then the reverb's return, or with clock_lane the clock pulse
+ * (MONO + CLOCK: the mix then stays stereo). leave: the lanes (bit) taken out of the mix (their own
+ * outputs only); a voice's reverb send stays */
+#define NLANE (NV + 1)
+/* MONO + CLOCK sums the mix to one side (not while engine_render_mc puts the clock on its own output) */
+int engine_mono_clock(void);
+void engine_render_mc(const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, unsigned leave,
+                      int clock_lane, int frames);
 const char *in_route_name(int r);
 const char *in_target_name(int t);
 void engine_audition(int v);
