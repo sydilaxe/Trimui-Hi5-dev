@@ -557,11 +557,16 @@ static void action(int b, int repeats)
 
 /* ---------------------------------------------------------------- AUDIO */
 
-/* HI5's rows of brickio's pop-up (heading "HI5"), under its devices. MULTICHANNEL first (brickio 0.7.2). Off:
- * ROUTE, TARGET, DEPTH and GAIN, the input into the FM voices as before. On: where the voices go (OUTPUTS),
- * SENT ONES IN MIX, and each FM voice's own modulator (SUB IN ... PERC IN: an input or another voice) and what
- * it does (SUB MOD ...: its target, A, and depth, left / right), then GAIN */
-enum { IR_MULTI, IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_OUTS, IR_LEAVE, IR_SRC0, IR_MOD0 = IR_SRC0 + MCR_NFM };
+/* HI5's rows of brickio's pop-up (heading "HI5"), under its devices. MULTICHANNEL first (brickio 0.7.2), a
+ * one-press preset (brickio 0.7.3): OFF, STEMS + MIX (3-7 the voices, each in the mix too), STEMS ONLY (out of
+ * the mix). Off: ROUTE, TARGET, DEPTH and GAIN, the input into the FM voices as before. On: folded under
+ * MULTICHANNEL (A shows them) where the voices go (OUTPUTS) and SENT ONES IN MIX; folded under VOICE INPUTS each FM
+ * voice's own modulator (SUB IN ... PERC IN: an input or another voice) and what it does (SUB MOD ...: its
+ * target, A, and depth, left / right); then GAIN */
+enum { IR_MULTI, IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_OUTS, IR_LEAVE, IR_VINS, IR_SRC0, IR_MOD0 = IR_SRC0 + MCR_NFM };
+static const char *const mc_presets[] = {"OFF: THE MIX ON OUT CH", "STEMS + MIX", "STEMS ONLY"};
+#define NMCPRESET 3
+static int mc_preset(void) { return !mcr_set.multichannel ? 0 : mcr_set.leave_mix ? 2 : 1; }
 static int in_chans = 2, out_chans = 2; /* the interface's, from the platform (ui_set_channels) */
 void ui_set_channels(int in_ch, int out_ch) { in_chans = in_ch, out_chans = out_ch; }
 static void outs_value(char *v, int n)
@@ -594,7 +599,16 @@ static void in_value(char *v, int n, void *ud)
         return;
     }
     switch (k) {
-    case IR_MULTI: snprintf(v, (size_t)n, "%s", mcr_set.multichannel ? "ON: 1-2 THE MIX" : "OFF: THE MIX ON OUT CH"); break;
+    case IR_MULTI: snprintf(v, (size_t)n, "%s", mc_presets[mc_preset()]); break;
+    case IR_VINS: { /* the voices taking an input or another voice */
+        static const char *const nm[MCR_NFM] = {"SUB", "KICK", "SNARE", "PERC"};
+        int k = 0;
+        v[0] = 0;
+        for (int i = 0; i < MCR_NFM && k < n; i++)
+            if (song.in_src[i] != MCR_SRC_OFF) k += snprintf(v + k, (size_t)(n - k), "%s%s", k ? " " : "", nm[i]);
+        if (!k) snprintf(v, (size_t)n, "NONE");
+        break;
+    }
     case IR_OUTS: outs_value(v, n); break;
     case IR_LEAVE: snprintf(v, (size_t)n, "%s", mcr_set.leave_mix ? "NO: ITS OWN OUTPUT ONLY" : "YES"); break;
     case IR_ROUTE: snprintf(v, (size_t)n, "%s", in_route_name(song.in_route)); break;
@@ -620,7 +634,11 @@ static void in_adjust(int dir, void *ud)
     else if (k >= IR_SRC0)
         song.in_src[k - IR_SRC0] = wrap(song.in_src[k - IR_SRC0] + dir, NINSRC);
     switch (k) {
-    case IR_MULTI: mcr_set.multichannel = !mcr_set.multichannel, mcr_dirty = 1; break;
+    case IR_MULTI: { /* the next preset, or the one before */
+        int p = (mc_preset() + (dir < 0 ? NMCPRESET - 1 : 1)) % NMCPRESET;
+        mcr_set.multichannel = p > 0, mcr_set.leave_mix = p == 2, mcr_dirty = 1;
+        break;
+    }
     case IR_LEAVE: mcr_set.leave_mix = !mcr_set.leave_mix, mcr_dirty = 1; break;
     case IR_ROUTE: song.in_route = wrap(song.in_route + dir, NINROUTE); break;
     case IR_TARGET: song.in_target = wrap(song.in_target + dir, NINTARGET); break;
@@ -654,28 +672,33 @@ static void in_mod_press(void *ud) /* A: the next target */
     changed = 1;
     ui_unlock();
 }
-#define ROW(l, k, p) {l, in_value, in_adjust, p, (void *)(intptr_t)(k)}
-#define RO(l, k) {l, in_value, NULL, NULL, (void *)(intptr_t)(k)}
+#define ROW(l, k, p) {l, in_value, in_adjust, p, (void *)(intptr_t)(k), 0}
+#define RO(l, k) {l, in_value, NULL, NULL, (void *)(intptr_t)(k), 0}
+#define FOLD(l, k, a) {l, in_value, a, NULL, (void *)(intptr_t)(k), UAP_ROW_FOLD}
+#define DET(l, k, p) {l, in_value, in_adjust, p, (void *)(intptr_t)(k), UAP_ROW_DETAIL}
 static const UapRow in_rows[] = {
-    ROW("MULTICHANNEL", IR_MULTI, NULL), ROW("ROUTE", IR_ROUTE, in_route_press), ROW("TARGET", IR_TARGET, NULL),
-    ROW("DEPTH", IR_DEPTH, NULL),        ROW("GAIN", IR_GAIN, NULL),
+    FOLD("MULTICHANNEL", IR_MULTI, in_adjust), ROW("ROUTE", IR_ROUTE, in_route_press), ROW("TARGET", IR_TARGET, NULL),
+    ROW("DEPTH", IR_DEPTH, NULL),              ROW("GAIN", IR_GAIN, NULL),
 };
 static const UapRow in_rows_mc[] = {
-    ROW("MULTICHANNEL", IR_MULTI, NULL),
-    RO("OUTPUTS", IR_OUTS),
-    ROW("SENT ONES IN MIX", IR_LEAVE, NULL),
-    ROW("SUB IN", IR_SRC0 + V_SUB, in_src_press),
-    ROW("SUB MOD", IR_MOD0 + V_SUB, in_mod_press),
-    ROW("KICK IN", IR_SRC0 + V_KICK, in_src_press),
-    ROW("KICK MOD", IR_MOD0 + V_KICK, in_mod_press),
-    ROW("SNARE IN", IR_SRC0 + V_SNARE, in_src_press),
-    ROW("SNARE MOD", IR_MOD0 + V_SNARE, in_mod_press),
-    ROW("PERC IN", IR_SRC0 + V_PERC, in_src_press),
-    ROW("PERC MOD", IR_MOD0 + V_PERC, in_mod_press),
+    FOLD("MULTICHANNEL", IR_MULTI, in_adjust),
+    {"OUTPUTS", in_value, NULL, NULL, (void *)(intptr_t)IR_OUTS, UAP_ROW_DETAIL},
+    DET("SENT ONES IN MIX", IR_LEAVE, NULL),
+    FOLD("VOICE INPUTS", IR_VINS, NULL),
+    DET("SUB IN", IR_SRC0 + V_SUB, in_src_press),
+    DET("SUB MOD", IR_MOD0 + V_SUB, in_mod_press),
+    DET("KICK IN", IR_SRC0 + V_KICK, in_src_press),
+    DET("KICK MOD", IR_MOD0 + V_KICK, in_mod_press),
+    DET("SNARE IN", IR_SRC0 + V_SNARE, in_src_press),
+    DET("SNARE MOD", IR_MOD0 + V_SNARE, in_mod_press),
+    DET("PERC IN", IR_SRC0 + V_PERC, in_src_press),
+    DET("PERC MOD", IR_MOD0 + V_PERC, in_mod_press),
     ROW("GAIN", IR_GAIN, NULL),
 };
 #undef ROW
 #undef RO
+#undef FOLD
+#undef DET
 const UapRow *ui_input_rows(int *n)
 {
     *n = mcr_set.multichannel ? (int)(sizeof in_rows_mc / sizeof *in_rows_mc) : (int)(sizeof in_rows / sizeof *in_rows);

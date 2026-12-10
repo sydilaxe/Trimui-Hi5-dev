@@ -567,29 +567,48 @@ static int test_multichannel(const char *out)
     const UapRow *ir = ui_input_rows(&nr);
     ir[0].adjust(+1, ir[0].ud);
     ir = ui_input_rows(&nr);
-    int rows = mcr_set.multichannel && mcr_dirty && nr == 12 && !strcmp(ir[1].label, "OUTPUTS") && !ir[1].adjust &&
-               !strcmp(ir[3].label, "SUB IN") && !strcmp(ir[4].label, "SUB MOD") && !strcmp(ir[10].label, "PERC MOD");
-    ir[5].press(ir[5].ud);      /* KICK IN: OFF -> IN 1-2 */
-    ir[3].adjust(-1, ir[3].ud); /* SUB IN: OFF -> PERC (the last) */
-    ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud),
-        ir[7].adjust(-1, ir[7].ud); /* SNARE IN: OFF -> back past the voices to IN 7-8 */
-    ir[6].press(ir[6].ud), ir[6].adjust(+1, ir[6].ud); /* KICK MOD: CARRIER -> MODULATOR, 40 -> 45 */
+    /* folded (brickio 0.7.3): OUTPUTS and SENT ONES IN MIX under MULTICHANNEL, each voice's IN and MOD under VOICE
+     * INPUTS; MULTICHANNEL a preset: OFF -> STEMS + MIX -> STEMS ONLY -> OFF */
+    int rows = mcr_set.multichannel && !mcr_set.leave_mix && mcr_dirty && nr == 13 && !strcmp(ir[1].label, "OUTPUTS") &&
+               !ir[1].adjust && (ir[0].flags & UAP_ROW_FOLD) && (ir[1].flags & UAP_ROW_DETAIL) &&
+               (ir[3].flags & UAP_ROW_FOLD) && !strcmp(ir[4].label, "SUB IN") && (ir[4].flags & UAP_ROW_DETAIL) &&
+               !strcmp(ir[5].label, "SUB MOD") && !strcmp(ir[11].label, "PERC MOD") && !ir[12].flags;
+    {
+        char pv[40];
+        ir[3].value(pv, sizeof pv, ir[3].ud);
+        rows &= !strcmp(pv, "NONE");
+        ir[0].adjust(+1, ir[0].ud);
+        rows &= mcr_set.multichannel && mcr_set.leave_mix;
+        ir[0].value(pv, sizeof pv, ir[0].ud);
+        rows &= !strcmp(pv, "STEMS ONLY");
+        ir[0].adjust(+1, ir[0].ud);
+        rows &= !mcr_set.multichannel;
+        ir[0].adjust(-1, ir[0].ud), ir[0].adjust(-1, ir[0].ud);
+        rows &= mcr_set.multichannel && !mcr_set.leave_mix;
+    }
+    ir[6].press(ir[6].ud);      /* KICK IN: OFF -> IN 1-2 */
+    ir[4].adjust(-1, ir[4].ud); /* SUB IN: OFF -> PERC (the last) */
+    ir[8].adjust(-1, ir[8].ud), ir[8].adjust(-1, ir[8].ud), ir[8].adjust(-1, ir[8].ud), ir[8].adjust(-1, ir[8].ud),
+        ir[8].adjust(-1, ir[8].ud); /* SNARE IN: OFF -> back past the voices to IN 7-8 */
+    ir[7].press(ir[7].ud), ir[7].adjust(+1, ir[7].ud); /* KICK MOD: CARRIER -> MODULATOR, 40 -> 45 */
     rows &= song.in_src[V_KICK] == MCR_SRC_PAIR1 && song.in_src[V_SUB] == INSRC_VOICE + 3 &&
             song.in_src[V_SNARE] == MCR_SRC_PAIR1 + 3 && song.in_vtarget[V_KICK] == INT_MODULATOR && song.in_vdepth[V_KICK] == 45;
     char v[80];
     ui_set_channels(2, 2);
-    ir[7].value(v, sizeof v, ir[7].ud);
+    ir[8].value(v, sizeof v, ir[8].ud);
     rows &= !strcmp(v, "IN 7-8: NOT ON THIS INTERFACE");
-    ir[3].value(v, sizeof v, ir[3].ud);
+    ir[4].value(v, sizeof v, ir[4].ud);
     rows &= !strcmp(v, "FM FROM PERC");
-    ir[6].value(v, sizeof v, ir[6].ud);
+    ir[3].value(v, sizeof v, ir[3].ud);
+    rows &= !strcmp(v, "SUB KICK SNARE");
+    ir[7].value(v, sizeof v, ir[7].ud);
     rows &= !strcmp(v, "MODULATOR 45");
     ir[1].value(v, sizeof v, ir[1].ud);
     rows &= !strcmp(v, "ALL IN THE MIX (2 CH HERE)");
     ui_set_channels(8, 4);
     ir[1].value(v, sizeof v, ir[1].ud);
     rows &= !strcmp(v, "3 SUB 4 KICK, REST MIX");
-    ir[7].value(v, sizeof v, ir[7].ud);
+    ir[8].value(v, sizeof v, ir[8].ud);
     rows &= !strcmp(v, "IN 7-8");
     ui_set_channels(8, 8);
     ir[1].value(v, sizeof v, ir[1].ud);

@@ -34,6 +34,8 @@ Where the code comes from:
   `main_trimui.c` passes it MENU and the buttons while it is up and draws it over the page; `ui.c`
   keeps only R2 + SELECT (through `ui_set_audio_popup`) and the MULTICHANNEL and input-into-FM rows it hands
   over as `UapRow`s (`ui_input_rows`, which change with MULTICHANNEL: `main_trimui.c` hands them over again).
+  MULTICHANNEL is a preset (OFF / STEMS + MIX / STEMS ONLY) and folds its rows (brickio 0.7.3 `UAP_ROW_FOLD`),
+  as does VOICE INPUTS; the harness doesn't link `uapanel.c`, so the preset is HI5's own code, not `uap_preset_*`.
   Every channel comes through brickio's `process_mc`; `src/mcroute.c` routes it (MULTICHANNEL off: the
   pop-up's pairs, as brickio did; on: out 3-7 the voices, 8 the reverb or the clock, a modulator for each FM
   voice), its table handed to the audio thread through two slots and an atomic index. MULTICHANNEL and SENT
