@@ -13,6 +13,13 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New: the same buttons as the other sydilaxe apps (brickio's shared controls)**
+- On SYNTH and FX, **X / B** now change the selected setting up / down (B used to do nothing there and Y was
+  down), held they keep going and speed up the longer you hold, at the same pace as the other apps.
+- **Y** rolls the dice on the selected setting only (an FX TYPE: a random effect). The side switch / HOME still
+  randomizes every sound at once.
+- PATTERN, MIX and SONG keep their buttons. L2 stays the filter sweep.
+
 **New: multichannel out, and a modulator for each FM voice (brickio 0.7.2)**
 - **MULTICHANNEL** on the audio pop-up (hold MENU, or R2 + SELECT), off by default and kept with your setup
   (`routing.txt`): on, out 1-2 carry the mix, 3-7 SUB, KICK, SNARE, PERC and HAT each alone in mono, and 8 the
