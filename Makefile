@@ -21,7 +21,7 @@ TARGET := aarch64-linux-gnu.2.28
 CPU    := cortex_a53
 SDL_INC := third_party/SDL2-2.30.9-headers
 
-SRC    := src/engine.c src/ui.c src/gfx.c src/sync.c src/mcroute.c lib/brickio/aclock.c lib/brickio/uaroute.c
+SRC    := src/engine.c src/ui.c src/gfx.c src/sync.c src/mcroute.c lib/brickio/aclock.c lib/brickio/padnav.c lib/brickio/uaroute.c
 HDR    := src/engine.h src/ui.h src/gfx.h src/sync.h src/mcroute.h lib/brickio/aclock.h src/font_data.h src/update.h
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/hi5_update
 PLAT   := src/hi5midi.c src/perflog.c src/ringleds.c src/main_trimui.c

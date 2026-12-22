@@ -120,13 +120,15 @@ The pages are PATTERN, MIX, SYNTH, FX and SONG. The footer of each page shows it
   A picks the row and up / down edits it. A voice column has LEVEL, PAN, DRIVE and SEND
   (reverb). The master column has LEVEL, DRIVE, VERB (DIGITAL / SPRING), TIME and TONE.
   Y mutes the voice and X solos it.
-- **SYNTH** edits each voice's parameters. Use the d-pad to select, Y / X for - / + and
-  A to audition. The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
+- **SYNTH** edits each voice's parameters. Use the d-pad to select, X / B for + / - (hold
+  them to keep going, faster the longer you hold), Y to roll the dice on the selected
+  parameter, and A to audition. The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
   (DRIVE on SUB), STUTTR and GLITCH. The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT,
   RESO and SHINE.
 - **FX** sets up the four R2 slots. Each slot has a type, two parameters and a mix. The
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
+  X / B change the selected setting (held, they keep going) and Y rolls the dice on it.
 - **SONG** has eight pattern slots (A-H), eight kits (synth params + mix balance), a 16-step
   chain, the MIDI and START settings and the Wi-Fi sync panel.
   - On MIDI or START (left / right past the chain): up / down or A changes it (see

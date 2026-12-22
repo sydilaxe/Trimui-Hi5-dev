@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "engine.h"
+#include "padnav.h"
 #include "gfx.h"
 #include "hi5midi.h"
 #include "link.h" /* brickio's: link_follow_state */
@@ -56,7 +57,13 @@ enum { MXM_DRIVE = 1, MXM_VERB, MXM_TIME, MXM_TONE, NMIXROW_MASTER };
 static const char *const mix_row_names[2][NMIXROW_MASTER] = {{"LEVEL", "PAN", "DRIVE", "SEND", ""},
                                                              {"LEVEL", "DRIVE", "VERB", "TIME", "TONE"}};
 static const char *const verb_names[NVERB] = {"DIGITAL", "SPRING"};
-static int held[BTN_COUNT], hold_ms[BTN_COUNT], rep_ms[BTN_COUNT], rep_n[BTN_COUNT];
+static int held[BTN_COUNT];
+/* brickio's shared controls pace the repeats: the d-pad steady, X / B faster the longer they're held (L2 stays the
+ * filter sweep here, so there is no fine step) */
+_Static_assert((int)BTN_UP == (int)PN_UP && (int)BTN_A == (int)PN_A && (int)BTN_L2 == (int)PN_L2 &&
+                   (int)BTN_START == (int)PN_START && (int)BTN_MENU == (int)PN_COUNT, "HI5's buttons are padnav's, in its order");
+static PadNav pad;
+static int pad_ready;
 static int fx_order[NFXSLOT], fx_norder; /* d-pad presses, most recent last */
 static uint32_t now_ms;
 static uint32_t taps[6];
@@ -440,6 +447,36 @@ static void mix_adjust(int dir)
     }
 }
 
+/* Y on SYNTH: the dice on the selected sound setting */
+static void dice_param(int v, int p)
+{
+    int lo = param_def(v, p)->min, hi = param_max(v, p);
+    *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
+    live.cur_kit = -1; /* the sound is no longer the kit's */
+    if (!live.playing)
+        engine_audition(v);
+}
+
+/* Y on FX: the dice on the selected effect setting (TYPE: a random effect) */
+static void dice_fx(void)
+{
+    if (fx_r >= NFXSLOT) {
+        say("NO DICE HERE");
+        return;
+    }
+    FxSlot *sl = &song.fx[fx_r];
+    if (fx_c == 0)
+        fx_slot_set_type(sl, rand() % NFXT);
+    else if (fx_c == 3)
+        sl->mix = rand() % 21 * 5;
+    else {
+        const char *name;
+        int lo, hi, *v = fx_c == 1 ? &sl->p1 : &sl->p2;
+        fx_param_range(sl->type, fx_c - 1, &name, &lo, &hi);
+        *v = lo + rand() % (hi - lo + 1);
+    }
+}
+
 static void action(int b, int repeats)
 {
     if (held[BTN_R2] && is_dpad(b))
@@ -534,8 +571,9 @@ static void action(int b, int repeats)
         case BTN_DOWN: fx_r = wrap(fx_r + 1, NFXSLOT + 1); break;
         case BTN_LEFT: fx_c = wrap(fx_c - 1, 4); break;
         case BTN_RIGHT: fx_c = wrap(fx_c + 1, 4); break;
-        case BTN_Y: adjust_fx(-1, repeats); break;
+        case BTN_B: adjust_fx(-1, repeats); break; /* X up, B down (held: they keep going) */
         case BTN_X: adjust_fx(+1, repeats); break;
+        case BTN_Y: if (!repeats) dice_fx(); break; /* the dice */
         }
     }
     else {
@@ -548,8 +586,9 @@ static void action(int b, int repeats)
             if (syn_p >= nparam(syn_v))
                 syn_p = nparam(syn_v) - 1;
             break;
-        case BTN_Y: adjust_param(syn_v, syn_p, -1, repeats); break;
+        case BTN_B: adjust_param(syn_v, syn_p, -1, repeats); break; /* X up, B down (held: they keep going) */
         case BTN_X: adjust_param(syn_v, syn_p, +1, repeats); break;
+        case BTN_Y: if (!repeats) dice_param(syn_v, syn_p); break; /* the dice */
         case BTN_A: engine_audition(syn_v); break;
         }
     }
@@ -684,7 +723,7 @@ static int repeatable(int b)
         return !held[BTN_R2];
     if (b == BTN_X && held[BTN_R2])
         return 0; /* tap tempo never auto-repeats */
-    return (page == PAGE_SYNTH || page == PAGE_FX) && (b == BTN_X || b == BTN_Y);
+    return (page == PAGE_SYNTH || page == PAGE_FX) && (b == BTN_X || b == BTN_B);
 }
 
 void ui_button(int b, int down)
@@ -692,7 +731,10 @@ void ui_button(int b, int down)
     if (b < 0 || b >= BTN_COUNT || held[b] == down)
         return;
     held[b] = down;
-    hold_ms[b] = rep_ms[b] = rep_n[b] = 0;
+    if (!pad_ready)
+        pn_init(&pad), pad.tap_mods = 0, pad_ready = 1; /* HI5's L2 is the sweep, START plays at once */
+    PnAction pa;
+    pn_button(&pad, b, down, (unsigned)now_ms, &pa);
     ui_lock();
     if (b == BTN_L2)
         live.filter_held = down;
@@ -719,18 +761,15 @@ void ui_tick(int ms)
         update_fx(); /* the prompt lets go of any effect held */
         ui_unlock();
     }
-    for (int b = 0; b < BTN_COUNT; b++) {
-        if (!held[b] || !repeatable(b) || upd_open)
-            continue;
-        hold_ms[b] += ms;
-        if (hold_ms[b] < 300)
-            continue;
-        rep_ms[b] += ms;
-        int interval = hold_ms[b] > 1500 ? 35 : 75;
-        while (rep_ms[b] >= interval) {
-            rep_ms[b] -= interval;
+    if (pad_ready) {
+        PnAction r[8];
+        int n = pn_tick(&pad, (unsigned)now_ms, r, 8);
+        for (int i = 0; i < n; i++) {
+            int b = r[i].button;
+            if (!held[b] || !repeatable(b) || upd_open)
+                continue;
             ui_lock();
-            action(b, ++rep_n[b]);
+            action(b, r[i].repeat);
             update_fx();
             ui_unlock();
         }
@@ -838,11 +877,11 @@ static void draw_footer(void)
         "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP",
         "<>:VOICE ^v:ADJUST A:NEXT ROW Y:MUTE X:SOLO",
 #ifdef HI5_BRICKPRO
-        "DPAD:SELECT Y:- X:+ A:AUDITION HOME:RANDOM",
+        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION HOME:RANDOM",
 #else
-        "DPAD:SELECT Y:- X:+ A:AUDITION SWITCH:RANDOM",
+        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION SWITCH:RANDOM",
 #endif
-        "DPAD:SELECT Y:- X:+ R2+DPAD:PLAY HOLD MENU:AUDIO",
+        "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
     };
     const char *hint = hints[page];
