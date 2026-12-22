@@ -58,10 +58,10 @@ void ui_set_page(int p); /* for the test harness */
  *     goes in the FM engine (Song.in_*), as uapanel rows (UapRow), each taking
  *     ui_lock itself. Main thread only. */
 void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void));
-/* the rows: MULTICHANNEL, then (off) ROUTE, TARGET, DEPTH, GAIN or (on) OUTPUTS, SENT ONES IN MIX, each FM
- * voice's IN and MOD, GAIN. Which rows they are follows mcr_set.multichannel (mcroute.h): hand them over
- * again when it changes; mcr_dirty says routing.txt wants saving */
+/* the rows: ROUTING (brickio's routing page, mcroute.h), then with every voice in the main mix ROUTE, TARGET,
+ * DEPTH, GAIN, or with any on an output of its own each FM voice's IN and MOD, GAIN. Which rows they are
+ * follows mcr_per_voice (mcroute.h): hand them over again when it changes */
 const UapRow *ui_input_rows(int *n);
-/* the interface's channels each way (0: no input), for the rows' "NOT ON THIS INTERFACE" and OUTPUTS */
+/* the interface's channels each way (0: no input), for the rows' "NOT ON THIS INTERFACE" */
 void ui_set_channels(int in_ch, int out_ch);
 int ui_held(int b); /* a button is down, as the UI has it */

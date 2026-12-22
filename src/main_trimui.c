@@ -57,7 +57,7 @@
 #endif
 
 #define SAVE_PATH "hi5.sav"
-#define ROUTING_PATH "routing.txt" /* MULTICHANNEL and SENT ONES IN MIX: the setup's, not the song's (mcroute.h) */
+#define ROUTING_PATH "routing.txt" /* the routing page: the setup's, not the song's (mcroute.h) */
 #define SAMPLE_DIR "samples"
 #define CA_BUNDLE "cacert.pem"
 
@@ -139,8 +139,9 @@ static int bk_input_usable(const UaStatus *st)
     return st->have_input && (!st->in_auto || named || (*st->in_name && strcmp(st->in_name, "DEFAULT")));
 }
 
-/* every channel (process_mc): the routing table of the moment (mcroute.h) takes the input apart and
- * puts the mix, and with MULTICHANNEL the voices, on the output's channels. Static buffers only */
+/* every channel (process_mc): the routing page's plan for the interface of the moment (mcroute.h) takes the
+ * input apart and puts the mix, and the lanes on outputs of their own, on the output's channels. Static buffers
+ * only */
 static float mc_stereo_in[2 * MCR_MAXFR], mc_mix[2 * MCR_MAXFR], mc_lanes[MCR_NLANE * MCR_MAXFR];
 static float mc_vin_buf[MCR_NV][MCR_MAXFR];
 static float *const mc_vin[MCR_NV] = {mc_vin_buf[0], mc_vin_buf[1], mc_vin_buf[2], mc_vin_buf[3], mc_vin_buf[4]};
@@ -151,19 +152,27 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     if (frames > MCR_MAXFR)
         frames = MCR_MAXFR;
     const McRoute *rt = mcr_acquire();
+    static UarFollow fol;
+    static UarPlan pl;
+    float g0, g1;
+    uar_follow(&fol, &mcr_box, frames, rate, &g0, &g1);
+    if (!(have_input && in_ch > 0))
+        have_input = 0, in_ch = 0;
+    uar_resolve(&pl, &fol.cur, MCR_NLANE, NULL, in_ch, out_ch, rt->in_pair, rt->out_pair);
     int vin_on[MCR_NV] = {0};
-    if (have_input && in_ch > 0)
-        mcr_inputs(rt, in, in_ch, frames, mc_stereo_in, mc_vin, vin_on);
-    else
-        have_input = 0;
+    if (rt->per_voice && have_input)
+        mcr_inputs(rt, in, in_ch, frames, mc_vin, vin_on);
+    else if (have_input)
+        have_input = mcr_main_input(&pl, in, in_ch, frames, mc_stereo_in);
     float *out = mc_mix;
+    float *lanes = pl.any_own ? mc_lanes : NULL;
     static int16_t s16[2 * 512]; /* for the log's click check and the Brick Pro's level bar */
     pthread_mutex_lock(&eng_mx);
     uint64_t t0 = perf_audio_begin(frames);
     aclock_request(t0, frames);
-    if (rt->multichannel) /* out 8 the reverb, or the clock (MONO + CLOCK) where the interface has it */
-        engine_render_mc((const float *const *)mc_vin, vin_on, out, out_ch > 2 ? mc_lanes : NULL, mcr_leave(rt, out_ch),
-                         out_ch >= 8, frames);
+    if (rt->per_voice || lanes) /* REVERB's output the clock in MONO + CLOCK, where it has one */
+        engine_render_mc((const float *const *)mc_vin, vin_on, out, lanes, lanes ? mcr_leave(&pl) : 0,
+                         pl.l[MCR_LANE_VERB].own_n > 0, frames);
     else
         engine_render_io(have_input ? mc_stereo_in : NULL, out, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
@@ -178,36 +187,55 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     }
     perf_audio_end(t0);
     pthread_mutex_unlock(&eng_mx);
-    mcr_outputs(rt, out, rt->multichannel && out_ch > 2 ? mc_lanes : NULL, dev_out, out_ch, frames);
+    mcr_outputs(&pl, out, lanes, dev_out, out_ch, frames);
+    if (g0 < 1.f || g1 < 1.f) /* a change of routing: out over 10 ms, changed while silent, back in over 10 ms */
+        for (int i = 0; i < frames; i++) {
+            float g = g0 + (g1 - g0) * (float)i / (float)frames;
+            for (int c = 0; c < out_ch; c++)
+                dev_out[i * out_ch + c] *= g;
+        }
 }
 
-/* the routing handed to the audio thread when MULTICHANNEL, a voice's input or the pop-up's pairs change
- * (main thread, each frame); and the pop-up's rows, which follow MULTICHANNEL */
+/* the routing page's hooks: the interface now, and a change (published, kept in routing.txt, logged) */
+static void rt_channels(UarChannels *c, void *ud)
+{
+    (void)ud;
+    UaStatus st;
+    ua_status(&st);
+    c->in_ch = st.have_input ? st.in_ch : 0, c->out_ch = st.out_ch, c->in_pair = st.in_pair, c->out_pair = st.out_pair;
+}
+static void rt_changed(void *ud)
+{
+    (void)ud;
+    mcr_routing_publish();
+    if (!mcr_save(ROUTING_PATH))
+        perf_log("AUDIO", "could not save %s", ROUTING_PATH);
+    char b[160];
+    int k = snprintf(b, sizeof b, "routing %s:", uar_page_preset_name(&mcr_page));
+    for (int l = 0; l < MCR_NLANE && k < (int)sizeof b; l++)
+        k += snprintf(b + k, sizeof b - (size_t)k, " %s %s%s", mcr_lane_info[l].name, uar_out_name(mcr_routing.l[l].out),
+                      mcr_routing.l[l].out >= UAR_OUT_PAIR && !mcr_routing.l[l].keep ? " (out of the mix)" : "");
+    perf_log("AUDIO", "%s", b);
+}
+
+/* the voices' inputs and the pop-up's pairs handed to the audio thread when they change (main thread, each
+ * frame); and the pop-up's rows, which follow whether the voices take their own inputs */
 static void bk_route_tick(void)
 {
     static McRoute want, sent;
-    static int have_sent, rows_mc = -1;
+    static int have_sent, rows_pv = -1;
     UaStatus st;
     ua_status(&st);
     ui_set_channels(st.have_input ? st.in_ch : 0, st.out_ch);
-    if (mcr_dirty) { /* a row changed MULTICHANNEL or SENT ONES IN MIX: the setup's, kept in routing.txt */
-        mcr_dirty = 0;
-        if (!mcr_save(ROUTING_PATH))
-            perf_log("AUDIO", "could not save %s", ROUTING_PATH);
-    }
-    mcr_build(&want, &mcr_set, song.in_src, st.in_pair, st.out_pair);
-    if ((!have_sent || memcmp(&want, &sent, sizeof want)) && mcr_publish(&want)) {
-        if (!have_sent || want.multichannel != sent.multichannel || want.leave_mix != sent.leave_mix)
-            perf_log("AUDIO", "multichannel %s", !want.multichannel ? "off: the mix on OUT CH, the input from IN CH"
-                                                 : want.leave_mix ? "on: 1-2 the mix, 3-7 the voices, 8 the reverb (out of the mix)"
-                                                                  : "on: 1-2 the mix, 3-7 the voices, 8 the reverb (in the mix too)");
+    int pv = mcr_per_voice(&mcr_routing);
+    mcr_build(&want, pv, song.in_src, st.in_pair, st.out_pair);
+    if ((!have_sent || memcmp(&want, &sent, sizeof want)) && mcr_publish(&want))
         sent = want, have_sent = 1;
-    }
-    if (rows_mc != mcr_set.multichannel) {
+    if (rows_pv != pv) {
         int nrows;
         const UapRow *rows = ui_input_rows(&nrows);
         uap_set_rows("HI5", rows, nrows);
-        rows_mc = mcr_set.multichannel;
+        rows_pv = pv;
     }
 }
 
@@ -282,6 +310,16 @@ static void pop_ui_button(int b, int down)
     }
     if (down && uap_menu_held())
         uap_menu_combo();
+    /* the routing page (A on the pop-up's ROUTING row): its buttons while it's up and the pop-up isn't; START,
+     * the L2 filter and R2 stay the UI's, and every release goes to the UI */
+    if (down && uar_page_is_open(&mcr_page) && !uap_is_open()) {
+        if (map[b]) {
+            uar_page_button(&mcr_page, map[b] - 1);
+            return;
+        }
+        if (b != BTN_START && b != BTN_L2 && b != BTN_R2)
+            return;
+    }
     /* while it's up its buttons are its own; START, the L2 filter and R2 (+ SELECT closes it) stay the
      * UI's, and every release goes to the UI, so nothing held is left down there */
     if (down && uap_is_open()) {
@@ -306,7 +344,10 @@ static void pop_draw(uint32_t *fb)
                        0x161622, 0x8c64ff, 0x8c64ff, 0xe8e8f2, 0x6e6e88, 0x393060, 0x3cdc78, 0xff3c50, NULL};
     gfx_target(fb);
     gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
-    uap_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+    if (uar_page_is_open(&mcr_page)) /* the routing page, the pop-up over it */
+        uar_page_draw(&mcr_page, &d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+    if (uap_is_open())
+        uap_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
 }
 
 static int is_usb_name(const char *n)
@@ -1083,7 +1124,10 @@ int main(int argc, char **argv)
          * the choices in SETUP kept in audio.txt */
         const char *inp = getenv("HI5_INPUT");
         int no_input = inp && (!strcasecmp(inp, "off") || !strcasecmp(inp, "none"));
-        mcr_load(ROUTING_PATH);
+        mcr_page.channels = rt_channels, mcr_page.changed = rt_changed;
+        if (!mcr_load(ROUTING_PATH))
+            perf_log("AUDIO", "routing: MIX ONLY (no %s)", ROUTING_PATH);
+        mcr_routing_publish();
         bk_route_tick(); /* the routing in place before the first callback */
         UaConfig ac = {.app = "HI5", .process_mc = bk_process, .log = bk_log, .settings = "audio.txt",
                        .opened = bk_opened, .rate = rate,
@@ -1181,7 +1225,7 @@ int main(int argc, char **argv)
             break;
         uint64_t f0 = now_us();
         ui_draw(fb);
-        if (uap_is_open())
+        if (uap_is_open() || uar_page_is_open(&mcr_page))
             pop_draw(fb);
         present();
         perf_frame(now_us() - f0);

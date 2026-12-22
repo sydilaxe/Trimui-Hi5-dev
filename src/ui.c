@@ -557,28 +557,14 @@ static void action(int b, int repeats)
 
 /* ---------------------------------------------------------------- AUDIO */
 
-/* HI5's rows of brickio's pop-up (heading "HI5"), under its devices. MULTICHANNEL first (brickio 0.7.2). Off:
- * ROUTE, TARGET, DEPTH and GAIN, the input into the FM voices as before. On: where the voices go (OUTPUTS),
- * SENT ONES IN MIX, and each FM voice's own modulator (SUB IN ... PERC IN: an input or another voice) and what
- * it does (SUB MOD ...: its target, A, and depth, left / right), then GAIN */
-enum { IR_MULTI, IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_OUTS, IR_LEAVE, IR_SRC0, IR_MOD0 = IR_SRC0 + MCR_NFM };
-static int in_chans = 2, out_chans = 2; /* the interface's, from the platform (ui_set_channels) */
-void ui_set_channels(int in_ch, int out_ch) { in_chans = in_ch, out_chans = out_ch; }
-static void outs_value(char *v, int n)
-{
-    static const char *const nm[MCR_NLANE] = {"SUB", "KICK", "SNARE", "PERC", "HAT", "VERB"};
-    int nl = out_chans - 2 < MCR_NLANE ? out_chans - 2 : MCR_NLANE, k = 0;
-    if (nl <= 0) {
-        snprintf(v, (size_t)n, "ALL IN THE MIX (%d CH HERE)", out_chans);
-        return;
-    }
-    v[0] = 0;
-    for (int l = 0; l < nl && k < n; l++)
-        k += snprintf(v + k, (size_t)(n - k), "%s%d %s", l ? " " : "", 3 + l,
-                      l == NV && song.out_mode == OUT_MONO_CLOCK ? "CLK" : nm[l]);
-    if (nl < MCR_NLANE && k < n)
-        snprintf(v + k, (size_t)(n - k), ", REST MIX");
-}
+/* HI5's rows of brickio's pop-up (heading "HI5"), under its devices. ROUTING first: brickio's routing page
+ * (mcroute.h; left / right step its presets, A opens it). With every voice in the main mix (MIX ONLY): ROUTE,
+ * TARGET, DEPTH and GAIN, the input into the FM voices as before. With any on an output of its own: each FM
+ * voice's own modulator (SUB IN ... PERC IN: an input or another voice) and what it does (SUB MOD ...: its
+ * target, A, and depth, left / right), then GAIN */
+enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_SRC0, IR_MOD0 = IR_SRC0 + MCR_NFM };
+static int in_chans = 2; /* the interface's inputs, from the platform (ui_set_channels) */
+void ui_set_channels(int in_ch, int out_ch) { in_chans = in_ch, (void)out_ch; }
 static void in_value(char *v, int n, void *ud)
 {
     int k = (int)(intptr_t)ud;
@@ -594,9 +580,6 @@ static void in_value(char *v, int n, void *ud)
         return;
     }
     switch (k) {
-    case IR_MULTI: snprintf(v, (size_t)n, "%s", mcr_set.multichannel ? "ON: 1-2 THE MIX" : "OFF: THE MIX ON OUT CH"); break;
-    case IR_OUTS: outs_value(v, n); break;
-    case IR_LEAVE: snprintf(v, (size_t)n, "%s", mcr_set.leave_mix ? "NO: ITS OWN OUTPUT ONLY" : "YES"); break;
     case IR_ROUTE: snprintf(v, (size_t)n, "%s", in_route_name(song.in_route)); break;
     case IR_TARGET: snprintf(v, (size_t)n, "%s", in_target_name(song.in_target)); break;
     case IR_DEPTH: snprintf(v, (size_t)n, "%d", song.in_depth); break;
@@ -620,8 +603,6 @@ static void in_adjust(int dir, void *ud)
     else if (k >= IR_SRC0)
         song.in_src[k - IR_SRC0] = wrap(song.in_src[k - IR_SRC0] + dir, NINSRC);
     switch (k) {
-    case IR_MULTI: mcr_set.multichannel = !mcr_set.multichannel, mcr_dirty = 1; break;
-    case IR_LEAVE: mcr_set.leave_mix = !mcr_set.leave_mix, mcr_dirty = 1; break;
     case IR_ROUTE: song.in_route = wrap(song.in_route + dir, NINROUTE); break;
     case IR_TARGET: song.in_target = wrap(song.in_target + dir, NINTARGET); break;
     case IR_DEPTH: song.in_depth = clampi(song.in_depth + dir * 5, 0, 100); break;
@@ -655,15 +636,13 @@ static void in_mod_press(void *ud) /* A: the next target */
     ui_unlock();
 }
 #define ROW(l, k, p) {l, in_value, in_adjust, p, (void *)(intptr_t)(k)}
-#define RO(l, k) {l, in_value, NULL, NULL, (void *)(intptr_t)(k)}
+#define ROUTING {"ROUTING", uar_row_value, uar_row_adjust, uar_row_press, &mcr_page, 0}
 static const UapRow in_rows[] = {
-    ROW("MULTICHANNEL", IR_MULTI, NULL), ROW("ROUTE", IR_ROUTE, in_route_press), ROW("TARGET", IR_TARGET, NULL),
-    ROW("DEPTH", IR_DEPTH, NULL),        ROW("GAIN", IR_GAIN, NULL),
+    ROUTING, ROW("ROUTE", IR_ROUTE, in_route_press), ROW("TARGET", IR_TARGET, NULL),
+    ROW("DEPTH", IR_DEPTH, NULL), ROW("GAIN", IR_GAIN, NULL),
 };
 static const UapRow in_rows_mc[] = {
-    ROW("MULTICHANNEL", IR_MULTI, NULL),
-    RO("OUTPUTS", IR_OUTS),
-    ROW("SENT ONES IN MIX", IR_LEAVE, NULL),
+    ROUTING,
     ROW("SUB IN", IR_SRC0 + V_SUB, in_src_press),
     ROW("SUB MOD", IR_MOD0 + V_SUB, in_mod_press),
     ROW("KICK IN", IR_SRC0 + V_KICK, in_src_press),
@@ -675,11 +654,12 @@ static const UapRow in_rows_mc[] = {
     ROW("GAIN", IR_GAIN, NULL),
 };
 #undef ROW
-#undef RO
+#undef ROUTING
 const UapRow *ui_input_rows(int *n)
 {
-    *n = mcr_set.multichannel ? (int)(sizeof in_rows_mc / sizeof *in_rows_mc) : (int)(sizeof in_rows / sizeof *in_rows);
-    return mcr_set.multichannel ? in_rows_mc : in_rows;
+    int pv = mcr_per_voice(&mcr_routing);
+    *n = pv ? (int)(sizeof in_rows_mc / sizeof *in_rows_mc) : (int)(sizeof in_rows / sizeof *in_rows);
+    return pv ? in_rows_mc : in_rows;
 }
 int ui_held(int b) { return b >= 0 && b < BTN_COUNT && held[b]; }
 
