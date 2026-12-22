@@ -37,7 +37,7 @@ BKHDR  := $(BK)/usbaudio.h $(BK)/uapanel.h $(BK)/uaclock.h $(BK)/uadev.h $(BK)/p
 	$(BK)/midi.h $(BK)/link.h $(BK)/linkpos.h $(BK)/mclock.h $(BK)/mclockio.h $(BK)/aclock.h $(BK)/blink.h
 BKVER  := $(shell sed -n 's/^\#define BRICKIO_VERSION "\([^"]*\)".*/\1/p' $(BK)/brickio.h)
 # the newer USB audio driver for the Brick's kernel, beside the app (kdrv.c loads it), and its script
-BKKMOD := $(BK)/kmod/snd-usb-audio-bk.ko $(BK)/kmod/bk-usb-audio.sh
+BKKMOD := $(BK)/kmod/snd-usb-audio-bk.ko $(BK)/kmod/usb_f_uac2_bk.ko $(BK)/kmod/usb_f_midi_bk.ko $(BK)/kmod/bk-usb-audio.sh
 CFLAGS := -O2 -std=gnu11 -Wall -Wextra -fno-math-errno
 APP    := dist/HI5
 # the app's version: HI5_VERSION in src/engine.h, or VERSION=x.y.z (CI passes the release tag's)
