@@ -1588,6 +1588,43 @@ int main(int argc, char **argv)
         song = was;
     }
 
+    /* brickio's shared controls on the synth page: X one up, B one down, B held keeps going, Y the dice on the
+     * selected setting only (in range) */
+    {
+        song_default();
+        Song was = song;
+        engine_set_playing(0);
+        ui_set_page(PAGE_SYNTH);
+        ui_button(BTN_DOWN, 1), ui_button(BTN_DOWN, 0); /* off RATIO (a short range) onto INDEX */
+        int p0[sizeof song.param / sizeof(int)], n = (int)(sizeof song.param / sizeof(int));
+        memcpy(p0, song.param, sizeof song.param);
+        ui_button(BTN_X, 1), ui_button(BTN_X, 0), ui_tick(10);
+        int *pp = (int *)song.param, at = -1, up = 0;
+        for (int i = 0; i < n; i++)
+            if (pp[i] != p0[i])
+                at = i, up = pp[i] - p0[i];
+        ui_button(BTN_B, 1), ui_button(BTN_B, 0), ui_tick(10);
+        int down = at >= 0 && pp[at] == p0[at];
+        int before = at >= 0 ? pp[at] : 0;
+        ui_button(BTN_B, 1);
+        for (int t = 0; t < 100; t++)
+            ui_tick(10);
+        ui_button(BTN_B, 0);
+        int held_down = at >= 0 ? before - pp[at] : 0;
+        int dice_ok = 0, others = 1;
+        memcpy(p0, song.param, sizeof song.param);
+        for (int k = 0; k < 20 && !dice_ok; k++) {
+            ui_button(BTN_Y, 1), ui_button(BTN_Y, 0), ui_tick(10);
+            dice_ok = pp[at] != p0[at];
+        }
+        for (int i = 0; i < n; i++)
+            others &= i == at || pp[i] == p0[i];
+        printf("shared controls: X up %d, B down %d, B held %d steps (want 5+: %d), Y dice %d, only that one %d (1: %d)\n",
+               up, down, held_down, held_down >= 5, dice_ok, others,
+               up == 1 && down && held_down >= 5 && dice_ok && others);
+        song = was;
+    }
+
     /* DSP benchmark: 60 s of the default song with every glitch row on */
     song_default();
     for (int v = 0; v < NV; v++)
