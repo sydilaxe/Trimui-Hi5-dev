@@ -16,6 +16,9 @@ static uint64_t now_us(void)
     return (uint64_t)ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000;
 }
 
+/* uar_row_press closes the audio pop-up (lib/brickio/uapanel.c, not linked here) */
+void uap_open(int on) { (void)on; }
+
 int main(int argc, char **argv)
 {
     int mode = argc > 1 && !strcmp(argv[1], "LEAD") ? SYNC_LEAD : argc > 1 && !strcmp(argv[1], "FOLLOW") ? SYNC_FOLLOW : SYNC_AUTO;
