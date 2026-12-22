@@ -253,27 +253,45 @@ runs: the path, the hardware's format, the latency, dropouts and underruns.
 | Row | Does |
 | --- | --- |
 | OUTPUT, INPUT | The device each way: AUTO (a USB interface first, the speaker without one), or one by name. Kept in `audio.txt` across restarts and hot-plugs |
-| OUT CH, IN CH | The channel pair of a multichannel interface (1-2, 3-4 ...), with MULTICHANNEL off |
+| OUT CH, IN CH | The channel pair of a multichannel interface (1-2, 3-4 ...): the mix goes out on OUT CH, and with every voice in the main mix the input comes from IN CH |
 | CLOCK | The clock source of an interface that has more than one (the MCHStreamer: INTERNAL or ADAT), kept for it. Only shown for such an interface; "CLOCK ... NOT LOCKED" shows on screen when the source isn't locked |
 | BUFFER | AUTO (from 64 frames, growing if the interface can't keep up, remembered for it) or 32-2048 frames, with the delay it makes |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
 | AUDIO MODE, DRIVER, WI-FI | brickio's: the processor at full speed for the audio, the newer USB audio driver or the built-in one (both from the next start), Wi-Fi on or off. See [its README](https://github.com/sydilaxe/Brickio-dev) |
-| MULTICHANNEL | **OFF** (the default): the mix on the OUT CH pair and the input from the IN CH pair, as before. **ON**: out 1-2 the mix; 3-7 SUB, KICK, SNARE, PERC and HAT, each alone in mono; 8 the reverb's return (in MONO + CLOCK mode, the clock pulses instead, and the mix then stays stereo). The voices' outputs are post-fader, before the pan, through MASTER and a soft saturation of their own (clean below about -12 dB, rounding the peaks) in place of the master drive. On an interface with fewer outputs, the ones it hasn't the channels for stay in the mix; on the speaker or a stereo interface the sound is the mix, as with OFF. Kept in `routing.txt` (your setup, not the song) |
-| OUTPUTS | With MULTICHANNEL on: where each one goes on the interface open now ("3 SUB 4 KICK, REST MIX" on four outputs) |
-| SENT ONES IN MIX | With MULTICHANNEL on: **YES** (the default) a voice or the reverb on its own output stays in the mix too; **NO** it leaves the mix, for mixing them outside. Only those the interface has a channel for leave it. Kept in `routing.txt` |
-| SUB IN, KICK IN, SNARE IN, PERC IN | With MULTICHANNEL on, in ROUTE's place: what modulates each FM voice. OFF; an input's mono channel (IN 1 to IN 8) or pair (IN 1-2 to IN 7-8, its two sides mixed); or another voice (FM FROM SUB, KICK, SNARE or PERC: that voice's sound, before its fader, so a muted voice can still be a modulator). A toggles OFF / IN 1-2. An input the interface hasn't says NOT ON THIS INTERFACE and is silent (a pair with only its first channel there takes that one) |
-| SUB MOD ... PERC MOD | With MULTICHANNEL on: what the voice's modulator does, its own TARGET (A: the next) and DEPTH (left / right, in steps of 5) |
-| ROUTE | With MULTICHANNEL off: where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
-| TARGET | With MULTICHANNEL off: what it modulates in each voice it reaches (with it on, each voice's MOD row chooses its own): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero); **RATIO** the modulator's ratio, opened by the input's level towards the next harmonic step (louder, more inharmonic and bell-like); **FEEDBACK** the modulator's self-feedback, opened by the input's level (from a pure tone to FM grit) |
-| DEPTH | With MULTICHANNEL off: how much, 0-100, in steps of 5 |
+| ROUTING | brickio's routing page, the same page as in TrimFX and RadioScan. Left / right step its presets; A opens the page (see [Routing](#routing)). Kept in `routing.txt` (your setup, not the song) |
+| SUB IN, KICK IN, SNARE IN, PERC IN | With a voice or the reverb on an output of its own, in ROUTE's place: what modulates each FM voice. OFF; an input's mono channel (IN 1 to IN 8) or pair (IN 1-2 to IN 7-8, its two sides mixed); or another voice (FM FROM SUB, KICK, SNARE or PERC: that voice's sound, before its fader, so a muted voice can still be a modulator). A toggles OFF / IN 1-2. An input the interface hasn't says NOT ON THIS INTERFACE and is silent (a pair with only its first channel there takes that one) |
+| SUB MOD ... PERC MOD | With those rows: what the voice's modulator does, its own TARGET (A: the next) and DEPTH (left / right, in steps of 5) |
+| ROUTE | With every voice in the main mix: where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
+| TARGET | With every voice in the main mix: what it modulates in each voice it reaches (otherwise each voice's MOD row chooses its own): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero); **RATIO** the modulator's ratio, opened by the input's level towards the next harmonic step (louder, more inharmonic and bell-like); **FEEDBACK** the modulator's self-feedback, opened by the input's level (from a pure tone to FM grit) |
+| DEPTH | With every voice in the main mix: how much, 0-100, in steps of 5 |
 | GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
 
 The input modulates the drums only while they sound: each hit takes on the input as it is at that
 moment, and between hits nothing of it is heard. ROUTE, TARGET, DEPTH, GAIN and each voice's IN and MOD are
-saved with the song (`hi5.sav`); a song saved before has the input OFF and every voice's IN off. MULTICHANNEL
-and SENT ONES IN MIX are your setup's, in `routing.txt`. ROUTE and DEPTH also have MIDI CCs (116, 117); they do
-nothing while MULTICHANNEL is on. Voice-to-voice FM needs no interface: on the speaker, turn MULTICHANNEL on for
-the voices' IN and MOD rows (the sound out stays the mix).
+saved with the song (`hi5.sav`); a song saved before has the input OFF and every voice's IN off. The routing is
+your setup's, in `routing.txt`. ROUTE and DEPTH also have MIDI CCs (116, 117); they do nothing while a voice is on
+an output of its own. Voice-to-voice FM needs no interface: on the speaker, choose STEMS for the voices' IN and MOD
+rows (the sound out stays the mix).
+
+### Routing
+
+A on the pop-up's ROUTING row closes the pop-up and opens the routing page. Up / down choose a row, left / right
+(or Y / X, A) change it, B closes it, and MENU opens the pop-up over it. Its lanes are SUB, KICK, SNARE, PERC, HAT
+and REVERB (the reverb's return; in MONO + CLOCK mode, the clock pulses instead, and the mix then stays stereo).
+Each lane has an **OUT**: the main mix only, a pair or one channel. On an output of its own, **IN MAIN MIX** chooses
+whether it stays in the mix too (YES) or leaves it, for mixing outside. The presets:
+
+| Preset | Out |
+| --- | --- |
+| MIX ONLY (the default) | The mix on the OUT CH pair and the input from the IN CH pair, as before |
+| STEMS | The mix on OUT CH; 3-7 SUB, KICK, SNARE, PERC and HAT, each alone in mono; 8 the reverb (or the clock); each in the mix too |
+| STEMS ONLY | As STEMS, but each one on its own output leaves the mix |
+
+Changing a row makes the preset CUSTOM. The voices' outputs are post-fader, before the pan, through MASTER and a
+soft saturation of their own (clean below about -12 dB, rounding the peaks) in place of the master drive. A lane
+whose channels the interface hasn't got stays in the mix, so on the speaker or a stereo interface the sound is the
+mix. A change of routing dips the sound for 10 ms instead of clicking. The first `routing.txt` (MULTICHANNEL and
+SENT ONES IN MIX) is read into STEMS or STEMS ONLY once.
 
 The voices' outputs carry each voice's own sound: its stutters and glitches, not the punch-in FX (R2 + d-pad)
 or the L2 filter, which act on the mix.

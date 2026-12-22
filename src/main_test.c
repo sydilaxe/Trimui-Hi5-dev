@@ -300,10 +300,18 @@ static double rms_diff(const float *a, const float *b, int n)
     return sqrt(d / (2 * n));
 }
 
-/* ---- MULTICHANNEL (brickio 0.7.2's process_mc, mcroute.c) */
-/* one callback's worth through the table, as bk_process does it, for the routing alone: the input taken
+/* ---- the routing (brickio's routing page and process_mc, mcroute.c) */
+/* the harness has no audio pop-up: the ROUTING row's A opens the page alone */
+static int uap_opened = -1;
+void uap_open(int on) { uap_opened = on; }
+/* one callback's worth through the plan, as bk_process does it, for the routing alone: the input taken
  * apart, a known mix and known lanes put on the output */
 static int near(float a, float b) { return fabsf(a - b) < 1e-6f; }
+static void plan_for(UarPlan *p, int preset, int in_ch, int out_ch, int in_pair, int out_pair)
+{
+    uar_page_apply(&mcr_page, preset);
+    uar_resolve(p, &mcr_routing, MCR_NLANE, NULL, in_ch, out_ch, in_pair, out_pair);
+}
 static int test_routing(const char *outdir)
 {
     enum { F = 16 };
@@ -317,37 +325,39 @@ static int test_routing(const char *outdir)
             lanes[i * MCR_NLANE + l] = 0.1f * (l + 1); /* SUB 0.1 ... HAT 0.5, the reverb 0.6 */
     }
     McRoute r;
-    McSettings off = {0, 0}, onmc = {1, 0}, onleave = {1, 1};
+    UarPlan p;
     int src[MCR_NV] = {0};
     int ok_off = 1, ok_lay = 1, ok_in = 1, ok_past = 1;
+    mcr_page.changed = NULL, mcr_page.channels = NULL;
 
-    /* off: the mix on the pop-up's pair, exactly as brickio's emit; nothing else */
+    /* MIX ONLY: the mix on the pop-up's pair, exactly as brickio's emit; nothing else */
     int pairs[][3] = {{2, 0, 0}, {4, 1, 2}, {8, 3, 6}, {4, 3, 0} /* a pair it hasn't: 1-2 */};
     for (int k = 0; k < 4; k++) {
         int ch = pairs[k][0];
-        mcr_build(&r, &off, src, 0, pairs[k][1]);
+        plan_for(&p, MCR_P_MIX, 2, ch, 0, pairs[k][1]);
         memset(out, 0, sizeof out);
-        mcr_outputs(&r, mix, lanes, out, ch, F);
+        mcr_outputs(&p, mix, p.any_own ? lanes : NULL, out, ch, F);
         for (int i = 0; i < F; i++)
             for (int c = 0; c < ch; c++) {
                 float want = c == pairs[k][2] ? 0.25f : c == pairs[k][2] + 1 ? -0.25f : 0.f;
                 ok_off &= near(out[i * ch + c], want);
             }
+        ok_off &= !p.any_own && !mcr_own(&p) && !mcr_leave(&p);
     }
-    mcr_build(&r, &off, src, 0, 0); /* mono out: the two sides' mean */
+    plan_for(&p, MCR_P_MIX, 2, 1, 0, 0); /* mono out: the two sides' mean */
     memset(out, 0, sizeof out);
-    mcr_outputs(&r, mix, lanes, out, 1, F);
-    ok_off &= near(out[0], 0.f) && near(out[F - 1], 0.f) && !mcr_lanes_here(&r, 8) && !mcr_leave(&r, 8);
+    mcr_outputs(&p, mix, NULL, out, 1, F);
+    ok_off &= near(out[0], 0.f) && near(out[F - 1], 0.f) && !mcr_per_voice(&mcr_routing);
 
-    /* on: 1-2 the mix, 3-7 the voices, 8 the reverb, on 2, 4 and 8 channels: a lane past out_ch is dropped,
-     * nothing written past out_ch (the guard band after it stays at its marker) */
+    /* STEMS: the mix on the pair, 3-7 the voices, 8 the reverb, on 2, 4 and 8 channels: a lane past out_ch stays in
+     * the mix, nothing written past out_ch (the guard band after it stays at its marker) */
     int chans[] = {2, 4, 8};
     for (int k = 0; k < 3; k++) {
         int ch = chans[k];
-        mcr_build(&r, &onmc, src, 0, 3);
+        plan_for(&p, MCR_P_STEMS, 2, ch, 0, 0);
         for (int i = 0; i < F * 32; i++)
             out[i] = i < F * ch ? 0.f : 9.f;
-        mcr_outputs(&r, mix, lanes, out, ch, F);
+        mcr_outputs(&p, mix, p.any_own ? lanes : NULL, out, ch, F);
         for (int i = 0; i < F; i++)
             for (int c = 0; c < ch; c++) {
                 float want = c == 0 ? 0.25f : c == 1 ? -0.25f : 0.1f * (c - 1);
@@ -356,70 +366,105 @@ static int test_routing(const char *outdir)
         for (int i = F * ch; i < F * 32; i++)
             ok_past &= out[i] == 9.f;
     }
-    /* the lanes out of the mix: only those the interface has, only with SENT ONES IN MIX off */
-    mcr_build(&r, &onmc, src, 0, 0);
-    int leave = !mcr_leave(&r, 8) && mcr_lanes_here(&r, 4) == 3u && mcr_lanes_here(&r, 2) == 0 && mcr_lanes_here(&r, 12) == 0x3fu;
-    mcr_build(&r, &onleave, src, 0, 0);
-    leave &= mcr_leave(&r, 2) == 0 && mcr_leave(&r, 4) == 3u && mcr_leave(&r, 7) == 0x1fu && mcr_leave(&r, 8) == 0x3fu;
-    printf("multichannel out: off, the mix on the chosen pair %d; on, 1-2 the mix, 3-7 the voices and 8 the reverb "
-           "on 2, 4, 8 channels %d, nothing past out_ch %d, out of the mix only where they have a channel %d\n",
+    /* the lanes out of the mix: only those the interface has, only with STEMS ONLY */
+    plan_for(&p, MCR_P_STEMS, 2, 8, 0, 0);
+    int leave = !mcr_leave(&p) && mcr_own(&p) == 0x3fu && mcr_per_voice(&mcr_routing);
+    plan_for(&p, MCR_P_STEMS, 2, 4, 0, 0);
+    leave &= mcr_own(&p) == 3u;
+    plan_for(&p, MCR_P_STEMS, 2, 2, 0, 0);
+    leave &= !mcr_own(&p) && !p.any_own;
+    int lv[] = {2, 0, 4, 3, 7, 0x1f, 8, 0x3f};
+    for (int k = 0; k < 8; k += 2) {
+        plan_for(&p, MCR_P_STEMS_ONLY, 2, lv[k], 0, 0);
+        leave &= mcr_leave(&p) == (unsigned)lv[k + 1];
+    }
+    printf("routing out: MIX ONLY, the mix on the chosen pair %d; STEMS, the mix, 3-7 the voices and 8 the reverb "
+           "on 2, 4, 8 channels %d, nothing past out_ch %d, STEMS ONLY out of the mix only where they have a channel %d\n",
            ok_off, ok_lay, ok_past, leave);
 
-    /* the input: off, the chosen pair (mono into both, a pair it hasn't the first); on, each voice's own,
-     * mono or pair, silent past in_ch, a pair with only its first channel that one alone; another voice is
-     * the engine's (no input here) */
+    /* the input: MIX ONLY, the chosen pair (mono into both, a pair it hasn't 1-2); per voice, each voice's own,
+     * mono or pair, silent past in_ch, a pair with only its first channel that one alone; another voice is the
+     * engine's (no input here) */
     for (int i = 0; i < F; i++)
         for (int c = 0; c < MCR_MAXCH; c++)
             in[i * MCR_MAXCH + c] = (float)(c + 1); /* channel n reads n */
-    mcr_build(&r, &off, src, 2, 0);
-    mcr_inputs(&r, in, 8, F, st, vin, on);
-    ok_in &= st[0] == 5.f && st[1] == 6.f;
-    mcr_inputs(&r, in, 4, F, st, vin, on); /* (in 4 channels the layout reads as 4 a frame) */
-    ok_in &= st[0] == 1.f && st[1] == 2.f;
-    mcr_inputs(&r, in, 1, F, st, vin, on);
-    ok_in &= st[0] == 1.f && st[1] == 1.f;
+    plan_for(&p, MCR_P_MIX, 8, 2, 2, 0);
+    ok_in &= mcr_main_input(&p, in, 8, F, st) && st[0] == 5.f && st[1] == 6.f;
+    plan_for(&p, MCR_P_MIX, 4, 2, 2, 0); /* (in 4 channels the layout reads as 4 a frame) */
+    ok_in &= mcr_main_input(&p, in, 4, F, st) && st[0] == 1.f && st[1] == 2.f;
+    plan_for(&p, MCR_P_MIX, 1, 2, 0, 0);
+    ok_in &= mcr_main_input(&p, in, 1, F, st) && st[0] == 1.f && st[1] == 1.f;
+    plan_for(&p, MCR_P_MIX, 0, 2, 0, 0);
+    ok_in &= !mcr_main_input(&p, NULL, 0, F, st);
     int msrc[MCR_NV] = {MCR_SRC_MONO1 + 2, MCR_SRC_PAIR1 + 2, MCR_SRC_VOICE1 + 1, MCR_SRC_MONO1 + 7, MCR_SRC_PAIR1};
-    mcr_build(&r, &onmc, msrc, 0, 0); /* SUB IN 3, KICK IN 5-6, SNARE from the KICK, PERC IN 8, the hat's ignored */
-    mcr_inputs(&r, in, 8, F, st, vin, on);
+    mcr_build(&r, 1, msrc, 0, 0); /* SUB IN 3, KICK IN 5-6, SNARE from the KICK, PERC IN 8, the hat's ignored */
+    mcr_inputs(&r, in, 8, F, vin, on);
     ok_in &= on[0] && vin[0][F - 1] == 3.f && on[1] && vin[1][0] == 5.5f && !on[2] && on[3] && vin[3][0] == 8.f && !on[4];
-    mcr_inputs(&r, in, 4, F, st, vin, on); /* 4 channels: 5-6 and 8 aren't there */
+    mcr_inputs(&r, in, 4, F, vin, on); /* 4 channels: 5-6 and 8 aren't there */
     int past = on[0] && !on[1] && !on[3];
-    mcr_inputs(&r, in, 5, F, st, vin, on); /* 5 channels: 5-6 reads 5 alone */
+    mcr_inputs(&r, in, 5, F, vin, on); /* 5 channels: 5-6 reads 5 alone */
     past &= on[1] && vin[1][0] == 5.f;
-    mcr_inputs(&r, in, 0, F, st, vin, on);
+    mcr_inputs(&r, NULL, 0, F, vin, on);
     past &= !on[0] && !on[1] && !on[3];
     int names = !strcmp(mcr_src_name(MCR_SRC_PAIR1 + 3), "IN 7-8") && !strcmp(mcr_src_name(MCR_SRC_MONO1), "IN 1") &&
                 !strcmp(mcr_src_name(MCR_SRC_VOICE1 + 3), "PERC") && mcr_src_present(MCR_SRC_PAIR1 + 1, 4) &&
                 !mcr_src_present(MCR_SRC_PAIR1 + 2, 4) && mcr_src_present(MCR_SRC_OFF, 0) &&
                 mcr_src_present(MCR_SRC_VOICE1, 0) && MCR_NSRC == NINSRC && MCR_SRC_VOICE1 == INSRC_VOICE &&
-                MCR_NLANE == NLANE;
-    printf("multichannel in: off the chosen pair %d; on, mono and pair inputs %d, past in_ch silent %d, names %d\n", ok_in,
-           ok_in, past, names);
+                MCR_NLANE == NLANE && MCR_LANE_VERB == NV;
+    printf("routing in: MIX ONLY the chosen pair %d; per voice, mono and pair inputs %d, past in_ch silent %d, names %d\n",
+           ok_in, ok_in, past, names);
 
-    /* the table handed over: the first at once, the next once the audio thread has taken the last */
+    /* the inputs handed over: the first at once, the next once the audio thread has taken the last */
     McRoute a, b;
-    mcr_build(&a, &onmc, msrc, 0, 0);
-    mcr_build(&b, &off, src, 1, 1);
+    mcr_build(&a, 1, msrc, 0, 0);
+    mcr_build(&b, 0, src, 1, 1);
     mcr_publish(&a);
-    int handed = mcr_acquire()->multichannel == 1;
-    handed &= mcr_publish(&b) && mcr_acquire()->multichannel == 0 && mcr_acquire()->in_pair == 1;
+    int handed = mcr_acquire()->per_voice == 1;
+    handed &= mcr_publish(&b) && mcr_acquire()->per_voice == 0 && mcr_acquire()->in_pair == 1;
     handed &= mcr_publish(&a); /* taken: the other slot is free */
     int held = !mcr_publish(&b); /* not taken yet: wait */
-    handed &= mcr_acquire()->multichannel == 1 && mcr_publish(&b) && mcr_acquire()->multichannel == 0;
+    handed &= mcr_acquire()->per_voice == 1 && mcr_publish(&b) && mcr_acquire()->per_voice == 0;
+    /* the routing handed over: a change dips the sound to silence and back */
+    UarFollow fol = {0};
+    float g0, g1;
+    uar_page_apply(&mcr_page, MCR_P_MIX);
+    mcr_routing_publish();
+    uar_follow(&fol, &mcr_box, 256, RATE, &g0, &g1);
+    uar_page_apply(&mcr_page, MCR_P_STEMS);
+    mcr_routing_publish();
+    float lo = 1.f;
+    for (int k = 0; k < 8; k++) {
+        uar_follow(&fol, &mcr_box, 256, RATE, &g0, &g1);
+        lo = fminf(lo, fminf(g0, g1));
+    }
+    handed &= lo == 0.f && g1 == 1.f && fol.cur.l[0].out == mcr_routing.l[0].out;
 
-    /* routing.txt: kept and read back; no file, the defaults */
+    /* routing.txt: kept and read back; the first one (multichannel=, leave_mix=) read into a preset and written
+     * as the page's; no file, MIX ONLY */
     char path[512];
     snprintf(path, sizeof path, "%s/routing.txt", outdir);
-    mcr_set.multichannel = 1, mcr_set.leave_mix = 1;
-    int file = mcr_save(path);
-    mcr_set.multichannel = mcr_set.leave_mix = 0;
-    file &= mcr_load(path) && mcr_set.multichannel == 1 && mcr_set.leave_mix == 1;
+    FILE *f = fopen(path, "w");
+    fprintf(f, "multichannel=1\nleave_mix=1\n");
+    fclose(f);
+    int file = mcr_load(path) && uar_page_which(&mcr_page) == MCR_P_STEMS_ONLY;
+    mcr_default(&mcr_routing);
+    file &= mcr_load(path) && uar_page_which(&mcr_page) == MCR_P_STEMS_ONLY; /* (now brickio's) */
+    f = fopen(path, "w");
+    fprintf(f, "multichannel=1\nleave_mix=0\n");
+    fclose(f);
+    file &= mcr_load(path) && uar_page_which(&mcr_page) == MCR_P_STEMS;
+    uar_page_apply(&mcr_page, MCR_P_MIX);
+    mcr_routing.l[1].out = UAR_OUT_PAIR + 2, mcr_routing.l[1].keep = 0; /* KICK alone on 5-6 */
+    file &= mcr_save(path) && mcr_load(path) && mcr_routing.l[1].out == UAR_OUT_PAIR + 2 && !mcr_routing.l[1].keep &&
+            uar_page_which(&mcr_page) < 0;
     snprintf(path, sizeof path, "%s/no-such-routing.txt", outdir);
-    mcr_set.multichannel = mcr_set.leave_mix = 0;
-    file &= !mcr_load(path) && !mcr_set.multichannel;
-    printf("multichannel table: handed over %d, held while in use %d; routing.txt %d\n", handed, held, file);
+    file &= !mcr_load(path) && uar_page_which(&mcr_page) == MCR_P_MIX;
+    printf("routing hand-over: inputs handed over %d, held while in use %d; routing.txt %d\n", handed, held, file);
     return ok_off && ok_lay && ok_past && leave && ok_in && past && names && handed && held && file;
 }
+
+static void page_fill(int x, int y, int w, int h, unsigned rgb, void *ud) { (void)ud, gfx_fill(x, y, w, h, rgb); }
+static void page_text(int x, int y, const char *t, unsigned rgb, void *ud) { (void)ud, gfx_text(x, y, t, rgb, FONT_SMALL); }
 
 /* the engine with MULTICHANNEL: each FM voice's own modulator, the voices alone on their lanes */
 static void hits_mc(int v1, int v2, const float *const vin[NV], const int on[NV], float *o, float *lanes, unsigned leave)
@@ -560,52 +605,59 @@ static int test_multichannel(const char *out)
     int old = song_load(path) && song.in_route == IN_SNARE && !song.in_src[V_KICK] && song.in_vdepth[V_KICK] == 40 &&
               song.in_vtarget[V_KICK] == INT_CARRIER;
 
-    /* the rows: MULTICHANNEL on puts OUTPUTS, SENT ONES IN MIX and each FM voice's IN and MOD in ROUTE's place */
+    /* the rows: ROUTING first (the page's preset; A opens it); a lane on an output of its own puts each FM
+     * voice's IN and MOD in ROUTE's place */
     song_default();
-    mcr_set.multichannel = mcr_set.leave_mix = 0, mcr_dirty = 0;
+    mcr_default(&mcr_routing);
     int nr;
     const UapRow *ir = ui_input_rows(&nr);
+    char v[80];
+    ir[0].value(v, sizeof v, ir[0].ud);
+    int rows = nr == 5 && !strcmp(ir[0].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
     ir[0].adjust(+1, ir[0].ud);
     ir = ui_input_rows(&nr);
-    int rows = mcr_set.multichannel && mcr_dirty && nr == 12 && !strcmp(ir[1].label, "OUTPUTS") && !ir[1].adjust &&
-               !strcmp(ir[3].label, "SUB IN") && !strcmp(ir[4].label, "SUB MOD") && !strcmp(ir[10].label, "PERC MOD");
-    ir[5].press(ir[5].ud);      /* KICK IN: OFF -> IN 1-2 */
-    ir[3].adjust(-1, ir[3].ud); /* SUB IN: OFF -> PERC (the last) */
-    ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud), ir[7].adjust(-1, ir[7].ud),
-        ir[7].adjust(-1, ir[7].ud); /* SNARE IN: OFF -> back past the voices to IN 7-8 */
-    ir[6].press(ir[6].ud), ir[6].adjust(+1, ir[6].ud); /* KICK MOD: CARRIER -> MODULATOR, 40 -> 45 */
+    rows &= uar_page_which(&mcr_page) == MCR_P_STEMS && nr == 10 && !strcmp(ir[1].label, "SUB IN") &&
+            !strcmp(ir[2].label, "SUB MOD") && !strcmp(ir[8].label, "PERC MOD") && !strcmp(ir[9].label, "GAIN");
+    ir[3].press(ir[3].ud);      /* KICK IN: OFF -> IN 1-2 */
+    ir[1].adjust(-1, ir[1].ud); /* SUB IN: OFF -> PERC (the last) */
+    ir[5].adjust(-1, ir[5].ud), ir[5].adjust(-1, ir[5].ud), ir[5].adjust(-1, ir[5].ud), ir[5].adjust(-1, ir[5].ud),
+        ir[5].adjust(-1, ir[5].ud); /* SNARE IN: OFF -> back past the voices to IN 7-8 */
+    ir[4].press(ir[4].ud), ir[4].adjust(+1, ir[4].ud); /* KICK MOD: CARRIER -> MODULATOR, 40 -> 45 */
     rows &= song.in_src[V_KICK] == MCR_SRC_PAIR1 && song.in_src[V_SUB] == INSRC_VOICE + 3 &&
             song.in_src[V_SNARE] == MCR_SRC_PAIR1 + 3 && song.in_vtarget[V_KICK] == INT_MODULATOR && song.in_vdepth[V_KICK] == 45;
-    char v[80];
     ui_set_channels(2, 2);
-    ir[7].value(v, sizeof v, ir[7].ud);
+    ir[5].value(v, sizeof v, ir[5].ud);
     rows &= !strcmp(v, "IN 7-8: NOT ON THIS INTERFACE");
-    ir[3].value(v, sizeof v, ir[3].ud);
+    ir[1].value(v, sizeof v, ir[1].ud);
     rows &= !strcmp(v, "FM FROM PERC");
-    ir[6].value(v, sizeof v, ir[6].ud);
+    ir[4].value(v, sizeof v, ir[4].ud);
     rows &= !strcmp(v, "MODULATOR 45");
-    ir[1].value(v, sizeof v, ir[1].ud);
-    rows &= !strcmp(v, "ALL IN THE MIX (2 CH HERE)");
-    ui_set_channels(8, 4);
-    ir[1].value(v, sizeof v, ir[1].ud);
-    rows &= !strcmp(v, "3 SUB 4 KICK, REST MIX");
-    ir[7].value(v, sizeof v, ir[7].ud);
-    rows &= !strcmp(v, "IN 7-8");
     ui_set_channels(8, 8);
-    ir[1].value(v, sizeof v, ir[1].ud);
-    rows &= !strcmp(v, "3 SUB 4 KICK 5 SNARE 6 PERC 7 HAT 8 VERB");
-    ir[2].adjust(+1, ir[2].ud);
-    ir[2].value(v, sizeof v, ir[2].ud);
-    rows &= mcr_set.leave_mix && !strcmp(v, "NO: ITS OWN OUTPUT ONLY");
-    ir[0].adjust(+1, ir[0].ud);
+    ir[5].value(v, sizeof v, ir[5].ud);
+    rows &= !strcmp(v, "IN 7-8");
+    uap_opened = -1;
+    ir[0].press(ir[0].ud); /* A: the pop-up closes, the page opens */
+    rows &= uap_opened == 0 && uar_page_is_open(&mcr_page);
+    { /* the page as main_trimui.c's pop_draw draws it: STEMS, the reverb's output the clock in MONO + CLOCK */
+        static uint32_t pfb[SCREEN_W * SCREEN_H];
+        const UapDraw d = {page_fill, page_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL) + 4, 0,
+                           0x161622, 0x8c64ff, 0x8c64ff, 0xe8e8f2, 0x6e6e88, 0x393060, 0x3cdc78, 0xff3c50, NULL};
+        gfx_target(pfb);
+        ui_draw(pfb);
+        gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
+        uar_page_draw(&mcr_page, &d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+        char path[512];
+        snprintf(path, sizeof path, "%s/routing.ppm", out);
+        write_ppm(path, pfb);
+    }
+    uar_page_button(&mcr_page, UAP_B);
+    rows &= !uar_page_is_open(&mcr_page);
+    ir[0].adjust(-1, ir[0].ud);
     ir = ui_input_rows(&nr);
-    rows &= !mcr_set.multichannel && nr == 5 && !strcmp(ir[1].label, "ROUTE");
-    ir[0].value(v, sizeof v, ir[0].ud);
-    rows &= !strcmp(v, "OFF: THE MIX ON OUT CH");
-    mcr_set.leave_mix = 0, mcr_dirty = 0;
+    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 5 && !strcmp(ir[1].label, "ROUTE");
     ui_set_channels(2, 2);
     song_default();
-    printf("multichannel saved: kept %d, a v0.0.12 save loads with them off %d; rows %d\n", kept, old, rows);
+    printf("multichannel saved: kept %d, a v0.0.12 save loads with them off %d; routing rows %d\n", kept, old, rows);
     return test_routing(out) && same && lane_ok && left && verb && as_route && other && xfm && silent_mod && clock && kept &&
            old && rows;
 }
@@ -721,11 +773,11 @@ static void test_audio_input(const char *out, uint32_t *fb)
     ui_button(BTN_R2, 0);
     int closed = !fake_open && fake_toggles == 2 && song.sweep_rate == sweep && !memcmp(&c0, &song.cell[0][0], sizeof c0);
     int nr;
-    const UapRow *ir = ui_input_rows(&nr); /* MULTICHANNEL (off), ROUTE, TARGET, DEPTH, GAIN */
+    const UapRow *ir = ui_input_rows(&nr); /* ROUTING (MIX ONLY), ROUTE, TARGET, DEPTH, GAIN */
     ir[1].adjust(+1, ir[1].ud); /* ROUTE: OFF -> ALL FM */
     ir[2].adjust(+1, ir[2].ud); /* TARGET: CARRIER -> MODULATOR */
     ir[3].adjust(+1, ir[3].ud), ir[3].adjust(+1, ir[3].ud); /* DEPTH 40 -> 50 */
-    int routed = nr == 5 && !strcmp(ir[0].label, "MULTICHANNEL") && song.in_route == IN_ALL &&
+    int routed = nr == 5 && !strcmp(ir[0].label, "ROUTING") && song.in_route == IN_ALL &&
                  song.in_target == INT_MODULATOR && song.in_depth == 50;
     ir[1].press(ir[1].ud);
     int off = song.in_route == IN_OFF;

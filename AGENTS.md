@@ -32,12 +32,14 @@ Where the code comes from:
   as in the sibling apps: a change to it goes into brickio and is synced.
 - The audio settings are brickio's shared pop-up (`lib/brickio/uapanel.c`), as in Columbia Street:
   `main_trimui.c` passes it MENU and the buttons while it is up and draws it over the page; `ui.c`
-  keeps only R2 + SELECT (through `ui_set_audio_popup`) and the MULTICHANNEL and input-into-FM rows it hands
-  over as `UapRow`s (`ui_input_rows`, which change with MULTICHANNEL: `main_trimui.c` hands them over again).
-  Every channel comes through brickio's `process_mc`; `src/mcroute.c` routes it (MULTICHANNEL off: the
-  pop-up's pairs, as brickio did; on: out 3-7 the voices, 8 the reverb or the clock, a modulator for each FM
-  voice), its table handed to the audio thread through two slots and an atomic index. MULTICHANNEL and SENT
-  ONES IN MIX are the setup's (`routing.txt`); the voices' modulators (`Song.in_src`, `in_vtarget`,
+  keeps only R2 + SELECT (through `ui_set_audio_popup`) and the ROUTING and input-into-FM rows it hands
+  over as `UapRow`s (`ui_input_rows`, which change with `mcr_per_voice`: `main_trimui.c` hands them over again).
+  Every channel comes through brickio's `process_mc`; `src/mcroute.c` routes it on brickio's routing page
+  (`uaroute`: lanes SUB, KICK, SNARE, PERC, HAT and REVERB, the reverb's lane the clock in MONO + CLOCK; presets
+  MIX ONLY, STEMS, STEMS ONLY; `routing.txt`, the first one's MULTICHANNEL / SENT ONES IN MIX read once). The
+  routing goes to the audio thread through `UarBox` (`uar_follow`, a 10 ms dip); the voices' inputs and the
+  pop-up's pairs through two slots and an atomic index. With any lane on an output of its own, each FM voice takes
+  its own modulator; the routing is the setup's, the voices' modulators (`Song.in_src`, `in_vtarget`,
   `in_vdepth`) are the song's. `engine_render_mc` and the RATIO / FEEDBACK targets are TrimUI additions: with
   them unused, the engine is the Miyoo's sample for sample. Don't grow an audio page of HI5's own again: a row every app wants
   goes into brickio.

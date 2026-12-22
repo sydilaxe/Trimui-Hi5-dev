@@ -20,6 +20,14 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
   randomizes every sound at once.
 - PATTERN, MIX and SONG keep their buttons. L2 stays the filter sweep.
 
+**New: the routing page (brickio's, as in TrimFX and RadioScan)**
+- The audio pop-up's MULTICHANNEL, OUTPUTS and SENT ONES IN MIX rows become one **ROUTING** row. Left / right step
+  its presets (MIX ONLY, STEMS, STEMS ONLY), and A opens the routing page: SUB, KICK, SNARE, PERC, HAT and REVERB,
+  each on the main mix only, a pair or one channel, in the mix too or out of it.
+- With STEMS, the mix follows OUT CH (before, it was fixed on 1-2). Your MULTICHANNEL setting is kept: it becomes
+  STEMS, or STEMS ONLY with SENT ONES IN MIX off.
+- A change of routing dips the sound for 10 ms instead of clicking.
+
 **New: multichannel out, and a modulator for each FM voice (brickio 0.7.2)**
 - **MULTICHANNEL** on the audio pop-up (hold MENU, or R2 + SELECT), off by default and kept with your setup
   (`routing.txt`): on, out 1-2 carry the mix, 3-7 SUB, KICK, SNARE, PERC and HAT each alone in mono, and 8 the

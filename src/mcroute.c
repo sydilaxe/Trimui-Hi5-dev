@@ -1,42 +1,90 @@
-/* HI5's channels in and out with brickio's process_mc: see mcroute.h (TrimUI addition) */
+/* HI5's channels in and out with brickio's process_mc and routing page: see mcroute.h (TrimUI addition) */
 #include "mcroute.h"
+#include "engine.h"
 
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
-McSettings mcr_set;
-int mcr_dirty;
+/* no input on the page: the FM voices' inputs are the song's (the pop-up's INPUT rows) */
+const UarLaneInfo mcr_lane_info[MCR_NLANE] = {{"SUB", 0},  {"KICK", 0}, {"SNARE", 0},
+                                              {"PERC", 0}, {"HAT", 0},  {"REVERB", 0}};
+
+static void p_mix(UarRouting *r, int n)
+{
+    for (int l = 0; l < n && l < MCR_NLANE; l++)
+        r->l[l].in = UAR_IN_OFF, r->l[l].out = UAR_OUT_MAIN, r->l[l].keep = 1, r->l[l].mono = 0;
+}
+static void p_stems(UarRouting *r, int n)
+{
+    p_mix(r, n);
+    uar_fill_stems(r, n); /* 3-8, mono, in the mix too */
+    for (int l = 0; l < n && l < MCR_NLANE; l++)
+        r->l[l].in = UAR_IN_OFF, r->l[l].keep = 1;
+}
+static void p_stems_only(UarRouting *r, int n)
+{
+    p_stems(r, n);
+    for (int l = 0; l < n && l < MCR_NLANE; l++)
+        r->l[l].keep = 0;
+}
+const UarPreset mcr_preset[MCR_PRESETS] = {{"MIX ONLY", p_mix}, {"STEMS", p_stems}, {"STEMS ONLY", p_stems_only}};
+
+/* after REVERB's name in MONO + CLOCK: its output carries the clock */
+static void lane_note(int lane, char *buf, int n, void *ud)
+{
+    (void)ud;
+    if (lane == MCR_LANE_VERB && song.out_mode == OUT_MONO_CLOCK)
+        snprintf(buf, (size_t)n, "(THE CLOCK: MONO + CLOCK)");
+    else if (n > 0)
+        buf[0] = 0;
+}
+
+UarRouting mcr_routing;
+UarBox mcr_box;
+UarPage mcr_page = {"ROUTING", "HI5", mcr_lane_info, MCR_NLANE, &mcr_routing, mcr_preset, MCR_PRESETS, NULL, NULL,
+                    NULL, lane_note, "With own outputs, each FM voice has its own input.", NULL,
+                    0, 0};
+
+void mcr_default(UarRouting *r)
+{
+    memset(r, 0, sizeof *r);
+    p_mix(r, MCR_NLANE);
+}
 
 int mcr_load(const char *path)
 {
+    mcr_default(&mcr_routing);
     FILE *f = fopen(path, "r");
     if (!f)
         return 0;
+    /* the first routing.txt (MULTICHANNEL, SENT ONES IN MIX): to a preset, then saved as the page's */
     char line[96];
+    int mc = -1, leave = 0, v;
     while (fgets(line, sizeof line, f)) {
-        int v;
         if (sscanf(line, "multichannel=%d", &v) == 1)
-            mcr_set.multichannel = !!v;
+            mc = !!v;
         else if (sscanf(line, "leave_mix=%d", &v) == 1)
-            mcr_set.leave_mix = !!v;
+            leave = !!v;
     }
     fclose(f);
+    if (mc < 0)
+        return uar_load(&mcr_page, path) ? 1 : 0;
+    uar_page_apply(&mcr_page, !mc ? MCR_P_MIX : leave ? MCR_P_STEMS_ONLY : MCR_P_STEMS);
+    mcr_save(path);
     return 1;
 }
 
-int mcr_save(const char *path)
+int mcr_save(const char *path) { return uar_save(&mcr_page, path); }
+
+void mcr_routing_publish(void) { uar_box_publish(&mcr_box, &mcr_routing); }
+
+int mcr_per_voice(const UarRouting *r)
 {
-    char tmp[512];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (!f)
-        return 0;
-    fprintf(f, "# HI5's outputs on a multichannel interface (the audio pop-up's MULTICHANNEL rows)\n"
-               "multichannel=%d\nleave_mix=%d\n",
-            mcr_set.multichannel, mcr_set.leave_mix);
-    int ok = fclose(f) == 0;
-    return ok && rename(tmp, path) == 0;
+    for (int l = 0; l < MCR_NLANE; l++)
+        if (r->l[l].out >= UAR_OUT_PAIR) /* an output of its own */
+            return 1;
+    return 0;
 }
 
 static void src_channels(int src, int *a, int *b)
@@ -49,11 +97,10 @@ static void src_channels(int src, int *a, int *b)
         *a = *b = -1; /* off, or another voice (the engine's) */
 }
 
-void mcr_build(McRoute *r, const McSettings *s, const int in_src[MCR_NV], int in_pair, int out_pair)
+void mcr_build(McRoute *r, int per_voice, const int in_src[MCR_NV], int in_pair, int out_pair)
 {
     memset(r, 0, sizeof *r);
-    r->multichannel = !!s->multichannel;
-    r->leave_mix = r->multichannel && s->leave_mix;
+    r->per_voice = !!per_voice;
     r->in_pair = in_pair > 0 ? in_pair : 0;
     r->out_pair = out_pair > 0 ? out_pair : 0;
     for (int v = 0; v < MCR_NV; v++)
@@ -89,20 +136,8 @@ const McRoute *mcr_acquire(void)
 
 static inline float clean(float x) { return x == x ? x : 0.f; }
 
-void mcr_inputs(const McRoute *r, const float *in, int in_ch, int frames, float *stereo, float *const vin[MCR_NV],
-                int vin_on[MCR_NV])
+void mcr_inputs(const McRoute *r, const float *in, int in_ch, int frames, float *const vin[MCR_NV], int vin_on[MCR_NV])
 {
-    if (!r->multichannel) {
-        /* brickio's own choice for .process: a pair the interface hasn't, the first; mono, both sides */
-        int a = r->in_pair * 2, b = a + 1;
-        if (b >= in_ch)
-            a = 0, b = in_ch > 1 ? 1 : 0;
-        for (int i = 0; i < frames; i++) {
-            stereo[2 * i] = in_ch > 0 ? clean(in[i * in_ch + a]) : 0.f;
-            stereo[2 * i + 1] = in_ch > 0 ? clean(in[i * in_ch + b]) : 0.f;
-        }
-        return;
-    }
     for (int v = 0; v < MCR_NV; v++) {
         int a = r->in_a[v], b = r->in_b[v];
         vin_on[v] = in != NULL && a >= 0 && a < in_ch;
@@ -120,37 +155,50 @@ void mcr_inputs(const McRoute *r, const float *in, int in_ch, int frames, float 
     }
 }
 
-unsigned mcr_lanes_here(const McRoute *r, int out_ch)
+int mcr_main_input(const UarPlan *p, const float *in, int in_ch, int frames, float *stereo)
 {
-    if (!r->multichannel)
+    if (!uar_take_main(p, in, in_ch, stereo, frames))
         return 0;
-    int nl = out_ch - 2 < MCR_NLANE ? out_ch - 2 : MCR_NLANE;
-    return nl > 0 ? (1u << nl) - 1 : 0;
+    for (int i = 0; i < 2 * frames; i++)
+        stereo[i] = clean(stereo[i]);
+    return 1;
 }
 
-unsigned mcr_leave(const McRoute *r, int out_ch) { return r->leave_mix ? mcr_lanes_here(r, out_ch) : 0; }
+unsigned mcr_own(const UarPlan *p)
+{
+    unsigned m = 0;
+    for (int l = 0; l < MCR_NLANE; l++)
+        if (p->l[l].own_n)
+            m |= 1u << l;
+    return m;
+}
 
-void mcr_outputs(const McRoute *r, const float *mix, const float *lanes, float *out, int out_ch, int frames)
+unsigned mcr_leave(const UarPlan *p)
+{
+    unsigned m = 0;
+    for (int l = 0; l < MCR_NLANE; l++)
+        if (p->l[l].own_n && !p->l[l].to_mix)
+            m |= 1u << l;
+    return m;
+}
+
+void mcr_outputs(const UarPlan *p, const float *mix, const float *lanes, float *out, int out_ch, int frames)
 {
     if (out_ch <= 0)
         return;
-    int p = r->multichannel ? 0 : r->out_pair * 2;
-    if (p + 1 >= out_ch)
-        p = 0;
-    if (out_ch == 1)
-        for (int i = 0; i < frames; i++)
-            out[i] = 0.5f * (mix[2 * i] + mix[2 * i + 1]);
-    else
-        for (int i = 0; i < frames; i++)
-            out[i * out_ch + p] = mix[2 * i], out[i * out_ch + p + 1] = mix[2 * i + 1];
-    if (!r->multichannel || !lanes)
+    uar_put_main(p, out, out_ch, mix, frames);
+    if (!lanes)
         return;
-    /* 3-8: each voice and the reverb, mono, where the interface has the channel (past out_ch: dropped, and
-     * the engine keeps it in the mix: mcr_leave) */
-    int nl = out_ch - 2 < MCR_NLANE ? out_ch - 2 : MCR_NLANE;
-    for (int l = 0; l < nl; l++)
+    static float st[2 * MCR_MAXFR]; /* (the audio thread's) */
+    if (frames > MCR_MAXFR)
+        frames = MCR_MAXFR;
+    for (int l = 0; l < MCR_NLANE; l++) {
+        if (!p->l[l].own_n)
+            continue;
         for (int i = 0; i < frames; i++)
-            out[i * out_ch + 2 + l] = lanes[i * MCR_NLANE + l];
+            st[2 * i] = st[2 * i + 1] = lanes[i * MCR_NLANE + l];
+        uar_put_lane(p, l, out, out_ch, st, frames);
+    }
 }
 
 const char *mcr_src_name(int src)
