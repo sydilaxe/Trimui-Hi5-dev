@@ -115,6 +115,7 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 - Half the Miyoo's audio delay (512-frame buffers), memory locked, the screen below the sound.
 - **USB MIDI clock:** clock, START and STOP out to a drum machine or synth while it plays; clock in leads the
   tempo and phase, START / CONTINUE / STOP / song position follow it.
+- **iPad over USB:** plug the Brick's bottom USB-C port into an iPad, then set **IPAD USB** in the audio pop-up to RECORD (iPad apps such as AUM or GarageBand record the Brick's output) or SAMPLE (the iPad's audio comes in as the Brick's input). MIDI runs both ways in either setting. One audio direction at a time is the Brick's hardware limit. OFF gives the port back. Tested on the Brick Pro.
 - **USB audio:** a USB sound card or DAC takes over the output while it is plugged in.
 - **Brick Pro:** the left stick closes the L2 filter by hand; the right stick plays FX slots 1-4; L3 taps
   the tempo, R3 cycles the L2 sweep rate.
