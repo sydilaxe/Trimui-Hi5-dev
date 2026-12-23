@@ -37,8 +37,9 @@ Where the code comes from:
   its section, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
   buttons, the beat and the engine; `perf_step`, `perf_spill`, `perf_sound`, `tex_sound`, the timbres to collect
   (`live.worn`: `timb_sound` sets one up, `weave_grain`, `weave_ctl` and `weave_hat` are how its FM core and its grains drive
-  each other, `weave_fx` the effect with it; none of them moves the note by steps) and `journey_tick` in `src/engine.c` are what is heard.
-  They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` writes
+  each other, `weave_fx` the effect with it; none of them moves the note by steps), `linked_tick` (two drums held play
+  into each other, `live.link`) and `journey_tick` in `src/engine.c` are what is heard.
+  They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) or `--play-pairs` (drums held two at a time) writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.
 - `src/visual.c`: what the screen shows of the sound, after RadioScan's PLAY page. It reads the audio thread's

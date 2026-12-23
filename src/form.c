@@ -26,6 +26,14 @@ int form_found(void)
     return n;
 }
 
+int form_next(int held, int v)
+{
+    for (int i = 1; i < NV && held >> v & 1; i++)
+        if (held >> (v + i) % NV & 1)
+            return (v + i) % NV;
+    return -1;
+}
+
 int form_worn(int v)
 {
     int id = form.on[v];
@@ -206,7 +214,10 @@ void form_key(int v, float cx, float cy, uint32_t c, int down)
 void form_draw(double now, const float flash[NV], const float rows[NV][NROW], const uint32_t col[NV], const int tex[NV], int held,
                const float open[NV])
 {
-    static int was[NV], tears[NV];
+    static int was[NV], tears[NV], with[NV];
+    static float mixed[NV];
+    int shapes[NV];
+    uint32_t glow[NV];
     static float X[2][NL][NP], Y[2][NL][NP];
     float t = (float)fmod(now, 6400.0);
     uint32_t hue[NV];
@@ -229,8 +240,7 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         int shape = id < 0 ? 0 : id + 1;
         if (tex[v])
             shape = tex[v] >> TX_HOLLOW & 1 ? 10 : tex[v] >> TX_BEND & 1 ? 8 : tex[v] >> TX_DUST & 1 ? 7 : 6;
-        for (int i = 0; i < NSHAPE; i++)
-            kind[v][i] += ((i == shape) - kind[v][i]) * 0.08f;
+        shapes[v] = shape;
         float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v];
         stand[v] += ((to > 1.f ? 1.f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
         /* the sheet there and back in eight bars, each section behind the last; one that is held closes */
@@ -239,6 +249,17 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         step_[v] += (fmaxf(open[v] > 0.4f ? (open[v] - 0.4f) / 0.6f : 0.f, 0.5f * tear[v]) - step_[v]) * 0.3f;
         hue[v] = gfx_mix(col[v], dusky[v], 0.8f * turn[v]);
     }
+    for (int v = 0; v < NV; v++) { /* two held take on each other's shape and colour, further the longer they are */
+        int u = form_next(held, v);
+        float d = u < 0 ? 0.f : 0.25f + 0.25f * fminf(open[v], open[u]);
+        for (int i = 0; i < NSHAPE; i++)
+            kind[v][i] += ((i == shapes[v]) * (1.f - d) + (u >= 0 && i == shapes[u]) * d - kind[v][i]) * 0.08f;
+        mixed[v] += (d - mixed[v]) * 0.06f;
+        if (u >= 0)
+            with[v] = u;
+        glow[v] = gfx_mix(hue[v], hue[with[v]], mixed[v]);
+    }
+    memcpy(hue, glow, sizeof hue);
 
     for (int l = 0; l < NL; l++) {
         float deep = (float)l / NL, near_ = 1.f - deep, base = 5.f + 84.f * powf(near_, 1.3f);

@@ -170,7 +170,10 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   its button: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT. Played, a section swells out of the sheet
   into a shape.
   - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
-    to a 12 bit memory's steps the longer you hold. Hold two and a current runs between them.
+    to a 12 bit memory's steps the longer you hold.
+  - **Hold two** and they play into each other: each one's sound bends the other's FM, each one's grains open and shut the
+    other's and set off its own, deeper the longer you hold. A current runs between them, and they take on each other's
+    shape and colour. With three or more, each plays into the next one round.
   - **Up** BEND, **right** DUST and **X** HOLLOW change what you are holding, and only that: a tone that warps while the
     note stays put, grains, a ring modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
     in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own: QUICKSILVER

@@ -234,6 +234,8 @@ typedef struct {
     int tex_drums;              /* the drums the textures are on, a bit each; 0 for all of them */
     int journey[NV];            /* how far a drum has been held: 0 as it is, 1 and 2 a valve's warmth, 3 and 4 a
                                  * 12 bit memory's steps */
+    int link[NV];               /* two drums held: the one that plays into this one, + 1; 0 none */
+    float link_d;               /* how deep, 0..1 */
     int worn[NV];               /* the timbre each drum wears: 0 none, or its number from 1, + 256 x its rank (1 to 3) */
     int play_level;             /* the fusions open (tex_need) */
     int fx_src;           /* slot driving the buffer effect, or -1 */
