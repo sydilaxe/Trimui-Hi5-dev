@@ -769,7 +769,7 @@ static int syn_at(void) { return syn_full ? syn_p : syn_v == V_HAT ? macros[syn_
 static void play_opened(int v)
 {
     static const char *const rank[] = {"", "", " II", " III"};
-    int id = clampi(form.on[v] - 1, 0, NTIMB - 1);
+    int id = clampi(form.got - 1, 0, NTIMB - 1);
     live.play_level = form.level;
     changed = 1;
     for (int t = 1; t < 1 << NTEX; t++) /* a level opens a fusion now and then */
@@ -781,7 +781,39 @@ static void play_opened(int v)
             say("%s: %s%s   %s: %s", voice_names[v], timb_name(id), rank[form.rank[id] & 3], tex_name(t), keys);
             return;
         }
-    say("%s: %s%s", voice_names[v], timb_name(id), rank[form.rank[id] & 3]);
+    if (form.on[v] == form.got)
+        say("%s: %s%s", voice_names[v], timb_name(id), rank[form.rank[id] & 3]);
+    else /* (a drum set by hand keeps what it has) */
+        say("FOUND %s%s", timb_name(id), rank[form.rank[id] & 3]);
+}
+
+/* the drums the hands hold here: not MIDI's, as a note whose end is lost would keep L1 / R1 from the pages */
+static int play_hands(void)
+{
+    int m = 0;
+    for (int v = 0; v < NV; v++)
+        m |= (held[drum_btn[v]] || stick_drum == v) << v;
+    return m;
+}
+
+/* L1 / R1 with a drum held: its timbre, back or on. With two held, L1 is the left one's and R1 the right one's, both on */
+static void play_choose(int b)
+{
+    int drums = play_hands(), lo = -1, hi = -1;
+    for (int v = 0; v < NV; v++)
+        if (drums >> v & 1)
+            lo = lo < 0 ? v : lo, hi = v;
+    if (!form_found()) {
+        say("PLAY A DRUM IN TIME TO FIND TIMBRES");
+        return;
+    }
+    int v = b == BTN_L1 ? lo : hi;
+    form_choose(v, lo == hi && b == BTN_L1 ? -1 : 1);
+    live.worn[v] = form_worn(v);
+    if (!live.playing)
+        engine_trigger(v, 0.9f);
+    changed = 1;
+    say("%s: %s", voice_names[v], form.on[v] ? timb_name(form.on[v] - 1) : "PLAIN");
 }
 
 /* a drum is struck by hand: heard at once (what is held changes it already) */
@@ -843,6 +875,7 @@ static void play_tick(int ms)
             memset(live.journey, 0, sizeof live.journey);
             memset(live.worn, 0, sizeof live.worn);
             memset(live.link, 0, sizeof live.link);
+            live.bond = 0;
             memset(play_note, 0, sizeof play_note);
             stick_drum = -1, stick_tex = 0;
             perf_set();
@@ -858,9 +891,10 @@ static void play_tick(int ms)
         double d = live.step + 0.5 - play_now;
         play_now = fabs(d) > 2.0 ? live.step + 0.5 : play_now + d * 0.08;
     }
+    int drums = play_held();
+    form.linked = (drums & (drums - 1)) != 0;
     play_rolls(ms);
     perf_set();
-    int drums = play_held();
     float deep = 1.f;
     for (int v = 0; v < NV; v++)
         if (drums >> v & 1)
@@ -870,6 +904,15 @@ static void play_tick(int ms)
         live.link[v] = form_next(drums, v) + 1;
     for (int v = 0; v < NV; v++)
         live.worn[v] = form_worn(v);
+    float open[NV];
+    for (int v = 0; v < NV; v++)
+        open[v] = hold_open(v);
+    int bond = form_bond(drums, open, &live.bond_a, &live.bond_b);
+    if (bond && !form.pair[bond - 1]) {
+        form.pair[bond - 1] = 1, live.play_level = ++form.level, changed = 1;
+        say("SECRET PAIR %d/%d: %s", form_pairs(), NBOND, bond_name(bond - 1));
+    }
+    live.bond = bond;
 }
 
 void ui_play_save(char *line, int size)
@@ -877,6 +920,8 @@ void ui_play_save(char *line, int size)
     int n = snprintf(line, size, "%d", ui_play_level(0));
     for (int i = 0; i < NTIMB + NV; i++)
         n += snprintf(line + n, size - n, " %d", i < NTIMB ? form.rank[i] : form.on[i - NTIMB]);
+    for (int i = 0; i < NV + NBOND; i++)
+        n += snprintf(line + n, size - n, " %d", i < NV ? form.set[i] : form.pair[i - NV]);
 }
 
 void ui_play_load(const char *line)
@@ -893,6 +938,8 @@ void ui_play_load(const char *line)
         else
             form.on[i - NTIMB] = clampi(x, 0, NTIMB);
     }
+    for (int i = 0; i < NV + NBOND; i++)
+        *(i < NV ? &form.set[i] : &form.pair[i - NV]) = strtol(end, &end, 10) > 0;
 }
 
 int ui_play_level(int set)
@@ -934,6 +981,11 @@ static void action(int b, int repeats)
         return;
     }
     b_was.ok = 0;
+    if (page == PAGE_PLAY && (b == BTN_L1 || b == BTN_R1) && play_hands()) {
+        if (!repeats)
+            play_choose(b);
+        return;
+    }
     if (page == PAGE_PLAY && b != BTN_L1 && b != BTN_R1 && b != BTN_START && b != BTN_MENU) {
         play_button(b, repeats);
         return;
@@ -1406,7 +1458,7 @@ static void draw_footer(void)
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
-        "TAP A DRUM  HOLD:ROLL  ADD BEND/DUST/HOLLOW  SELECT:PLAIN",
+        "TAP A DRUM  HOLD:ROLL +BEND/DUST/HOLLOW +L1/R1:TIMBRE  SELECT:PLAIN",
     };
     const char *hint = hints[page];
     if (page == PAGE_PATTERN && song.st.seq[pat_v])
@@ -1815,12 +1867,17 @@ static void draw_play(void)
         draw_key(x - 32, 432, bender[i].btn, down ? C_ACCENT : gfx_mix(C_DIM, C_ACCENT, 0.45f), down, -1);
         gfx_text(x - 10, 432 - gfx_font_h(FONT_SMALL) / 2, bender[i].name, down ? C_TEXT : C_DIM, FONT_SMALL);
     }
-    char s[32];
+    char s[48];
     snprintf(s, sizeof s, "LEVEL %d", form.level);
     gfx_text(10, 56, s, C_DIM, FONT_SMALL);
-    snprintf(s, sizeof s, "TIMBRES %d/%d", form_found(), NTIMB);
+    if (form_pairs())
+        snprintf(s, sizeof s, "TIMBRES %d/%d  PAIRS %d/%d", form_found(), NTIMB, form_pairs(), NBOND);
+    else
+        snprintf(s, sizeof s, "TIMBRES %d/%d", form_found(), NTIMB);
     gfx_text(630 - gfx_text_w(s, FONT_SMALL), 56, s, C_DIM, FONT_SMALL);
-    if (fused && tex_need(tex) <= live.play_level)
+    if (live.bond)
+        text_c(320, 56, bond_name(live.bond - 1), C_TEXT, FONT_SMALL);
+    else if (fused && tex_need(tex) <= live.play_level)
         text_c(320, 56, tex_name(tex), 0xa886ff, FONT_SMALL);
 }
 

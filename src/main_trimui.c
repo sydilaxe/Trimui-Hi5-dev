@@ -1029,7 +1029,7 @@ static void update_watch(Uint32 now, Uint32 *next_check, int *tries)
 static void level_save(void)
 {
     static char saved[128];
-    char line[128];
+    char line[160];
     ui_play_save(line, sizeof line);
     if (!strcmp(line, saved))
         return;
@@ -1109,7 +1109,7 @@ int main(int argc, char **argv)
     uint64_t t_window = now_us();
     song_default();
     FILE *lf = fopen(LEVEL_PATH, "r");
-    char pl[128];
+    char pl[160];
     if (lf && fgets(pl, sizeof pl, lf))
         ui_play_load(pl);
     if (lf)

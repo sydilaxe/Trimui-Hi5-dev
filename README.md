@@ -100,7 +100,7 @@ These work on every page:
 
 | Button | Action |
 | --- | --- |
-| L1 / R1 | Previous / next page |
+| L1 / R1 | Previous / next page (on PLAY with a drum held: its timbre) |
 | START | Play / stop |
 | L2 (hold) | Tempo-synced resonant filter sweep |
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
@@ -198,7 +198,12 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     | AURORAL | each grain draws a resonance open | a dark glow behind | curtain |
 
     On HAT the grain is the sample's loop, and an FM pair plays over it.
-  - Let go and the beat is as it was: the song is never changed. The level and the timbres are kept in `hi5.sav.play`.
+  - **Choose**: hold a drum and **L1 / R1** go through the timbres you have found, and none. With two held, L1 is the left
+    one's and R1 the right one's. A drum you have set keeps your choice: what it finds then goes into the collection.
+  - **Secret pairs**: every timbre belongs with one other, six pairs in all. Hold a drum, and if another wears what belongs with
+    it, slow ripples stir there. Hold both a little over a second and they lock: one shape, one colour, and a third sound
+    between them that neither has alone. The first time is a level up. Which they are is for you to find.
+  - Let go and the beat is as it was: the song is never changed. The level, the timbres and the pairs are kept in `hi5.sav.play`.
   - **MIDI**: notes and pads play the drums here as the buttons do, held ones roll (docs/MIDI.md).
 
 ### The FM voices

@@ -26,6 +26,50 @@ int form_found(void)
     return n;
 }
 
+int form_pairs(void)
+{
+    int n = 0;
+    for (int i = 0; i < NBOND; i++)
+        n += form.pair[i];
+    return n;
+}
+
+void form_choose(int v, int dir)
+{
+    form.set[v] = 1, form.plain = 0;
+    for (int i = 0; i <= NTIMB; i++) {
+        form.on[v] = (form.on[v] + dir + NTIMB + 1) % (NTIMB + 1);
+        if (!form.on[v] || form.rank[form.on[v] - 1])
+            return;
+    }
+}
+
+static int bond_at(int v, int u) /* the pair two drums' timbres make, or -1 */
+{
+    int x = (form_worn(v) & 255) - 1, y = (form_worn(u) & 255) - 1;
+    for (int i = 0; i < NBOND && v != u; i++)
+        if ((bond_of[i][0] == x && bond_of[i][1] == y) || (bond_of[i][0] == y && bond_of[i][1] == x))
+            return i;
+    return -1;
+}
+int form_mate(int v)
+{
+    for (int u = 0; u < NV; u++)
+        if (bond_at(v, u) >= 0)
+            return u;
+    return -1;
+}
+int form_bond(int held, const float open[NV], int *a, int *b)
+{
+    for (int v = 0; v < NV; v++)
+        for (int u = v + 1; u < NV; u++)
+            if (held >> v & held >> u & 1 && open[v] > 0.4f && open[u] > 0.4f && bond_at(v, u) >= 0) {
+                *a = v, *b = u;
+                return bond_at(v, u) + 1;
+            }
+    return 0;
+}
+
 int form_next(int held, int v)
 {
     for (int i = 1; i < NV && held >> v & 1; i++)
@@ -51,7 +95,7 @@ int form_play(int v, double now, float much)
         return 0;
     form.grow[v] = 0.f;
     form.level++;
-    int best = -1, other = form.on[v] - 1;
+    int best = -1, other = form.set[v] || form.linked ? -1 : form.on[v] - 1;
     for (int i = 0; i < NTIMB; i++) { /* the least known one, from where this drum's own five begin: not what it has on */
         int id = (i + v * 5 + form.level) % NTIMB;
         if (id != other && (best < 0 || form.rank[id] < form.rank[best]))
@@ -59,8 +103,9 @@ int form_play(int v, double now, float much)
     }
     if (form.rank[best] < 3)
         form.rank[best]++;
-    form.on[v] = best + 1;
-    form.plain = 0;
+    form.got = best + 1;
+    if (!form.set[v] && !form.linked)
+        form.on[v] = best + 1, form.plain = 0;
     return 1;
 }
 
@@ -77,7 +122,7 @@ static const uint32_t water = 0x0d0d14;
 /* the dusky colours a section goes to while something is done to its drum */
 static const uint32_t dusky[NV] = {0x9a5cff, 0xe86c9a, 0x5cc8b8, 0x6c8cff, 0xc89aff};
 static float stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV], curl[NV];
-#define NSHAPE (1 + NTIMB)
+#define NSHAPE (1 + NTIMB + NBOND)
 static float kind[NV][NSHAPE]; /* how much of each shape: the plain one, then the timbres' own; adding up to 1 */
 static float spin_;
 static float footx[NV], footy[NV];
@@ -101,6 +146,8 @@ static float gon(int n, float a) /* a polygon, a corner at a = 0 */
 static float radius(int k, float a)
 {
     float s;
+    if (k > NTIMB) /* a secret pair's: both its timbres' at once, whichever is further out */
+        return fmaxf(radius(1 + bond_of[k - NTIMB - 1][0], a), radius(1 + bond_of[k - NTIMB - 1][1], a + PI * 0.125f)) * 1.04f;
     switch (k) {
     case 1: s = fabsf(cosf(3.f * a)); return 0.80f + 0.40f * s * s * s;           /* GLIMM: a thin star */
     case 2: return 1.22f * gon(4, a);                                              /* FERRIL: a plate on its corner */
@@ -215,7 +262,8 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                const float open[NV])
 {
     static int was[NV], tears[NV], with[NV];
-    static float mixed[NV];
+    static float mixed[NV], lock[NV], stir[NV];
+    static int tied[NV];
     int shapes[NV];
     uint32_t glow[NV];
     static float X[2][NL][NP], Y[2][NL][NP];
@@ -249,6 +297,8 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         step_[v] += (fmaxf(open[v] > 0.4f ? (open[v] - 0.4f) / 0.6f : 0.f, 0.5f * tear[v]) - step_[v]) * 0.3f;
         hue[v] = gfx_mix(col[v], dusky[v], 0.8f * turn[v]);
     }
+    static const uint32_t tint[NBOND] = {0x9fe8ff, 0xff7a4a, 0xd79bff, 0xc8ff8a, 0x5a7cff, 0xff8ad8};
+    int A = -1, B = -1, bond = form_bond(held, open, &A, &B);
     for (int v = 0; v < NV; v++) { /* two held take on each other's shape and colour, further the longer they are */
         int u = form_next(held, v);
         float d = u < 0 ? 0.f : 0.25f + 0.25f * fminf(open[v], open[u]);
@@ -258,6 +308,15 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         if (u >= 0)
             with[v] = u;
         glow[v] = gfx_mix(hue[v], hue[with[v]], mixed[v]);
+        int in = bond && (v == A || v == B); /* a secret pair, locked: one shape, one colour */
+        if (in)
+            tied[v] = bond - 1;
+        lock[v] += ((float)in - lock[v]) * 0.05f;
+        glow[v] = gfx_mix(glow[v], tint[tied[v]], 0.75f * lock[v]);
+        for (int i = 0; i < NSHAPE && in; i++)
+            kind[v][i] += ((i == NTIMB + bond) - kind[v][i]) * 0.08f;
+        int mate = form_mate(v); /* the other one held: this one stirs */
+        stir[v] += ((float)(mate >= 0 && held >> mate & 1 && !in) - stir[v]) * 0.04f;
     }
     memcpy(hue, glow, sizeof hue);
 
@@ -306,6 +365,8 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                     float p = fmodf(t * 0.5f, 1.f) - (1.f - deep);
                     light += 0.4f * expf(-p * p * 40.f);
                 }
+                if (stir[v] > 0.02f) /* slow ripples, going out */
+                    light += 0.55f * stir[v] * fmaxf(0.f, sinf(l * 0.8f + t * PI / 4.f));
                 if (l > 1 && fx[v][TX_HOLLOW] > 0.05f) /* HOLLOW: only its shell */
                     light *= 1.f - 0.88f * fx[v][TX_HOLLOW];
                 if (fx[v][TX_DUST] > 0.3f && ((i + (int)(t * 2.f) + l * 2) & 3) < 2) /* DUST: in grains, moving along */
@@ -317,7 +378,7 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                 k = k < 0.3f ? 0.f : k > 0.7f ? 1.f : (k - 0.3f) * 2.5f;
                 uint32_t c = gfx_mix(hue[a], hue[a + 1], k);
                 float run = 0.5f + 0.5f * sinf(deep * 5.f - t * PI / 16.f + 0.5f * v);
-                c = gfx_mix(c, dusky[(v + 1 + l / 5) % NV], run * deep * (0.45f + 0.35f * (s > 1.f ? 1.f : s) + 0.2f * turn[v]));
+                c = gfx_mix(c, dusky[(v + 1 + l / 5) % NV], (1.f - 0.6f * lock[v]) * run * deep * (0.45f + 0.35f * (s > 1.f ? 1.f : s) + 0.2f * turn[v]));
                 const float *x = X[above][l], *y = Y[above][l];
                 lit(x[i - 1], y[i - 1], x[i], y[i], c, light * dim, l == 0 && !above);
                 for (int e = 1; l == 0 && e <= 2 && echo[v] > 0.12f; e++) { /* a stutter: its edge again, further out */
