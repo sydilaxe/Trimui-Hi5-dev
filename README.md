@@ -165,9 +165,10 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
   - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
-- **PLAY** is for your hands. Five sections of light stand side by side, one for each drum, in the order of your thumbs and
-  each over its own button: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT. They carry the drums' own
-  waveforms; low and calm at rest, they stand up into a shape as they are played.
+- **PLAY** is for your hands. One sheet of the drums' waveforms goes back to a horizon under its own mirror, always
+  somewhere between a tide and a lotus. It has five sections, one for each drum, in the order of your thumbs, each joined to
+  its button: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT. Played, a section swells out of the sheet
+  into a shape.
   - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
     to a 12 bit memory's steps the longer you hold. Hold two and a current runs between them.
   - **Up** BEND, **right** DUST and **X** HOLLOW change what you are holding, and only that: a climb, grains, a ring

@@ -32,8 +32,8 @@ Where the code comes from:
   `steppop_*` in `src/ui.c`) are TrimUI additions: all 0 is off, and the engine is then the Miyoo's sample for
   sample. The ready-made sounds have coined names for what they sound like, never a genre's or a drum machine's
   terms. Keep 0 the off value of any setting added to them, so older saves load as they were.
-- The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: five
-  sections, one a drum, each over its button, in the thumbs' order. Keep it simple and calm: what is done to a drum shows on
+- The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: one
+  sheet between a tide and a lotus, never quite either, in five sections, one a drum, each over its button, in the thumbs' order. Keep it simple and calm: what is done to a drum shows on
   its section, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
   buttons, the beat and the engine; `perf_step`, `perf_spill`, `perf_sound`, `tex_sound`, `timb_sound` (the timbres to
   collect, `live.worn`) and `journey_tick` in `src/engine.c` are what is heard.

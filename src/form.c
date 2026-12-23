@@ -58,14 +58,21 @@ int form_play(int v, double now, float much)
 
 /* ---- the picture */
 
-#define NP 49 /* points round a section */
-#define NC 6  /* its lines, one in another */
-#define TOP 82.f
+#define PER 14             /* points across a section */
+#define NP (NV * PER + 1)  /* and across the sheet */
+#define NL 15              /* its lines, from the near edge (0) back to the horizon */
+#define CX 320.f
+#define CY 206.f
+#define TOP 80.f
+#define LOW 338.f
 static const uint32_t water = 0x0d0d14;
 /* the dusky colours a section goes to while something is done to its drum */
 static const uint32_t dusky[NV] = {0x9a5cff, 0xe86c9a, 0x5cc8b8, 0x6c8cff, 0xc89aff};
-static float stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV];
+static float stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV], curl[NV];
 static float kind[NV][6]; /* how much of each shape, adding up to 1 */
+static float footx[NV], footy[NV];
+
+void form_foot(int v, float *x, float *y) { *x = footx[v], *y = footy[v]; }
 
 static float hash(int a, int b)
 {
@@ -74,38 +81,26 @@ static float hash(int a, int b)
     return ((h ^ (h >> 16)) & 0xffff) / 32768.f - 1.f;
 }
 
-/* half the width at a height z, 0..1: a petal, a valve, a prism, a vessel, a waist, a spire */
-static float wide(int v, float z)
+/* how far a section swells out at f across it (0..1): a petal, a valve, a prism, a vessel, a waist, a spire */
+static float swell(int v, float f)
 {
-    float in = sinf(PI * z);
-    float w[6] = {
-        0.95f * sinf(PI * powf(z, 0.8f)),                                /* petal: round, a point above */
-        0.78f * powf(fmaxf(in, 0.f), 0.22f),                             /* valve: a straight glass */
-        1.12f * (z < 0.5f ? 2.f * z : 2.f - 2.f * z),                    /* prism */
-        z < 0.94f ? 0.12f + 1.05f * powf(z, 1.6f) : (1.f - z) * 17.8f,   /* vessel: open above */
-        (0.16f + 0.86f * powf(fabsf(cosf(PI * z)), 1.4f)) * powf(fmaxf(in, 0.f), 0.18f), /* waist */
-        z < 0.06f ? z * 17.f : 1.02f * powf(1.f - (z - 0.06f) / 0.94f, 1.5f), /* spire */
-    };
+    float in = fmaxf(0.f, sinf(PI * f)), e = fabsf(2.f * f - 1.f);
+    float w[6] = {powf(in, 0.8f) * (1.1f - 0.35f * e), powf(in, 0.25f) * 0.85f, 1.f - e, powf(in, 0.3f) * (0.45f + 0.65f * e * e),
+                  powf(in, 0.4f) * (0.35f + 0.65f * fabsf(cosf(PI * 2.f * f))), 1.15f * powf(1.f - e, 2.2f)};
     float sum = 0.f;
     for (int i = 0; i < 6; i++)
         sum += w[i] * kind[v][i];
     return sum;
 }
 
-/* the point i of line c (0..1, 1 the outside) of a section, as an offset from its foot, y up */
-static void point(int v, int i, float c, float t, float *x, float *y)
+/* c across the sheet, -1..1; out from the horizon in pixels; how curled there, 0..1; the near half or its mirror */
+static void at_(float c, float out, float b, int above, float *x, float *y)
 {
-    float u = (float)i / (NP - 1), b = stand[v], z = 1.f - fabsf(2.f * u - 1.f), side = u < 0.5f ? -1.f : 1.f;
-    float high = 20.f + 236.f * b, live_ = vis_at(v, 0.05f + 0.4f * z) * soft[v] * c, s = sinf(PI * u);
-    float wx = (u - 0.5f) * 128.f * (0.4f + 0.6f * c), wy = high * 0.8f * c * s * s + 20.f * live_ * s; /* the wave */
-    float px = side * wide(v, z) * 50.f * c + 11.f * live_ * side, py = 9.f + (high - 9.f) * (0.45f + (z - 0.45f) * c); /* the shape, one ring in another */
-    float a = b < 0.12f ? 0.f : b > 0.5f ? 1.f : (b - 0.12f) / 0.38f; /* from the one to the other, never quite either */
-    a = 0.08f + 0.84f * a * a * (3.f - 2.f * a);
-    *x = wx + (px - wx) * a, *y = wy + (py - wy) * a;
-    *x += fx[v][TX_BEND] * 26.f * sinf(*y * 0.022f - t * PI / 8.f) * (*y / high); /* BEND: it leans and sways */
-    float q = 1.f + 11.f * step_[v]; /* held on, or glitching: from a valve's curve to a memory's steps */
-    if (q > 1.6f)
-        *x = roundf(*x / q) * q, *y = roundf(*y / q) * q;
+    float a = c * PI * 0.5f, near_ = powf(fmaxf(out, 1.f) / 100.f, 0.6f);
+    float fx_ = c * 300.f * (0.50f + 0.50f * near_), rx = sinf(a) * out * 2.15f, ry = cosf(a) * out;
+    *x = CX + fx_ + (rx - fx_) * b;
+    float dy = out + (ry - out) * b;
+    *y = above ? fmaxf(TOP, CY - dy) : fminf(LOW, CY + dy);
 }
 
 static void lit(float x0, float y0, float x1, float y1, uint32_t c, float light, int halo)
@@ -147,16 +142,29 @@ void form_wire(float x0, float y0, float x1, float y1, int v, uint32_t c, float 
     }
 }
 
+/* the value of a thing each drum has at point i, run together where two sections meet */
+static float across(const float *of, int i)
+{
+    float at = (float)i / PER - 0.5f;
+    int a = at < 0.f ? 0 : at >= NV - 1 ? NV - 2 : (int)at;
+    float f = at - a;
+    f = f < 0.f ? 0.f : f > 1.f ? 1.f : f;
+    f = f < 0.25f ? 0.f : f > 0.75f ? 1.f : (f - 0.25f) * 2.f;
+    return of[a] + (of[a + 1] - of[a]) * f * f * (3.f - 2.f * f);
+}
+
 void form_draw(double now, const float flash[NV], const float rows[NV][NROW], const uint32_t col[NV], const int tex[NV], int held,
                const float open[NV])
 {
-    static int was[NV];
-    static float tipx[NV], tipy[NV];
+    static int was[NV], tears[NV];
+    static float X[2][NL][NP], Y[2][NL][NP];
     float t = (float)fmod(now, 6400.0);
     uint32_t hue[NV];
     for (int v = 0; v < NV; v++) {
         int down = held >> v & 1, any = 0, id = (form_worn(v) & 255) - 1;
         soft[v] += (fmaxf(flash[v], 0.6f * vis_level(v)) - soft[v]) * 0.25f;
+        if (rows[v][ROW_GLITCH] > tear[v] + 0.3f)
+            tears[v]++;
         tear[v] = rows[v][ROW_GLITCH], echo[v] = rows[v][ROW_STUT];
         for (int i = 0; i < NTEX; i++)
             fx[v][i] += ((tex[v] >> i & 1) - fx[v][i]) * 0.14f, any |= tex[v] >> i & 1;
@@ -172,87 +180,115 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
             shape = 4;
         for (int i = 0; i < 6; i++)
             kind[v][i] += ((i == shape) - kind[v][i]) * 0.08f;
-        float to = 0.14f + 0.30f * form.grow[v] + 0.16f * soft[v] + 0.34f * down + 0.10f * open[v] + 0.25f * bloom[v];
-        stand[v] += ((to > 0.86f ? 0.86f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
+        float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v];
+        stand[v] += ((to > 1.f ? 1.f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
+        /* the sheet there and back in eight bars, each section behind the last; one that is held closes */
+        float lean = 0.44f + 0.26f * sinf(t * PI / 64.f - v * 0.35f) + 0.16f * down + 0.12f * bloom[v];
+        curl[v] += (fmaxf(0.16f, fminf(0.84f, lean)) - curl[v]) * 0.05f;
         step_[v] += (fmaxf(open[v] > 0.4f ? (open[v] - 0.4f) / 0.6f : 0.f, 0.5f * tear[v]) - step_[v]) * 0.3f;
         hue[v] = gfx_mix(col[v], dusky[v], 0.8f * turn[v]);
     }
 
-    /* the water they stand in: four long lines, the drums' waves passing through each other, in their colours */
-    for (int j = 0; j < 4; j++) {
-        float ly = 0.f, y0 = FORM_Y + 7.f + j * (9.f + j * 2.f);
-        for (int x = 0; x <= SCREEN_W; x += 8) {
-            float h = 0.f, at = (x - FORM_X(0)) / 120.f;
-            for (int v = 0; v < NV; v++) {
-                float d = at - v, g = expf(-d * d * 1.6f);
-                h += g * soft[v] * vis_at(v, 0.1f + 0.08f * fabsf(d) + j * 0.12f) * (9.f - j);
-            }
-            int a = at < 0.f ? 0 : at > NV - 1.001f ? NV - 2 : (int)at;
-            uint32_t c = gfx_mix(hue[a], hue[a + 1], at < a ? 0.f : at > a + 1 ? 1.f : at - a);
-            if (x)
-                lit(x - 8, ly, x, y0 - h, c, 0.42f - 0.09f * j, 0);
-            ly = y0 - h;
+    for (int l = 0; l < NL; l++) {
+        float deep = (float)l / NL, near_ = 1.f - deep, base = 5.f + 84.f * powf(near_, 1.3f);
+        for (int i = 0; i < NP; i++) {
+            int v = i / PER < NV ? i / PER : NV - 1;
+            float f = (float)(i - v * PER) / PER, c = 2.f * i / (NP - 1) - 1.f, s = soft[v], edge = sinf(PI * f);
+            float w = vis_at(v, 0.04f + 0.35f * f + 0.55f * deep) * s * edge; /* its sound, going back in depth as in time */
+            float h = (46.f * stand[v] * swell(v, f) + 9.f * w) * powf(near_, 0.7f) + 3.f * w;
+            float q = 1.f + 9.f * step_[v]; /* held on, or glitching: from a valve's curve to a memory's steps */
+            if (q > 1.6f)
+                h = roundf(h / q) * q;
+            h += tear[v] * 7.f * near_ * edge * hash(i / 4, tears[v] + l / 4);
+            c += fx[v][TX_BEND] * 0.075f * edge * sinf(near_ * 3.f - t * PI / 8.f); /* BEND: it sways */
+            if (fx[v][TX_SPARK] > 0.05f)
+                h += 7.f * fx[v][TX_SPARK] * edge * hash(i, (int)(t * 2.f) + l);
+            for (int above = 0; above < 2; above++)
+                at_(c, base + h, across(curl, i), above, &X[above][l][i], &Y[above][l][i]);
         }
     }
 
-    for (int v = 0; v < NV; v++) {
-        float x[NP], y[NP], cx = FORM_X(v), s = soft[v];
-        int down = held >> v & 1;
-        uint32_t c = hue[v];
-        for (int j = 0; j < NC; j++) {
-            float cc = (j + 1.f) / NC;
-            int out = j == NC - 1;
-            float full = form.grow[v] * NC - j; /* the lines light from the inside as it grows */
-            float light = out ? 0.62f + 0.38f * s + 0.2f * down : 0.13f + 0.42f * (full < 0.f ? 0.f : full > 1.f ? 1.f : full) + 0.2f * s + 0.5f * bloom[v];
-            if (down) { /* held: the light climbs out of it, in time */
-                float p = fmodf(t * 0.5f, 1.f) - cc;
-                light += 0.35f * expf(-p * p * 40.f);
-            }
-            if (fx[v][TX_HOLLOW] > 0.05f && !out) /* HOLLOW: only its shell, twice */
-                light *= 1.f - 0.9f * fx[v][TX_HOLLOW] * (j != NC - 2);
-            for (int i = 0; i < NP; i++)
-                point(v, i, cc, t, &x[i], &y[i]), x[i] += cx, y[i] = fmaxf(TOP, FORM_Y - y[i]);
-            if (out) {
-                fill(x, y, NP, c, (int)((14.f + 52.f * s + 34.f * down + 60.f * bloom[v]) * (1.f - fx[v][TX_HOLLOW])));
-                tipx[v] = x[NP / 2], tipy[v] = y[NP / 2];
-            }
+    for (int above = 1; above >= 0; above--) {
+        float dim = above ? 0.72f : 1.f;
+        for (int v = 0; v < NV; v++) { /* the light in a section */
+            float x[2 * PER + 2], y[2 * PER + 2];
+            int n = 0, far_ = NL * 2 / 3;
+            for (int i = 0; i <= PER; i++, n++)
+                x[n] = X[above][0][v * PER + i], y[n] = Y[above][0][v * PER + i];
+            for (int i = PER; i >= 0; i--, n++)
+                x[n] = X[above][far_][v * PER + i], y[n] = Y[above][far_][v * PER + i];
+            float a = (20.f + 66.f * soft[v] + 34.f * (held >> v & 1) + 70.f * bloom[v]) * (1.f - fx[v][TX_HOLLOW]) * dim;
+            fill(x, y, n, hue[v], (int)a);
+        }
+        for (int l = NL - 1; l >= 0; l--) {
+            float deep = (float)l / NL;
             for (int i = 1; i < NP; i++) {
-                if (fx[v][TX_DUST] > 0.3f && ((i + (int)(t * 2.f) + j * 2) & 3) < 2) /* DUST: in grains, moving along */
+                int v = (i - 1) / PER, down = held >> v & 1;
+                float s = soft[v], full = form.grow[v] * NL - (NL - 1 - l); /* lit from the horizon out as it grows */
+                float light = l == 0 ? 0.8f + 0.2f * s : 0.27f + 0.33f * (full < 0.f ? 0.f : full > 1.f ? 1.f : full) + 0.35f * s + 0.5f * bloom[v];
+                if (down) { /* held: light goes out from the core through it, in time */
+                    float p = fmodf(t * 0.5f, 1.f) - (1.f - deep);
+                    light += 0.4f * expf(-p * p * 40.f);
+                }
+                if (l > 1 && fx[v][TX_HOLLOW] > 0.05f) /* HOLLOW: only its shell */
+                    light *= 1.f - 0.88f * fx[v][TX_HOLLOW];
+                if (fx[v][TX_DUST] > 0.3f && ((i + (int)(t * 2.f) + l * 2) & 3) < 2) /* DUST: in grains, moving along */
                     continue;
-                float jx = fx[v][TX_SPARK] > 0.05f ? 9.f * fx[v][TX_SPARK] * hash(i, (int)(t * 2.f) + j) : 0.f; /* SPARK */
-                lit(x[i - 1], y[i - 1], x[i] + jx, y[i], c, light, out);
-                if (out) /* in the water */
-                    lit(x[i - 1] + 3.f * sinf(y[i] * 0.1f + t), 2 * FORM_Y - y[i - 1] * 1.f > 0 ? FORM_Y + (FORM_Y - y[i - 1]) * 0.17f : 0.f,
-                        x[i] + 3.f * sinf(y[i] * 0.1f + t), FORM_Y + (FORM_Y - y[i]) * 0.17f, c, 0.22f, 0);
+                /* the colours run into each other where sections meet, and travel back into the depth, further as it is played */
+                float at = (float)i / PER - 0.5f;
+                int a = at < 0.f ? 0 : at >= NV - 1 ? NV - 2 : (int)at;
+                float k = at - a;
+                k = k < 0.3f ? 0.f : k > 0.7f ? 1.f : (k - 0.3f) * 2.5f;
+                uint32_t c = gfx_mix(hue[a], hue[a + 1], k);
+                float run = 0.5f + 0.5f * sinf(deep * 5.f - t * PI / 16.f + 0.5f * v);
+                c = gfx_mix(c, dusky[(v + 1 + l / 5) % NV], run * deep * (0.45f + 0.35f * (s > 1.f ? 1.f : s) + 0.2f * turn[v]));
+                const float *x = X[above][l], *y = Y[above][l];
+                lit(x[i - 1], y[i - 1], x[i], y[i], c, light * dim, l == 0 && !above);
+                for (int e = 1; l == 0 && e <= 2 && echo[v] > 0.12f; e++) { /* a stutter: its edge again, further out */
+                    float o = (above ? -1.f : 1.f) * e * 7.f * echo[v];
+                    if (y[i] + o < LOW && y[i] + o > TOP && y[i - 1] + o < LOW && y[i - 1] + o > TOP)
+                        lit(x[i - 1], y[i - 1] + o, x[i], y[i] + o, c, 0.5f * dim * echo[v] / e, 0);
+                }
             }
-            for (int e = 1; out && e <= 2 && echo[v] > 0.12f; e++) /* a stutter: its outline again, further up */
-                for (int i = 1; i < NP; i++)
-                    if (y[i] - e * 9.f * echo[v] > TOP)
-                        lit(x[i - 1], y[i - 1] - e * 9.f * echo[v], x[i], y[i] - e * 9.f * echo[v], c, 0.5f * echo[v] / e, 0);
-        }
-        /* held, the current from the button goes on up through it */
-        float lx = 0.f, ly = 0.f, high = FORM_Y - tipy[v];
-        for (int i = 0; i <= 28 && down; i++) {
-            float z = i / 28.f, py = FORM_Y - high * 0.92f * z, px = cx + (tipx[v] - cx) * z * z + 15.f * s * vis_at(v, 0.6f * z) * sinf(PI * z);
-            if (i)
-                lit(lx, ly, px, py, gfx_mix(c, 0xffffff, 0.65f), 0.3f + 0.7f * s, 1);
-            lx = px, ly = py;
         }
     }
 
+    /* the horizon, the core: all of them, in one line */
+    float lx = 0.f, ly = 0.f;
+    for (int i = 0; i < NP; i++) {
+        int v = i / PER < NV ? i / PER : NV - 1;
+        float x, y, f = (float)(i - v * PER) / PER;
+        at_(2.f * i / (NP - 1) - 1.f, 0.f, across(curl, i), 0, &x, &y);
+        y = CY + 6.f * soft[v] * sinf(PI * f) * vis_at(v, 0.5f * f);
+        if (i)
+            lit(lx, ly, x, y, gfx_mix(hue[v], 0xffffff, 0.55f), 0.45f + 0.55f * soft[v], 1);
+        lx = x, ly = y;
+    }
+
+    float tipx[NV], tipy[NV];
+    for (int v = 0; v < NV; v++) {
+        int i = v * PER + PER / 2;
+        footx[v] = X[0][0][i], footy[v] = Y[0][0][i];
+        tipx[v] = X[1][0][i], tipy[v] = Y[1][0][i];
+        if (held >> v & 1) { /* held, the current from the button goes on through it to the core and out above */
+            float hx = X[0][NL - 1][i], hy = CY;
+            form_wire(footx[v], footy[v], hx, hy, v, gfx_mix(hue[v], 0xffffff, 0.6f), 0.35f + 0.65f * soft[v]);
+            form_wire(hx, hy, tipx[v], tipy[v], v, gfx_mix(hue[v], 0xffffff, 0.4f), 0.2f + 0.45f * soft[v]);
+        }
+    }
     /* two held: a current between them, made of both their sounds */
     for (int a = 0, last = -1; a < NV; a++) {
         if (!(held >> a & 1))
             continue;
         if (last >= 0) {
-            float lx = tipx[last], ly = tipy[last];
+            float px0 = tipx[last], py0 = tipy[last];
             for (int i = 1; i <= 36; i++) {
                 float z = i / 36.f, e = sinf(PI * z);
                 float w = vis_at(last, z * 0.7f) * soft[last] * (1.f - z) + vis_at(a, z * 0.7f) * soft[a] * z;
-                float px = tipx[last] + (tipx[a] - tipx[last]) * z, py = tipy[last] + (tipy[a] - tipy[last]) * z + 60.f * e * w + 14.f * e;
-                py = py < TOP - 8.f ? TOP - 8.f : py;
-                lit(lx, ly, px, py, gfx_mix(gfx_mix(hue[last], hue[a], z), 0xffffff, 0.35f), 0.45f + 0.5f * fabsf(w), 1);
-                lx = px, ly = py;
+                float px = tipx[last] + (tipx[a] - tipx[last]) * z, py = tipy[last] + (tipy[a] - tipy[last]) * z + 50.f * e * w;
+                py = py < TOP ? TOP : py;
+                lit(px0, py0, px, py, gfx_mix(gfx_mix(hue[last], hue[a], z), 0xffffff, 0.35f), 0.5f + 0.5f * fabsf(w), 1);
+                px0 = px, py0 = py;
             }
         }
         last = a;

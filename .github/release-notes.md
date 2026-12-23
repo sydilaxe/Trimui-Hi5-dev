@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 ```
 
 **New: the PLAY page**
-- Each drum is a section of light over its own button. Tap to play it, hold to roll it, and add BEND, DUST or HOLLOW to
+- Each drum is a section of one sheet of light, between a tide and a lotus, joined to its own button. Tap to play it, hold to roll it, and add BEND, DUST or HOLLOW to
   change what you hold, or the whole beat. Play in time and drums open into new timbres, twelve to find. MIDI pads and
   the Brick Pro's sticks play it too.
 

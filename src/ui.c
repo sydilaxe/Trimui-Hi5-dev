@@ -1785,8 +1785,12 @@ static void draw_play(void)
     form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
     for (int v = 0; v < NV; v++) {
         int x = FORM_X(v), id = (live.worn[v] & 255) - 1;
+        float fx, fy; /* every button has its line into its section; held, it is live */
+        form_foot(v, &fx, &fy);
         if (drums >> v & 1)
-            form_wire(x, 347, x, FORM_Y - 10, v, gfx_mix(vcol[v], C_TEXT, 0.5f), 1.f);
+            form_wire(x, 347, fx, fy, v, gfx_mix(vcol[v], C_TEXT, 0.5f), 1.f);
+        else
+            gfx_line(x, 347, fx, fy, 1.f, gfx_mix(C_BG, vcol[v], 0.35f));
         draw_key(x, 362, drum_btn[v], vcol[v], drums >> v & 1);
         text_c(x, 380, id >= 0 ? timb_name(id) : voice_names[v], id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
     }

@@ -1,7 +1,8 @@
-/* The PLAY page's picture and its small game (TrimUI): five sections side by side, one for each drum, in the order of the
- * thumbs, each over its own button. A section is a few lines of light that carry its drum's waveform. At rest it lies low,
- * a wave; played, it stands up into a shape, and never quite becomes either. Which shape is up to the timbre it wears. What
- * is done to the drum is seen on its section and nowhere else. Few things, slow, no flashing.
+/* The PLAY page's picture and its small game (TrimUI): one sheet of the drums' waveforms going back to a horizon, and its
+ * mirror above. It is always somewhere between a tide, flat, and a lotus, closed round its core. It has five sections, one
+ * for each drum, in the order of the thumbs, each over its own button: played, a section swells out of the sheet into a
+ * shape, which one being up to the timbre it wears and to what the hands do. What is done to a drum is seen on its section
+ * and nowhere else. Slow, no flashing, nothing there that is not a drum or a control.
  *
  * A drum played in time grows, and full, it opens: a level up, and it takes on a timbre (timb_name) that is yours from then
  * on. The same one again is a rank stronger, three at most. Nothing is ever lost.
@@ -28,7 +29,7 @@ int form_worn(int v);                /* live.worn for a drum */
  * long it has been held, 0..1 */
 void form_draw(double t, const float flash[NV], const float rows[NV][NROW], const uint32_t col[NV], const int tex[NV], int held,
                const float open[NV]);
-#define FORM_X(v) (320 + ((v) - 2) * 120) /* the middle of a drum's section */
+#define FORM_X(v) (320 + ((v) - 2) * 120) /* where a drum's button is */
+void form_foot(int v, float *x, float *y); /* where a current from it goes in: the edge of its section */
 /* a current from one place to another, drawn with a drum's sound: a button into what it changes */
 void form_wire(float x0, float y0, float x1, float y1, int v, uint32_t c, float light);
-#define FORM_Y 306                        /* where they stand */
