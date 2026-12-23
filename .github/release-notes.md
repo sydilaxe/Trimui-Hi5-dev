@@ -14,8 +14,9 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 ```
 
 **New: the PLAY page**
-- Hold a pad to turn the beat or the drums into something else; let go and it's back. The d-pad bends the rhythm
-  (TRADE, LIMP, MIRROR, SPILL), A / B / X / Y the sounds (KEYS, MELT, SHATTER, SWAP). SELECT keeps them on.
+- Each drum is a section of light over its own button. Tap to play it, hold to roll it, and add BEND, DUST or HOLLOW to
+  change what you hold, or the whole beat. Play in time and drums open into new timbres, twelve to find. MIDI pads and
+  the Brick Pro's sticks play it too.
 
 **New: a simpler SYNTH page**
 - Seven big settings a voice: SOUND, PITCH, BRIGHT, LENGTH, GRAINS, KEYS, CHAOS. **R2 + Y** shows every setting.

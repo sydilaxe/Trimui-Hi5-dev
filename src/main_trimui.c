@@ -57,6 +57,7 @@
 #endif
 
 #define SAVE_PATH "hi5.sav"
+#define LEVEL_PATH "hi5.sav.play" /* the PLAY page's level and timbres (an update leaves hi5.sav* alone) */
 #define ROUTING_PATH "routing.txt" /* the routing page: the setup's, not the song's (mcroute.h) */
 #define SAMPLE_DIR "samples"
 #define CA_BUNDLE "cacert.pem"
@@ -615,6 +616,20 @@ static float deadzone(int v)
 
 static void sticks_apply(void)
 {
+    static int played;
+    if (ui_page() == PAGE_PLAY) { /* the PLAY page has its own use for them */
+        if (!played) {
+            ui_lock();
+            live.sweep_hand = 0.f;
+            ui_unlock();
+            ui_stick_fx(stick_slot_now = -1);
+        }
+        played = 1;
+        ui_sticks_play(stick[AX_LX], stick[AX_LY], stick[AX_RX], stick[AX_RY]);
+        return;
+    }
+    if (played)
+        ui_sticks_play(0.f, 0.f, 0.f, 0.f), played = 0;
     float ly = stick[AX_LY]; /* down is +: the low-pass; up the high-pass */
     ui_lock();
     live.sweep_hand = ly > 1.f ? 1.f : ly < -1.f ? -1.f : ly;
@@ -1011,6 +1026,18 @@ static void update_watch(Uint32 now, Uint32 *next_check, int *tries)
     }
 }
 
+static void level_save(void)
+{
+    static char saved[128];
+    char line[128];
+    ui_play_save(line, sizeof line);
+    if (!strcmp(line, saved))
+        return;
+    FILE *f = fopen(LEVEL_PATH, "w");
+    if (f)
+        strcpy(saved, line), fprintf(f, "%s\n", line), fclose(f);
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -1081,6 +1108,12 @@ int main(int argc, char **argv)
 
     uint64_t t_window = now_us();
     song_default();
+    FILE *lf = fopen(LEVEL_PATH, "r");
+    char pl[128];
+    if (lf && fgets(pl, sizeof pl, lf))
+        ui_play_load(pl);
+    if (lf)
+        fclose(lf);
     if (song_load(SAVE_PATH))
         fprintf(stderr, "restored %s\n", SAVE_PATH);
     Loader ld = {0};
@@ -1237,17 +1270,22 @@ int main(int argc, char **argv)
             switch_poll();
 #endif
 
+#ifdef HI5_BRICKPRO
+        static int stick_page = -1;
+        if (ui_page() != stick_page) /* a stick held as the page turns changes what it does */
+            stick_page = ui_page(), sticks_apply();
+#endif
         if (now - last_save > 15000) {
             last_save = now;
             if (ui_take_changed())
-                song_save(SAVE_PATH);
+                song_save(SAVE_PATH), level_save();
         }
         Uint32 spent = SDL_GetTicks() - now;
         next_draw = now + (spent + 2 < 33 ? 33 : spent + 2);
         SDL_Delay(2);
     }
 
-    song_save(SAVE_PATH);
+    song_save(SAVE_PATH), level_save();
     ringleds_close();
 #ifndef HI5_BRICKPRO
     switch_close();

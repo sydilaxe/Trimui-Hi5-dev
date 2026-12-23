@@ -20,6 +20,7 @@
 #include "ringleds.h"
 #include "sync.h"
 #include "ui.h"
+#include "form.h"
 #include "update.h"
 #include "visual.h"
 
@@ -884,6 +885,24 @@ static void test_fm(const char *out)
         }
         micro &= even == !wild;
     }
+    /* the grains come out of the FM core: on the grid, each is a sound of its own, not the last one again */
+    song = d;
+    song.param[V_PERC][P_DECAY] = 95, song.param[V_PERC][P_GLITCH] = song.param[V_PERC][P_NOISE] = 0;
+    song.param[V_PERC][P_INDEX] = 40, song.fm_x[V_PERC][FX_MICRO] = 3;
+    hit_of(V_PERC, b, N);
+    double like = 0.;
+    int step = (int)(RATE * 15.f / song.bpm / 4.f);
+    for (int g = 3; g < 11; g++) {
+        double xy = 0., xx = 1e-12, yy = 1e-12;
+        for (int i = 2; i < step - 200; i++) { /* (differences twice over: the texture, not the note they share) */
+            const float *p = b + 2 * (g * step + 60 + i), *q = p + 2 * step;
+            double x = p[0] - 2.f * p[-2] + p[-4], y = q[0] - 2.f * q[-2] + q[-4];
+            xy += x * y, xx += x * x, yy += y * y;
+        }
+        like += fabs(xy) / sqrt(xx * yy) / 8.;
+    }
+    int alive = like < 0.6;
+    printf("  grains: one is %.2f like the next (1 the same)\n", like);
     /* SUB stays whole under its grains: with nothing to brighten, MICRO changes nothing */
     song = d;
     song.param[V_SUB][P_INDEX] = song.param[V_SUB][P_FEEDBK] = 0;
@@ -914,9 +933,9 @@ static void test_fm(const char *out)
     kit_load(3);
     int kit = song.fm_x[V_SNARE][FX_ALGO] == ALG_METAL;
     printf("fm sounds: %d a voice, the first HI5's own %d, all heard %d, all different %d; every ALGO and waveform stays "
-           "sane %d, each changes the sound %d, MICRO on the grid and off it %d, SUB whole under it %d, plain FM there %d, kits keep them %d (want 1: %d)\n",
-           NSOUND, first, heard, differ, sane, shapes, micro, whole, pure, kit,
-           first && heard && differ && sane && shapes && micro && whole && pure && kit);
+           "sane %d, each changes the sound %d, MICRO on the grid and off it %d, SUB whole under it %d, each grain its own %d, plain FM there %d, kits keep them %d (want 1: %d)\n",
+           NSOUND, first, heard, differ, sane, shapes, micro, whole, alive, pure, kit,
+           first && heard && differ && sane && shapes && micro && whole && alive && pure && kit);
 
     /* to listen to: every sound, one after the other */
     int gap = N, n = NFM * NSOUND * gap;
@@ -1173,8 +1192,8 @@ static void test_steps(const char *out, uint32_t *fb)
     song_default();
 }
 
-/* the PLAY page's pads: each changes what is heard, letting go gives the beat back to the sample, SPILL fills up,
- * SELECT keeps what is held, and the song is never touched. The SYNTH page's simple view beside it */
+/* the PLAY page: what it does to the beat and the sounds, all given back to the sample once off; then the world played
+ * by hand (test_play) for real. The SYNTH page's simple view beside it */
 static void play_render(float *o, int bars_n)
 {
     static float quiet[2 * RATE];
@@ -1183,6 +1202,57 @@ static void play_render(float *o, int bars_n)
         engine_render_io(NULL, quiet, RATE);
     engine_set_playing(1);
     engine_render_io(NULL, o, bars_n);
+}
+
+/* the PLAY page played by hand, four bars over and over: a drum at a time in time, held, bent, two at once, the beat */
+static void play_auto(void)
+{
+    static const struct { short at, len; signed char btn; } does[] = { /* in 32nds */
+        {0, 3, BTN_DOWN}, {8, 3, BTN_Y}, {12, 2, BTN_DOWN}, {16, 3, BTN_B}, {20, 2, BTN_B}, {22, 2, BTN_B}, {24, 3, BTN_A}, {28, 3, BTN_Y},
+        {32, 28, BTN_B}, {44, 14, BTN_UP}, {64, 3, BTN_LEFT}, {70, 3, BTN_LEFT}, {76, 3, BTN_DOWN}, {80, 14, BTN_Y}, {80, 14, BTN_A},
+        {96, 14, BTN_RIGHT}, {104, 6, BTN_X}, {112, 14, BTN_LEFT}, {114, 12, BTN_X}};
+    int at = live.step * 2 % 128 + (live.step < 0 ? 128 : 0), want[BTN_COUNT] = {0};
+    for (unsigned i = 0; i < sizeof does / sizeof does[0]; i++)
+        want[does[i].btn] |= at >= does[i].at && at < does[i].at + does[i].len;
+    for (int b = 0; b < BTN_COUNT; b++)
+        if (want[b] != ui_held(b) && b != BTN_L1 && b != BTN_R1 && b != BTN_START && b != BTN_MENU)
+            ui_button(b, want[b]);
+}
+
+/* --play-demo: the PLAY page played by play_auto, eight bars on each of four sets of ready-made sounds. A frame 30 times a
+ * second to frames.raw (640x480 BGRX; it may be a pipe), the sound beside it */
+static void play_demo(const char *out)
+{
+    static float a[RATE];
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    char path[512];
+    song_default();
+    ui_play_load("4");
+    ui_set_page(PAGE_PLAY);
+    engine_set_playing(1);
+    const int part = (int)(60.f * 480.f * 2.f / song.bpm + 0.5f), total = part * 4;
+    int16_t *pcm = malloc(sizeof(int16_t) * 2 * (RATE / 60) * (size_t)total);
+    snprintf(path, sizeof path, "%s/frames.raw", out);
+    FILE *v = fopen(path, "wb");
+    for (int f = 0, n = 0; f < total; f++) {
+        if (f % part == 0)
+            for (int k = 0; k < NFM; k++)
+                fm_sound_load(k, 1 + f / part * 2);
+        engine_render_io(NULL, a, RATE / 60);
+        for (int k = 0; k < RATE / 60 * 2; k++)
+            pcm[n++] = (int16_t)(32767.f * fmaxf(-1.f, fminf(1.f, a[k])));
+        int had = form.level;
+        ui_tick(f % 3 ? 17 : 16), play_auto();
+        if (had != form.level)
+            for (int k = 0; k < NV; k++)
+                printf("%5.1f s %s %s%s", f / 60., voice_names[k], form.on[k] ? timb_name(form.on[k] - 1) : "-", k == NV - 1 ? "\n" : "");
+        if (f % 2)
+            ui_draw(fb), fwrite(fb, sizeof fb, 1, v);
+    }
+    fclose(v);
+    snprintf(path, sizeof path, "%s/play_demo.wav", out);
+    write_wav(path, pcm, RATE / 60 * total);
+    free(pcm);
 }
 
 static void test_play(const char *out)
@@ -1197,62 +1267,112 @@ static void test_play(const char *out)
     song.param[V_KICK][P_NOISE] = song.param[V_SNARE][P_NOISE] = song.param[V_PERC][P_NOISE] = 0;
     song.param[V_HAT][H_DRIFT] = 0;
     Song was = song;
-    static const int btn[NPERF] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y};
-    ui_set_page(PAGE_PLAY);
-    engine_set_playing(1);
     int differ = 1, sane = 1, back = 1;
     play_render(a, N);
-    for (int i = 0; i < NPERF; i++) {
-        ui_button(btn[i], 1);
+    /* each mutator, each texture and fusion with everything open, each place on the way in */
+    enum { WORN = NPERF + 15 + 4, CASES = WORN + NTIMB };
+    live.play_level = 99;
+    for (int i = 0; i < CASES; i++) {
+        live.perf = i < NPERF ? 1 << i : i < NPERF + 15 ? (i - NPERF + 1) << NPERF : 0;
+        for (int v = 0; v < NV; v++)
+            live.journey[v] = i >= NPERF + 15 && i < WORN ? i - NPERF - 14 : 0, live.worn[v] = i >= WORN ? (i - WORN + 1) | 1 << 8 : 0;
         play_render(b, N);
-        ui_button(btn[i], 0);
+        live.perf = 0, memset(live.journey, 0, sizeof live.journey), memset(live.worn, 0, sizeof live.worn);
         for (int k = 0; k < 2 * N; k++)
             sane &= fabsf(b[k]) < 1.01f;
-        differ &= rms_diff(a, b, N) > 0.02;
+        if (rms_diff(a, b, N) < 0.01)
+            printf("  play case %d changes little: %.4f\n", i, rms_diff(a, b, N)), differ = 0;
         play_render(b, N);
         back &= rms_diff(a, b, N) < 0.001;
     }
     uint32_t t0 = live.trig_count[V_SNARE];
     play_render(b, N);
     uint32_t t1 = live.trig_count[V_SNARE];
-    ui_button(BTN_RIGHT, 1);
+    live.perf = 1 << PF_SPILL;
     play_render(b, N);
-    ui_button(BTN_RIGHT, 0);
+    live.perf = 0;
     int spill = live.trig_count[V_SNARE] - t1 > 2 * (t1 - t0);
-    ui_button(BTN_A, 1), ui_button(BTN_LEFT, 1), press(BTN_SELECT), ui_button(BTN_A, 0), ui_button(BTN_LEFT, 0);
-    int keep = live.perf == (1 << PF_KEYS | 1 << PF_MIRROR);
-    press(BTN_R1);
-    keep &= live.perf == (1 << PF_KEYS | 1 << PF_MIRROR);
-    press(BTN_L1), press(BTN_SELECT);
-    keep &= live.perf == 0;
-    int song_kept = !memcmp(&was, &song, sizeof song);
 
-    /* to listen to: a bar as it is, then two bars of each pad, a bar of the beat between */
-    song_default();
-    for (int v = 0; v < NFM; v++)
-        fm_sound_load(v, 1);
-    enum { BAR = (int)(RATE * 240. / 124.) };
-    static float take[2 * BAR * (1 + 3 * NPERF)];
+    /* played by hand for a minute: drums open, take timbres, and it is all kept */
+    ui_play_load("1");
+    ui_set_page(PAGE_PLAY);
     engine_set_playing(0), engine_set_playing(1);
-    float *w = take;
-    engine_render_io(NULL, w, BAR), w += 2 * BAR;
-    for (int i = 0; i < NPERF; i++) {
-        ui_button(btn[i], 1), engine_render_io(NULL, w, 2 * BAR), w += 4 * BAR;
-        ui_button(btn[i], 0), engine_render_io(NULL, w, BAR), w += 2 * BAR;
+    ui_tick(16);
+    int rolls = 0;
+    for (int f = 0; f < 60 * 60; f++) {
+        uint32_t n0 = live.trig_count[V_PERC];
+        engine_render_io(NULL, a, RATE / 60), ui_tick(f % 3 ? 17 : 16);
+        play_auto();
+        rolls += live.trig_count[V_PERC] != n0;
+        for (int k = 0; k < RATE / 60 * 2; k++)
+            sane &= fabsf(a[k]) < 1.01f;
     }
-    static int16_t tk[sizeof take / sizeof *take];
-    for (size_t k = 0; k < sizeof tk / sizeof *tk; k++)
-        tk[k] = (int16_t)(32767.f * fmaxf(-1.f, fminf(1.f, take[k])));
-    snprintf(path, sizeof path, "%s/play_pads.wav", out);
-    write_wav(path, tk, BAR * (1 + 3 * NPERF));
+    for (int k = 0; k < BTN_COUNT; k++)
+        ui_button(k, 0);
+    ui_tick(16);
+    char line[128], again[128];
+    int found = form_found(), level = ui_play_level(0), wears = 0;
+    for (int v = 0; v < NV; v++)
+        wears += form.on[v] > 0;
+    ui_play_save(line, sizeof line);
+    ui_play_load("3"), ui_play_save(again, sizeof again);
+    int kept = !form_found() && ui_play_level(0) == 3 && strcmp(line, again);
+    ui_play_load(line), ui_play_save(again, sizeof again);
+    kept &= !strcmp(line, again) && form_found() == found;
+    ui_play_load("-5 9 9 -1 x"), kept &= ui_play_level(0) == 1 && form.rank[0] == 3 && form.rank[2] == 0;
+    int won = level >= 5 && found >= 4 && wears >= 4;
+    printf("  play: level %d after a minute, %d timbres, %d of the drums wear one\n", level, found, wears);
+
+    /* a tap sounds that drum at once; a texture with a drum held is on that drum alone, by itself on the whole beat with its
+     * mutator; held on, it goes to a memory's steps; SELECT is the plain drums; a page away the beat is as it was */
+    ui_play_load("9 1 1 1 1 1 1 1 1 1 1 1 1 1 2 3 4 5");
+    engine_set_playing(0);
+    ui_tick(16);
+    int tap = live.worn[V_HAT] == (5 | 1 << 8);
+    ui_button(BTN_A, 1), ui_button(BTN_UP, 1);
+    engine_render_io(NULL, a, 512);
+    float peak = 0.f;
+    for (int k = 0; k < 1024; k++)
+        peak = fmaxf(peak, fabsf(a[k]));
+    tap &= peak > 1e-3f;
+    int tex = live.perf == 1 << (NPERF + TX_BEND) && live.tex_drums == 1 << V_HAT;
+    for (int f = 0; f < 200; f++)
+        engine_render_io(NULL, a, RATE / 60), ui_tick(17);
+    int roll = live.journey[V_HAT] == 4 && !live.journey[V_KICK];
+    ui_button(BTN_A, 0), ui_tick(16);
+    roll &= !live.journey[V_HAT];
+    tex &= live.perf == (1 << (NPERF + TX_BEND) | 1 << PF_MIRROR) && !live.tex_drums;
+    ui_button(BTN_UP, 0), ui_tick(16);
+    tex &= !live.perf;
+    ui_midi_note(0, 36, 100), ui_midi_note(0, 42, 100), ui_tick(16);
+    ui_sticks_play(-0.95f, -0.1f, 0.7f, -0.7f);
+    tex &= live.tex_drums == (1 << V_KICK | 1 << V_HAT | 1 << V_SUB) && live.perf >> NPERF == (1 << TX_DUST | 1 << TX_BEND);
+    ui_sticks_play(0.f, -1.f, 0.f, 0.f), ui_midi_note(0, 36, 0), ui_midi_note(0, 42, 0);
+    tex &= live.tex_drums == 1 << V_SNARE && !live.perf;
+    ui_sticks_play(0.f, 0.f, 0.f, 0.f);
+    press(BTN_SELECT), ui_tick(16);
+    int keep = !live.worn[V_HAT];
+    press(BTN_SELECT), ui_tick(16);
+    keep &= live.worn[V_HAT] != 0;
+    press(BTN_R1), ui_tick(16);
+    keep &= !live.perf && !live.worn[V_HAT] && !live.journey[V_HAT];
+    press(BTN_L1);
+    int song_kept = !memcmp(&was, &song, sizeof song);
+    ui_play_level(1);
 
     /* the screens */
-    ui_button(BTN_RIGHT, 1), ui_button(BTN_X, 1);
-    for (int f = 0; f < 45; f++)
-        engine_render_io(NULL, a, RATE / 30), ui_tick(33), ui_draw(fb);
+    song_default();
+    ui_play_load("5 1 1 2 1 0 0 0 0 0 0 0 0 0 1 0 2 3");
+    engine_set_playing(0), engine_set_playing(1);
+    for (int f = 0; f < 60 * 5; f++) {
+        engine_render_io(NULL, a, RATE / 60), ui_tick(f % 3 ? 17 : 16), play_auto();
+        if (f % 2)
+            ui_draw(fb);
+    }
     snprintf(path, sizeof path, "%s/play.ppm", out);
     write_ppm(path, fb);
-    ui_button(BTN_RIGHT, 0), ui_button(BTN_X, 0);
+    for (int k = 0; k < BTN_COUNT; k++)
+        ui_button(k, 0);
     for (int v = 0; v < NFM; v++)
         fm_sound_load(v, 1);
     ui_set_page(PAGE_SYNTH);
@@ -1273,9 +1393,11 @@ static void test_play(const char *out)
     ui_button(BTN_R2, 1), press(BTN_Y), ui_button(BTN_R2, 0);
     press(BTN_UP);
     engine_set_playing(0);
-    printf("play pads: each changes the beat %d, in range %d, let go it is back %d, SPILL fills %d, SELECT keeps %d, the song "
-           "untouched %d; simple SYNTH %d (want 1: %d)\n", differ, sane, back, spill, keep, song_kept, simple,
-           differ && sane && back && spill && keep && song_kept && simple);
+    int all = differ && sane && back && spill && won && kept && rolls > 100 && tap && roll && tex && keep && song_kept && simple;
+    printf("play: every mutator, fusion, place and timbre changes the beat %d, in range %d, off it is back %d, SPILL fills %d; "
+           "played, drums open and take timbres %d, kept in a line %d; a tap sounds %d, held it rolls %d, textures on the drum "
+           "held or the beat, by note and stick %d, SELECT and a page away are plain %d, the song untouched %d; simple SYNTH %d "
+           "(want 1: %d)\n", differ, sane, back, spill, won, kept, tap, rolls > 100 && roll, tex, keep, song_kept, simple, all);
     ui_set_page(PAGE_PATTERN);
     song_default();
 }
@@ -1294,6 +1416,10 @@ int main(int argc, char **argv)
     if (argc > 2)
         samples_load_dir(argv[2]);
     ui_init();
+    if (argc > 3 && !strcmp(argv[3], "--play-demo")) {
+        play_demo(out);
+        return 0;
+    }
     ui_synth_full(1); /* (the script and the checks below work through every setting) */
 
     const int total_ms = 28500, chunk_ms = 10, chunk = RATE * chunk_ms / 1000;

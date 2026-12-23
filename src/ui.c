@@ -19,6 +19,7 @@
 #include "sync.h"
 #include "update.h"
 #include "visual.h"
+#include "form.h"
 
 static const char *const sync_mode_names[NSYNCMODE] = {"OFF", "AUTO", "LEAD", "FOLLOW"};
 static const char *const midi_mode_names[NMIDIMODE] = {"AUTO", "SEND", "FOLLOW", "OFF"};
@@ -98,11 +99,16 @@ static const struct { const char *name; int fm, hat; } macros[NMACRO] = {
     {"LENGTH", P_DECAY, P_DECAY}, {"GRAINS", NPARAM + FX_MICRO, H_LOOP}, {"KEYS", NPARAM + FX_CLICK, NPARAM + HX_SHINE},
     {"CHAOS", P_GLITCH, P_GLITCH}};
 static int syn_full, syn_m;
-/* the PLAY page: the pads latched by SELECT, how lit each is on the screen */
-static int pf_latch;
-static float pf_lit[NPERF], pf_spin;
-static const char *const perf_names[NPERF] = {"TRADE", "LIMP", "MIRROR", "SPILL", "KEYS", "MELT", "SHATTER", "SWAP"};
-static const int perf_btn[NPERF] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y};
+/* the PLAY page. The thumbs' order: the low drums under the left one, the high ones under the right; and three buttons that
+ * change the drums being held, or with none held the whole beat (with a mutator each) */
+static const int drum_btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
+static const struct { int btn, tex, mut; const char *name; } bender[] = {
+    {BTN_UP, TX_BEND, PF_MIRROR, "BEND"}, {BTN_RIGHT, TX_DUST, PF_LIMP, "DUST"}, {BTN_X, TX_HOLLOW, PF_TRADE, "HOLLOW"}};
+#define NBEND 3
+static double play_now;     /* the song's place in steps, smooth between them */
+static int hold_ms[NV], hold_tick[NV]; /* how long a drum has been held; the last 32nd its roll was on */
+static int play_note[NV];   /* the MIDI note holding it, + 1 */
+static int play_was_on, stick_tex, stick_drum = -1;
 static int syn_snd[NFM]; /* the ready-made sound last loaded into each voice */
 static int stick_slot = -1; /* the FX slot the Brick Pro's right stick plays, or -1 */
 static const UpdateStatus *upd;
@@ -160,20 +166,40 @@ static int wrap(int x, int n) { return (x % n + n) % n; }
 
 static int is_dpad(int b) { return b <= BTN_RIGHT; }
 
-static int perf_held(void)
+static int play_on(void) { return page == PAGE_PLAY && !upd_open && !aud_up(); }
+
+static int play_held(void) /* a bit for each drum held */
 {
     int on = 0;
-    if (page == PAGE_PLAY && !upd_open && !aud_up() && !held[BTN_R2])
-        for (int i = 0; i < NPERF; i++)
-            on |= held[perf_btn[i]] << i;
+    if (!play_on())
+        return 0;
+    for (int v = 0; v < NV; v++)
+        on |= ((held[drum_btn[v]] && !held[BTN_R2]) || play_note[v] || stick_drum == v) << v;
     return on;
+}
+
+static int textures(void)
+{
+    int on = play_on() ? stick_tex : 0;
+    for (int i = 0; i < NBEND && play_on() && !held[BTN_R2]; i++)
+        on |= held[bender[i].btn] << bender[i].tex;
+    return on;
+}
+
+static void perf_set(void)
+{
+    int tex = textures(), on = tex << NPERF, drums = play_held();
+    for (int i = 0; i < NBEND && !drums; i++)
+        on |= (tex >> bender[i].tex & 1) << bender[i].mut;
+    live.tex_drums = drums;
+    live.perf = on;
 }
 
 /* d-pad directions double as FX slot indices. The Brick Pro's right stick
  * holds a slot too; of the buffer effects, R2's d-pad wins over it. */
 static void update_fx(void)
 {
-    live.perf = perf_held() | pf_latch;
+    perf_set();
     live.fx_src = -1;
     for (int sl = 0; sl < NFXSLOT; sl++)
         live.fx_held[sl] = !upd_open && !aud_up() && ((held[BTN_R2] && held[sl]) || sl == stick_slot);
@@ -227,6 +253,24 @@ static void tap_tempo(void)
     bpm = bpm < 40.f ? 40.f : bpm > 250.f ? 250.f : bpm;
     song.bpm = roundf(bpm * 10.f) / 10.f;
     say("TAP  %.1f BPM", song.bpm);
+}
+
+static void play_strike(int v, float vel);
+void ui_sticks_play(float lx, float ly, float rx, float ry)
+{
+    ui_lock();
+    int d0 = stick_drum, to = -1;
+    if (play_on() && lx * lx + ly * ly > 0.36f && ly < 0.35f) { /* a fan of five, SUB at the left */
+        to = (int)floorf(atan2f(lx, -ly) / 0.72f + 2.5f);
+        to = to < 0 ? 0 : to > NV - 1 ? NV - 1 : to;
+    }
+    stick_drum = to;
+    if (to >= 0 && to != d0)
+        play_strike(to, 1.f);
+    float d = sqrtf(rx * rx + ry * ry), c = 0.38f * d; /* each reaches 67 degrees either side: 45 of them shared */
+    stick_tex = d < 0.5f ? 0 : (rx < -c) << TX_HOLLOW | (rx > c) << TX_DUST | (ry < -c) << TX_BEND | (ry > c) << TX_SPARK;
+    perf_set();
+    ui_unlock();
 }
 
 void ui_stick_fx(int slot)
@@ -722,21 +766,131 @@ static void sound_step(int dir)
 /* the setting under the SYNTH page's cursor: a param, or -1 for the ready-made sound */
 static int syn_at(void) { return syn_full ? syn_p : syn_v == V_HAT ? macros[syn_m].hat : macros[syn_m].fm; }
 
+static void play_opened(int v)
+{
+    static const char *const rank[] = {"", "", " II", " III"};
+    int id = clampi(form.on[v] - 1, 0, NTIMB - 1);
+    live.play_level = form.level;
+    changed = 1;
+    for (int t = 1; t < 1 << NTEX; t++) /* a level opens a fusion now and then */
+        if (tex_need(t) == form.level && !(t >> TX_SPARK & 1)) {
+            char keys[24] = "";
+            for (int i = 0; i < NBEND; i++)
+                if (t >> bender[i].tex & 1)
+                    snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s", keys[0] ? "+" : "", bender[i].name);
+            say("%s: %s%s   %s: %s", voice_names[v], timb_name(id), rank[form.rank[id] & 3], tex_name(t), keys);
+            return;
+        }
+    say("%s: %s%s", voice_names[v], timb_name(id), rank[form.rank[id] & 3]);
+}
+
+/* a drum is struck by hand: heard at once (what is held changes it already) */
+static void play_strike(int v, float vel)
+{
+    perf_set();
+    hold_ms[v] = 0;
+    engine_trigger(v, vel);
+    if (form_play(v, play_now, 1.f))
+        play_opened(v);
+}
+
 static void play_button(int b, int repeats)
 {
-    static int nextv;
-    if (repeats)
+    if (repeats || held[BTN_R2])
         return;
-    if (b == BTN_SELECT) { /* what is held stays on; with nothing held, all let go */
-        int on = perf_held();
-        pf_latch = on ? pf_latch ^ on : 0;
-        say(pf_latch ? "PADS STAY ON" : "PADS LET GO");
+    for (int v = 0; v < NV; v++)
+        if (b == drum_btn[v])
+            play_strike(v, 1.f);
+    if (b == BTN_SELECT && form_found())
+        form.plain ^= 1, say(form.plain ? "THE PLAIN DRUMS" : "YOUR TIMBRES");
+}
+
+/* held: after a moment it rolls, sixteenths and from the second beat 32nds, and the longer the further it goes from a
+ * valve's warmth to a memory's steps */
+static float hold_open(int v) { return fmaxf(0.f, fminf(1.f, (hold_ms[v] - 220) / 2400.f)); }
+static void play_rolls(int ms)
+{
+    int drums = play_held(), at = (int)floor(play_now * 2.0);
+    for (int v = 0; v < NV; v++) {
+        if (!(drums >> v & 1))
+            hold_ms[v] = 0;
+        else
+            hold_ms[v] += ms;
+        float open = hold_open(v);
+        live.journey[v] = open <= 0.f ? 0 : 1 + (int)(open * 3.99f) > 4 ? 4 : 1 + (int)(open * 3.99f);
+        if (at == hold_tick[v])
+            continue;
+        hold_tick[v] = at;
+        int next = at + 1; /* the 32nd about to come */
+        if (open <= 0.f || (hold_ms[v] < 1200 && next % 2))
+            continue;
+        float vel = 0.6f + 0.3f * open - (next % 2 ? 0.2f : 0.f);
+        if (live.playing)
+            live.pin_vel[v] = vel;
+        else
+            engine_trigger(v, vel);
+        if (form_play(v, next * 0.5, 0.25f))
+            play_opened(v);
     }
-    else if (!is_dpad(b) && !live.playing) { /* stopped, the sound pads play the drums one after another */
-        live.perf = perf_held() | pf_latch;
-        engine_audition(nextv);
-        nextv = (nextv + 1) % NV;
+}
+
+static void play_tick(int ms)
+{
+    if (!form.level)
+        form_new(live.play_level), live.play_level = form.level;
+    if (!play_on()) { /* away from it the beat is as it was */
+        if (play_was_on) {
+            memset(live.journey, 0, sizeof live.journey);
+            memset(live.worn, 0, sizeof live.worn);
+            memset(play_note, 0, sizeof play_note);
+            stick_drum = -1, stick_tex = 0;
+            perf_set();
+        }
+        play_was_on = 0;
+        return;
     }
+    if (!play_was_on)
+        memset(play_note, 0, sizeof play_note); /* a note whose end never came */
+    play_was_on = 1;
+    play_now += ms * song.bpm / 15000.0;
+    if (live.playing) { /* drawn towards the step that sounds */
+        double d = live.step + 0.5 - play_now;
+        play_now = fabs(d) > 2.0 ? live.step + 0.5 : play_now + d * 0.08;
+    }
+    play_rolls(ms);
+    perf_set();
+    for (int v = 0; v < NV; v++)
+        live.worn[v] = form_worn(v);
+}
+
+void ui_play_save(char *line, int size)
+{
+    int n = snprintf(line, size, "%d", ui_play_level(0));
+    for (int i = 0; i < NTIMB + NV; i++)
+        n += snprintf(line + n, size - n, " %d", i < NTIMB ? form.rank[i] : form.on[i - NTIMB]);
+}
+
+void ui_play_load(const char *line)
+{
+    char *end;
+    int level = (int)strtol(line, &end, 10);
+    if (end == line)
+        return;
+    form_new(clampi(level, 1, 99)), live.play_level = form.level;
+    for (int i = 0; i < NTIMB + NV; i++) {
+        int x = (int)strtol(end, &end, 10); /* 0 past the end of the line */
+        if (i < NTIMB)
+            form.rank[i] = clampi(x, 0, 3);
+        else
+            form.on[i - NTIMB] = clampi(x, 0, NTIMB);
+    }
+}
+
+int ui_play_level(int set)
+{
+    if (set > 0)
+        live.play_level = clampi(set, 1, 99), form_new(live.play_level);
+    return live.play_level < 1 ? 1 : live.play_level;
 }
 
 static void action(int b, int repeats)
@@ -1109,9 +1263,9 @@ void ui_tick(int ms)
         step_erase();
         ui_unlock();
     }
-    for (int i = 0; i < NPERF; i++)
-        pf_lit[i] += ((live.perf >> i & 1) - pf_lit[i]) * (1.f - expf(-ms / 50.f));
-    pf_spin += ms * 0.0018f;
+    ui_lock();
+    play_tick(ms);
+    ui_unlock();
     float k = expf(-ms / 120.f);
     for (int v = 0; v <= NV; v++) {
         float m = live.meter[v];
@@ -1205,8 +1359,6 @@ static void draw_header(void)
         badge(&bx, ss->leading ? "LEAD" : ss->have_leader ? "FOLLOW" : "SYNC", linked ? 0x50aaff : C_PANEL2,
               linked ? 0x000000 : C_DIM);
     }
-    if (pf_latch && page != PAGE_PLAY)
-        badge(&bx, "PADS", 0xffe650, 0x000000);
     if (song.song_mode) {
         /* song mode: the chain step and slot that are playing */
         char s[16];
@@ -1245,7 +1397,7 @@ static void draw_footer(void)
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
-        "HOLD THE PADS, ANY TOGETHER  SELECT:KEEP / LET GO",
+        "TAP A DRUM  HOLD:ROLL  ADD BEND/DUST/HOLLOW  SELECT:PLAIN",
     };
     const char *hint = hints[page];
     if (page == PAGE_PATTERN && song.st.seq[pat_v])
@@ -1296,7 +1448,7 @@ static void draw_toast(void)
     if (toast_ms <= 0)
         return;
     int w = gfx_text_w(toast, FONT_SMALL) + 32, h = 34;
-    int x = (SCREEN_W - w) / 2, y = FOOTER_Y - h - 8;
+    int x = (SCREEN_W - w) / 2, y = page == PAGE_PLAY ? 76 : FOOTER_Y - h - 8; /* (PLAY has its buttons down there) */
     gfx_fill_a(x, y, w, h, 0x000000, 210);
     gfx_rect(x, y, w, h, 2, C_ACCENT);
     gfx_text(x + 16, y + 6, toast, C_TEXT, FONT_SMALL);
@@ -1598,40 +1750,61 @@ static void draw_synth_simple(void)
         }
 }
 
-/* the PLAY page: the pads where the buttons are, each a shape that opens and turns while it is on, the mix between
- * them, and the drums along the bottom */
+/* the PLAY page: the world, and as few words as will do */
+/* a button on the screen: its letter or arrow in a ring, lit while it is down */
+static void draw_key(int cx, int cy, int btn, uint32_t c, int down)
+{
+    static const char *const letter[BTN_COUNT] = {[BTN_A] = "A", [BTN_B] = "B", [BTN_X] = "X", [BTN_Y] = "Y"};
+    if (down)
+        gfx_disc(cx, cy, 15.f, c);
+    gfx_ring(cx, cy, 15.f, 2.f, c);
+    uint32_t ink = down ? C_BG : gfx_mix(c, C_TEXT, 0.4f);
+    if (letter[btn]) {
+        text_c(cx, cy - gfx_font_h(FONT_SMALL) / 2, letter[btn], ink, FONT_SMALL);
+        return;
+    }
+    for (int i = 0; i < 10; i++) { /* a triangle */
+        int w = i + 1;
+        if (btn == BTN_UP)
+            gfx_fill(cx - w / 2, cy - 6 + i, w, 1, ink);
+        else if (btn == BTN_DOWN)
+            gfx_fill(cx - w / 2, cy + 5 - i, w, 1, ink);
+        else if (btn == BTN_LEFT)
+            gfx_fill(cx - 6 + i, cy - w / 2, 1, w, ink);
+        else
+            gfx_fill(cx + 5 - i, cy - w / 2, 1, w, ink);
+    }
+}
+
 static void draw_play(void)
 {
-    static const int px[NPERF] = {160, 160, 66, 254, 574, 480, 480, 386};
-    static const int py[NPERF] = {126, 310, 218, 218, 218, 310, 126, 218};
-    static const int petals[NPERF] = {5, 3, 2, 9, 12, 4, 7, 6};
-    static const uint32_t col[NPERF] = {0x3cdcc8, 0xffa03c, 0x50aaff, 0xff5078, 0xf0f0ff, 0xc850ff, 0x8cf0ff, 0xffe650};
-    static const char *const key[NPERF] = {"", "", "", "", "A", "B", "X", "Y"};
-    vis_spectrum(BODY_Y, 398, C_BG);
-    float loud = vis_level(VIS_MIX);
-    for (int i = 0; i < NPERF; i++) {
-        int on = live.perf >> i & 1;
-        float a = pf_lit[i], r = 40.f + 4.f * a;
-        gfx_disc(px[i], py[i], r + 4.f, gfx_mix(C_PANEL2, col[i], 0.55f * a));
-        gfx_ring(px[i], py[i], r + 4.f, 2.f, gfx_mix(C_LINE, col[i], 0.35f + 0.65f * a));
-        if (a > 0.05f)
-            vis_petals(px[i], py[i], r + 6.f, r + 14.f + 14.f * loud, petals[i], a, pf_spin * (i & 1 ? -1.f : 1.f), col[i]);
-        if (pf_latch >> i & 1)
-            gfx_fill(px[i] - 10, py[i] + 24, 20, 4, col[i]);
-        uint32_t tc = on ? 0xffffff : gfx_mix(C_TEXT, col[i], 0.4f);
-        text_c(px[i], py[i] - 11, perf_names[i], tc, FONT_SMALL);
-        if (key[i][0])
-            text_c(px[i], py[i] - 34, key[i], on ? 0xffffff : C_DIM, FONT_SMALL);
-    }
-    text_c(160, 207, "BEAT", C_DIM, FONT_SMALL);
-    text_c(480, 207, "SOUND", C_DIM, FONT_SMALL);
-    vis_ring(VIS_MIX, 320, 310, 26.f, 14.f, C_ACCENT, 2.f);
+    int tex = textures(), drums = play_held(), on[NV], fused = (tex & (tex - 1)) != 0;
+    float open[NV];
+    for (int v = 0; v < NV; v++)
+        on[v] = !drums || drums >> v & 1 ? tex : 0, open[v] = hold_open(v);
+    form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
     for (int v = 0; v < NV; v++) {
-        int x = v * 128 + 3, y = 402;
-        gfx_fill(x, y, 122, FOOTER_Y - 4 - y, gfx_mix(C_PANEL, vcol[v], 0.75f * flash[v]));
-        gfx_fill(x, y, 122, 3, vcol[v]);
-        text_c(x + 61, y + 10, voice_names[v], voice_active(v) ? C_TEXT : C_DIM, FONT_SMALL);
+        int x = FORM_X(v), id = (live.worn[v] & 255) - 1;
+        if (drums >> v & 1)
+            form_wire(x, 347, x, FORM_Y - 10, v, gfx_mix(vcol[v], C_TEXT, 0.5f), 1.f);
+        draw_key(x, 362, drum_btn[v], vcol[v], drums >> v & 1);
+        text_c(x, 380, id >= 0 ? timb_name(id) : voice_names[v], id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
     }
+    for (int i = 0; i < NBEND; i++) {
+        int x = 182 + i * 150, down = tex >> bender[i].tex & 1;
+        for (int v = 0; v < NV && down; v++) /* into the drums it changes */
+            if (!drums || drums >> v & 1)
+                form_wire(x - 32, 417, FORM_X(v), 402, v, gfx_mix(0xa886ff, vcol[v], 0.4f), drums ? 1.f : 0.6f);
+        draw_key(x - 32, 432, bender[i].btn, down ? C_ACCENT : gfx_mix(C_DIM, C_ACCENT, 0.45f), down);
+        gfx_text(x - 10, 432 - gfx_font_h(FONT_SMALL) / 2, bender[i].name, down ? C_TEXT : C_DIM, FONT_SMALL);
+    }
+    char s[32];
+    snprintf(s, sizeof s, "LEVEL %d", form.level);
+    gfx_text(10, 56, s, C_DIM, FONT_SMALL);
+    snprintf(s, sizeof s, "TIMBRES %d/%d", form_found(), NTIMB);
+    gfx_text(630 - gfx_text_w(s, FONT_SMALL), 56, s, C_DIM, FONT_SMALL);
+    if (fused && tex_need(tex) <= live.play_level)
+        text_c(320, 56, tex_name(tex), 0xa886ff, FONT_SMALL);
 }
 
 static void draw_synth(void)
@@ -1938,7 +2111,7 @@ void ui_draw(uint32_t *fb)
     else if (page == PAGE_SYNTH)
         draw_synth();
     else if (page == PAGE_PLAY)
-        draw_play();
+        draw_play(), draw_header(); /* (the world may reach up behind it) */
     else
         draw_fx();
     draw_steppop();
@@ -2088,16 +2261,28 @@ static const struct {
 int ui_midi_note(int ch, int note, int vel)
 {
     (void)ch;
+    note &= 127;
+    int mapped = -1;
     for (int i = 0; i < NNOTE_MAP; i++)
-        if (note_map[i].note == note) {
-            if (vel > 0) {
-                ui_lock();
-                engine_trigger(note_map[i].voice, vel / 127.f);
-                ui_unlock();
-            }
-            return 1;
-        }
-    return 0;
+        if (note_map[i].note == note)
+            mapped = note_map[i].voice;
+    if (page == PAGE_PLAY) { /* a drum by hand: by the map, any other note by its place in fives; held, it rolls */
+        int v = mapped >= 0 ? mapped : note % NV;
+        ui_lock();
+        if (vel > 0 && play_on())
+            play_note[v] = note + 1, play_strike(v, vel / 127.f);
+        else if (play_note[v] == note + 1)
+            play_note[v] = 0;
+        perf_set();
+        ui_unlock();
+        return 1;
+    }
+    if (mapped >= 0 && vel > 0) {
+        ui_lock();
+        engine_trigger(mapped, vel / 127.f);
+        ui_unlock();
+    }
+    return mapped >= 0;
 }
 
 /* the implementation chart's CC table, as Markdown */

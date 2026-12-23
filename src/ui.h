@@ -13,6 +13,10 @@ enum {
 };
 
 enum { PAGE_PATTERN, PAGE_MIX, PAGE_SYNTH, PAGE_FX, PAGE_SONG, PAGE_PLAY, PAGE_COUNT };
+int ui_play_level(int set); /* the PLAY page's level, for the platform to keep; set (over 0) puts it back */
+/* the level and the timbres found, a line of numbers for the platform to keep; a line with the level alone loads too */
+void ui_play_save(char *line, int size);
+void ui_play_load(const char *line);
 void ui_synth_full(int on); /* the SYNTH page: every setting, or the seven that matter most (as it starts) */
 
 /* Set by the platform to serialise UI edits against the audio callback. */
@@ -43,6 +47,9 @@ void ui_midi_chart(FILE *f);
 /* the Brick Pro's sticks: the FX slot (0-3, as R2 + up / down / left / right)
  * the right stick plays, or -1; and a tap of the tempo (L3) */
 void ui_stick_fx(int slot);
+/* the sticks on the PLAY page, -1..1, y down: the left one, pushed up and to the sides, holds the drum it points at; the
+ * right one is textures (up BEND, right DUST, left HOLLOW, down SPARK; between two, both) */
+void ui_sticks_play(float lx, float ly, float rx, float ry);
 void ui_tap_tempo(void);
 /* every voice's sound parameters (the synth page, the hat's sample and
  * extras included) set at random; the mix, the patterns and the FX stay.

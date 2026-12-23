@@ -6,6 +6,7 @@
 #define VIS_MIX 5 /* the tap after the voices: the mix (NV) */
 
 void vis_update(void);     /* once a frame, before drawing */
+float vis_at(int tap, float u); /* its waveform at u (0..1, round again), about -1..1 */
 float vis_level(int tap);  /* how loud it is against its own recent peak, 0..1; 0 in silence */
 /* a tap's waveform round a circle, swinging out and in from base by up to swing; a still circle in silence */
 void vis_ring(int tap, float cx, float cy, float base, float swing, uint32_t col, float t);

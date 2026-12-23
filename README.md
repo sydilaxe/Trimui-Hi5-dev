@@ -165,17 +165,20 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
   - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
-- **PLAY** is for playing the beat live. Hold a pad and the beat or the drums turn into something else; let go and
-  everything is as it was. Hold several together. Nothing here changes the song. **SELECT** keeps the pads you are
-  holding on (on the other pages too, where the header shows PADS); with nothing held it lets them all go. Stopped,
-  A / B / X / Y play the drums one after another. L2, START and R2 + d-pad (the FX) work as everywhere.
-
-  | Pad | Beat | Pad | Sound |
-  | --- | --- | --- | --- |
-  | Up | **TRADE**: each voice plays another voice's rhythm, a different one every half bar | A | **KEYS**: every drum struck by a typewriter key |
-  | Down | **LIMP**: loops the steps from where you pressed in uneven lengths, 3, 5, 2, 7 | B | **MELT**: the pitch sinks a semitone a step, long and growling |
-  | Left | **MIRROR**: half a bar, then the same backwards | X | **SHATTER**: glass, in fast grains off the grid |
-  | Right | **SPILL**: a fill that gets busier the longer you hold it | Y | **SWAP**: every hit takes another of its voice's ready-made sounds |
+- **PLAY** is for your hands. Five sections of light stand side by side, one for each drum, in the order of your thumbs and
+  each over its own button: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT. They carry the drums' own
+  waveforms; low and calm at rest, they stand up into a shape as they are played.
+  - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
+    to a 12 bit memory's steps the longer you hold. Hold two and a current runs between them.
+  - **Up** BEND, **right** DUST and **X** HOLLOW change what you are holding, and only that: a climb, grains, a ring
+    modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
+    in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own: QUICKSILVER
+    (BEND + DUST, level 3), GLASS RAIN (DUST + HOLLOW, 2), UNDERTOW (BEND + HOLLOW, 5), GRAVITY WELL (all three, 7).
+  - **Level up**: a drum played in time fills with light, and full, it opens. It takes on one of twelve timbres, GLIMM,
+    FERRIL, NACREON, TIKKERN, THRUMA, VOLTIC, SILTANE, OXBOW, PRISMATE, LACUNE, STATICLE or AURORAL, and with it another
+    shape. A timbre found again is stronger, three times at most. **SELECT** goes between your timbres and the plain drums.
+  - Let go and the beat is as it was: the song is never changed. The level and the timbres are kept in `hi5.sav.play`.
+  - **MIDI**: notes and pads play the drums here as the buttons do, held ones roll (docs/MIDI.md).
 
 ### The FM voices
 
@@ -188,7 +191,7 @@ them as they start the voice is exactly the original:
 | RATIO2 | The second modulator's or carrier's ratio, 0.25 to 14.2 (how fast S+H changes). 2-OP doesn't use it |
 | C.WAVE, M.WAVE | The carriers' and the modulators' waveform: SINE, HALF, RECT, PULSE, DOUBL, TRI, SAW, SQUAR |
 | M.DEC | How long the brightness lasts against the voice: -50 a click, +50 bright to the end |
-| MICRO | Breaks the hit into a string of grains, x2 to x64 to a 16th. The voice's GLITCH pulls them off the grid by simple ratios, leaves some out and moves others to notes in tune with it; at 0 they are even. SUB's low end carries on whole under them |
+| MICRO | Breaks the hit into a string of grains, x2 to x64 to a 16th. The FM core makes each one: its operators, where they stand as a grain starts, set how bright it is and its ratios. The voice's GLITCH pulls them off the grid by simple ratios, leaves some out and moves others to notes in tune with it; at 0 they are even. SUB's low end carries on whole under them |
 | CLICK | A typewriter's key on the hit and on every grain, with its softer fall back |
 
 The ready-made sounds:
@@ -212,6 +215,8 @@ go, and nothing they do is saved.
 | --- | --- |
 | left, down / up | Plays the filter by hand: pulled down a low-pass (the further, the darker), pushed up a high-pass (the further, the thinner). Let go, it opens again. L2 held wins |
 | right, up / down / left / right | Plays FX slot 1 / 2 / 3 / 4, as R2 + the d-pad |
+| on PLAY: left | Up and to the sides: holds the drum it points at, SUB at the left to HAT at the right |
+| on PLAY: right | Up BEND, right DUST, left HOLLOW, and down SPARK (keys and clicks); between two of them both, fused |
 | L3 (click) | Tap tempo |
 | R3 (click) | The next L2 sweep rate, as SELECT |
 | HOME (on the left, under the volume keys) | Random sounds, as the Brick's side switch |
