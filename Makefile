@@ -140,6 +140,7 @@ build/HI5-mustardos-%.muxapp: build/%/hi5 $(APP)/VERSION $(APP)/LICENSE-mbedtls.
 	cp $(BKKMOD) "build/mux-$*/$(MUX_APP)/"
 	rm -f "build/mux-$*/$(MUX_APP)/"*.sav* "build/mux-$*/$(MUX_APP)/"log*.txt
 	cp build/$*/hi5 "build/mux-$*/$(MUX_APP)/"
+	cp LICENSE "build/mux-$*/$(MUX_APP)/LICENSE.txt" # the app's own code: MIT (LICENSES.txt has the rest)
 	echo $* > "build/mux-$*/$(MUX_APP)/DEVICE"
 	chmod +x "build/mux-$*/$(MUX_APP)/launch.sh" "build/mux-$*/$(MUX_APP)/mux_launch.sh" \
 		"build/mux-$*/$(MUX_APP)/wake_screen.sh" "build/mux-$*/$(MUX_APP)/hi5" "build/mux-$*/$(MUX_APP)/bk-usb-audio.sh"
@@ -158,6 +159,7 @@ install: build/$(DEVICE)/hi5 $(APP)/VERSION $(APP)/LICENSE-mbedtls.txt $(BKKMOD)
 	cp -r $(MUX)/. "$(INSTALL_DIR)/"
 	cp $(BKKMOD) "$(INSTALL_DIR)/"
 	cp build/$(DEVICE)/hi5 "$(INSTALL_DIR)/"
+	cp LICENSE "$(INSTALL_DIR)/LICENSE.txt"
 	echo $(DEVICE) > "$(INSTALL_DIR)/DEVICE"
 	sync
 

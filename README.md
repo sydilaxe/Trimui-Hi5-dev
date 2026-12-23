@@ -547,3 +547,10 @@ MIT. See [LICENSE](LICENSE). The SDL2 headers in `third_party/` are under the zl
 is under Apache-2.0 (or GPL-2.0-or-later); the app folder carries its licence as
 `LICENSE-mbedtls.txt`. `dist/HI5/cacert.pem` is curl's extract of Mozilla's CA certificates
 (MPL 2.0).
+
+**The app you download is under the GPL.** HI5's own code is MIT, but the program is built with
+[brickio](https://github.com/sydilaxe/Brickio-dev) (`lib/brickio/`), which is under the GNU General Public License,
+version 3 or later, so the built program as a whole is under
+[that licence](dist/HI5/LICENSE-GPL-3.0.txt). The USB drivers beside it (`.ko`) are Linux kernel modules, under
+[GPL version 2](dist/HI5/LICENSE-GPL-2.0.txt); their source is in brickio's `kmod/`. The app folder carries the
+licences, and `LICENSES.txt` says what each one covers.
