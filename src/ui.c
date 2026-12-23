@@ -1018,7 +1018,7 @@ static void play_tick(int ms)
             memset(live.journey, 0, sizeof live.journey);
             memset(live.worn, 0, sizeof live.worn);
             memset(live.link, 0, sizeof live.link);
-            live.bond = 0;
+            live.bond = live.bond_turn = 0;
             call_end();
             memset(play_note, 0, sizeof play_note);
             stick_drum = -1, stick_tex = 0;
@@ -1056,7 +1056,12 @@ static void play_tick(int ms)
         form.pair[bond - 1] = 1, live.play_level = ++form.level, changed = 1;
         say("SECRET PAIR %d/%d: %s", form_pairs(), NBOND, bond_name(bond - 1));
     }
-    live.bond = bond;
+    static int kept; /* two bars locked, and the pair turns over */
+    kept = bond && bond == live.bond ? kept + ms : 0;
+    int over = kept * song.bpm / 15000 >= 32;
+    if (over && !live.bond_turn)
+        say("%s TURNS OVER", bond_name(bond - 1));
+    live.bond = bond, live.bond_turn = over;
     call_tick();
 }
 

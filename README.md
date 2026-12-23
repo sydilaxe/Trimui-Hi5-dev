@@ -165,10 +165,10 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
   - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
-- **PLAY** is for your hands. One sheet of the drums' waveforms goes back to a horizon under its own mirror, always
-  somewhere between a tide and a lotus. It has five sections, one for each drum, in the order of your thumbs, each joined to
-  its button: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT. Played, a section swells out of the sheet
-  into a shape.
+- **PLAY** is for your hands. A lotus lies on its water, four rings of petals round a core, and each drum has the petals
+  over its own button, in the order of your thumbs: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT.
+  Struck, they open. They go between pools of colour running into each other and the drum's own waveforms, slowly by
+  themselves; play or hold a drum and its waveform comes out, let it ring and the colour runs back.
   - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
     to a 12 bit memory's steps the longer you hold.
   - **Hold two** and they play into each other: each one's sound bends the other's FM, each one's grains open and shut the
@@ -200,9 +200,15 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     On HAT the grain is the sample's loop, and an FM pair plays over it.
   - **Choose**: hold a drum and **L1 / R1** go through the timbres you have found, and none. With two held, L1 is the left
     one's and R1 the right one's. A drum you have set keeps your choice: what it finds then goes into the collection.
-  - **Secret pairs**: every timbre belongs with one other, six pairs in all. Hold a drum, and if another wears what belongs with
+  - **Secret pairs**: every timbre belongs with two others, twelve pairs in all. Hold a drum, and if another wears what belongs with
     it, slow ripples stir there. Hold both a little over a second and they lock: one shape, one colour, and a third sound
     between them that neither has alone. The first time is a level up. Which they are is for you to find.
+    Keep a pair locked for two bars and it **turns over**: the two change places inside the third sound. BEND, DUST and
+    HOLLOW work on it too: driven round, in grains, or only its shell.
+  - **Call and answer** (**R2 + A**): the beat draws back and the lotus plays a short phrase over a bar; the next bar is yours to
+    play it back. Answered, it grows by a hit, up to six, and then a new one begins. If not, it is simply played again, and
+    rings of light show where its hits fall. A hit that stutters is answered with one tap. There is no score and nothing to lose. R2 + A again, a
+    page away, or three bars left alone, and it is the beat as it was.
   - Let go and the beat is as it was: the song is never changed. The level, the timbres and the pairs are kept in `hi5.sav.play`.
   - **MIDI**: notes and pads play the drums here as the buttons do, held ones roll (docs/MIDI.md).
 

@@ -1,8 +1,9 @@
-/* The PLAY page's picture and its small game (TrimUI): one sheet of the drums' waveforms going back to a horizon, and its
- * mirror above. It is always somewhere between a tide, flat, and a lotus, closed round its core. It has five sections, one
- * for each drum, in the order of the thumbs, each over its own button: played, a section swells out of the sheet into a
- * shape, which one being up to the timbre it wears and to what the hands do. What is done to a drum is seen on its section
- * and nowhere else. Slow, no flashing, nothing there that is not a drum or a control.
+/* The PLAY page's picture and its small game (TrimUI): a lotus on its water, four rings of petals round a core, seen from a
+ * little above, with its mirror behind. Each drum has the petals over its own button, in the order of the thumbs: struck they
+ * open, and what is done to a drum is seen on its petals and nowhere else. They go between two states, pools of colour that
+ * run into each other and the drum's own waveforms, slowly by themselves; struck and held the waveform comes out, and as it
+ * rings away the colour runs back. The shape of a petal is the timbre's. Under it the tide, rings on the water. Slow, no
+ * flashing, nothing there that is not a drum or a control.
  *
  * A drum played in time grows, and full, it opens: a level up, and it takes on a timbre (timb_name) that is yours from then
  * on. The same one again is a rank stronger, three at most. Nothing is ever lost.

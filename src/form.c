@@ -111,17 +111,18 @@ int form_play(int v, double now, float much)
 
 /* ---- the picture */
 
-#define PER 14             /* points across a section */
-#define NP (NV * PER + 1)  /* and across the sheet */
-#define NL 15              /* its lines, from the near edge (0) back to the horizon */
+#define NP 32 /* points round a petal */
 #define CX 320.f
-#define CY 206.f
+#define CY 209.f
+#define RX 288.f
+#define RY 127.f
+#define EACH (PI / 5.f) /* a drum's share of the round */
 #define TOP 80.f
 #define LOW 338.f
 static const uint32_t water = 0x0d0d14;
 /* the dusky colours a section goes to while something is done to its drum */
 static const uint32_t dusky[NV] = {0x9a5cff, 0xe86c9a, 0x5cc8b8, 0x6c8cff, 0xc89aff};
-static float stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV], curl[NV];
+static float stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV], pool[NV];
 #define NSHAPE (1 + NTIMB + NBOND)
 static float kind[NV][NSHAPE]; /* how much of each shape: the plain one, then the timbres' own; adding up to 1 */
 static float spin_;
@@ -172,22 +173,13 @@ static float drum_radius(int v, float a)
             r += kind[v][i] * radius(i, a);
     return r;
 }
-/* how far a section swells out at f across it (0..1) */
-static float swell(int v, float f)
+/* at r (0 the core, 1 the rim) and an angle from straight down: the flower lies on its water, seen from a little above */
+static void at_(float r, float a, float *x, float *y)
 {
-    float in = fmaxf(0.f, sinf(PI * f)), r = drum_radius(v, (f - 0.5f) * PI), r3 = r * r * r;
-    return powf(in, 0.7f) * (0.15f + 0.80f * fminf(r3, 1.6f));
+    *x = fmaxf(6.f, fminf(SCREEN_W - 6.f, CX + sinf(a) * r * RX));
+    *y = fmaxf(TOP, fminf(LOW, CY + cosf(a) * r * RY));
 }
-
-/* c across the sheet, -1..1; out from the horizon in pixels; how curled there, 0..1; the near half or its mirror */
-static void at_(float c, float out, float b, int above, float *x, float *y)
-{
-    float a = c * PI * 0.5f, near_ = powf(fmaxf(out, 1.f) / 100.f, 0.6f);
-    float fx_ = c * 300.f * (0.50f + 0.50f * near_), rx = sinf(a) * out * 2.15f, ry = cosf(a) * out;
-    *x = fmaxf(6.f, fminf(SCREEN_W - 6.f, CX + fx_ + (rx - fx_) * b));
-    float dy = out + (ry - out) * b;
-    *y = above ? fmaxf(TOP, CY - dy) : fminf(LOW, CY + dy);
-}
+static float facing(int v, int above) { return above ? PI - (v - 2) * EACH : (v - 2) * EACH; }
 
 static void lit(float x0, float y0, float x1, float y1, uint32_t c, float light, int halo)
 {
@@ -199,44 +191,116 @@ static void lit(float x0, float y0, float x1, float y1, uint32_t c, float light,
 
 static void fill(const float *x, const float *y, int n, uint32_t c, int alpha)
 {
-    float lo = 1e9f, hi = -1e9f;
-    for (int i = 0; i < n; i++)
-        lo = fminf(lo, y[i]), hi = fmaxf(hi, y[i]);
-    for (int j = (int)ceilf(lo); j <= (int)hi; j++) {
-        float l = 1e9f, r = -1e9f;
-        for (int i = 0; i < n; i++) {
-            int m = (i + 1) % n;
-            if ((y[i] <= j) == (y[m] <= j))
-                continue;
-            float e = x[i] + (x[m] - x[i]) * (j - y[i]) / (y[m] - y[i]);
-            l = fminf(l, e), r = fmaxf(r, e);
-        }
-        if (r >= l)
-            gfx_fill_a((int)l, j, (int)r - (int)l + 1, 1, c, alpha);
+    static short l[SCREEN_H], r[SCREEN_H]; /* each row's ends, found by going down the edges once */
+    int top = SCREEN_H, end = -1;
+    for (int i = 0; i < n; i++) {
+        int a = (int)ceilf(y[i]), b = (int)floorf(y[i]);
+        top = a < top ? a : top, end = b > end ? b : end;
     }
+    top = top < 0 ? 0 : top, end = end > SCREEN_H - 1 ? SCREEN_H - 1 : end;
+    for (int j = top; j <= end; j++)
+        l[j] = SCREEN_W, r[j] = -1;
+    for (int i = 0; i < n; i++) {
+        int m = i + 1 < n ? i + 1 : 0, a = y[i] < y[m] ? i : m, b = a == i ? m : i;
+        int j0 = (int)ceilf(y[a]), j1 = (int)floorf(y[b]);
+        if (j0 > j1)
+            continue;
+        j0 = j0 < top ? top : j0;
+        float k = (x[b] - x[a]) / fmaxf(y[b] - y[a], 1e-3f), e = x[a] + k * (j0 - y[a]);
+        for (int j = j0; j <= j1 && j <= end; j++, e += k) {
+            int z = (int)e;
+            l[j] = z < l[j] ? z : l[j], r[j] = z > r[j] ? z : r[j];
+        }
+    }
+    for (int j = top; j <= end; j++)
+        if (r[j] >= l[j])
+            gfx_fill_a(l[j], j, r[j] - l[j] + 1, 1, c, alpha);
 }
 
-void form_wire(float x0, float y0, float x1, float y1, int v, uint32_t c, float light)
+/* a line of light over colour: never darker than what is under it */
+static void glow_line(float x0, float y0, float x1, float y1, uint32_t c, float light)
+{
+    if (light > 0.12f)
+        gfx_line(x0, y0, x1, y1, 1.f + 0.8f * fminf(1.f, light), gfx_mix(gfx_mix(water, c, 0.55f), c, fminf(1.f, light)));
+}
+
+/* over: on top of the petals */
+static void current(float x0, float y0, float x1, float y1, int v, uint32_t c, float light, int over)
 {
     float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy) + 0.01f, lx = x0, ly = y0;
     int n = 6 + (int)(len / 12.f);
     for (int i = 1; i <= n; i++) {
         float z = (float)i / n, w = 9.f * sinf(PI * z) * soft[v] * vis_at(v, z * 0.6f);
         float x = x0 + dx * z - dy / len * w, y = y0 + dy * z + dx / len * w;
-        lit(lx, ly, x, y, c, light, 1);
+        if (over)
+            glow_line(lx, ly, x, y, c, light);
+        else
+            lit(lx, ly, x, y, c, light, 1);
         lx = x, ly = y;
     }
 }
+void form_wire(float x0, float y0, float x1, float y1, int v, uint32_t c, float light) { current(x0, y0, x1, y1, v, c, light, 0); }
 
-/* the value of a thing each drum has at point i, run together where two sections meet */
-static float across(const float *of, int i)
+/* The rings of petals, from the rim in: a drum has one or two in each, over its button and in the mirror */
+#define NRING 4
+static const struct { float off, root, tip, wide; } ring_[NRING] = {
+    {0.f, 0.22f, 1.00f, 0.66f}, {EACH / 4.f, 0.16f, 0.79f, 0.40f}, {0.f, 0.10f, 0.58f, 0.58f}, {EACH / 4.f, 0.05f, 0.38f, 0.40f}};
+static float shape_[NV][NP], qalong[NP], qside[NP]; /* the drums' shapes this frame; a petal's own outline, from its tip round */
+
+/* one petal: x, y its outline, the tip first. open 0 a bud to 1 in flower */
+static void petal(int v, int ring, int side, int above, float open, float t, float *x, float *y)
 {
-    float at = (float)i / PER - 0.5f;
-    int a = at < 0.f ? 0 : at >= NV - 1 ? NV - 2 : (int)at;
-    float f = at - a;
-    f = f < 0.f ? 0.f : f > 1.f ? 1.f : f;
-    f = f < 0.25f ? 0.f : f > 0.75f ? 1.f : (f - 0.25f) * 2.f;
-    return of[a] + (of[a + 1] - of[a]) * f * f * (3.f - 2.f * f);
+    float root = ring_[ring].root, len = (ring_[ring].tip - root) * (0.74f + 0.26f * open), w = ring_[ring].wide * (0.70f + 0.30f * open);
+    float a = side * ring_[ring].off, sway = fx[v][TX_BEND] * 0.16f * sinf(t * PI / 8.f + ring), turnd = above ? -1.f : 1.f;
+    a += tear[v] * 0.10f * hash(ring * 2 + side, (int)(t * 2.f));
+    for (int i = 0; i < NP; i++) {
+        float r = 1.f + (ring ? 0.45f : 0.65f) * (shape_[v][i] - 1.f), q = 0.55f + (qalong[i] - 0.55f) * r, h = qside[i] * r;
+        h += (i < NP / 2 ? 1.f : -1.f) * 0.16f * (0.3f + 0.7f * (1.f - pool[v])) * soft[v] * vis_at(v, i / (float)NP * 0.5f + 0.1f * ring) * qalong[i];
+        if (fx[v][TX_SPARK] > 0.05f)
+            q += 0.06f * fx[v][TX_SPARK] * hash(i, (int)(t * 2.f) + ring);
+        if (step_[v] > 0.05f) { /* held on: from a valve's curve to a memory's steps */
+            float n = 5.f + 14.f * (1.f - step_[v]);
+            q += (roundf(q * n) / n - q) * step_[v], h += (roundf(h * n) / n - h) * step_[v];
+        }
+        at_(fmaxf(0.02f, root + len * q), facing(v, above) + turnd * (a + w * h + sway * q), &x[i], &y[i]);
+    }
+}
+
+static void in_by(const float *x, const float *y, float k, float *qx, float *qy) /* towards the heart, a little inside its root */
+{
+    float mx = 0.f, my = 0.f;
+    for (int i = 0; i < NP; i++)
+        mx += x[i] / NP, my += y[i] / NP;
+    for (int i = 0; i < NP; i++)
+        qx[i] = x[i] + (mx - x[i]) * k, qy[i] = y[i] + (my - y[i]) * k;
+}
+
+/* the drum's waveform across a petal at k along it (0 the root, 1 the tip), between its sides */
+static void wave_in(const float *x, const float *y, int v, float k, float amp, float shift, uint32_t c, float light)
+{
+    int i = (int)((1.f - k) * (NP / 2 - 2)) + 1, m = NP - i;
+    float dx = x[m] - x[i], dy = y[m] - y[i], lx = x[i], ly = y[i];
+    float ox = x[0] - x[NP / 2], oy = y[0] - y[NP / 2], ol = sqrtf(ox * ox + oy * oy) + 0.01f;
+    for (int j = 1; j <= 7; j++) {
+        float z = j / 7.f, e = sinf(PI * z), h = e * (6.f + amp * vis_at(v, z * 0.3f + shift));
+        float px = x[i] + dx * z + ox / ol * h, py = y[i] + dy * z + oy / ol * h;
+        py = fmaxf(TOP, fminf(LOW, py));
+        glow_line(lx, ly, px, py, c, light * (0.35f + 0.65f * e));
+        lx = px, ly = py;
+    }
+}
+
+/* light on its way through a drum's petals, at r */
+static void arc(int v, int above, float r, uint32_t c, float light)
+{
+    float lx = 0.f, ly = 0.f;
+    for (int i = 0; i <= 12; i++) {
+        float z = i / 6.f - 1.f, x, y;
+        at_(r * (1.f - 0.10f * z * z), facing(v, above) + z * 0.27f, &x, &y);
+        if (i)
+            glow_line(lx, ly, x, y, c, light * (1.f - z * z));
+        lx = x, ly = y;
+    }
 }
 
 void form_key(int v, float cx, float cy, uint32_t c, int down)
@@ -266,7 +330,6 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
     static int tied[NV];
     int shapes[NV];
     uint32_t glow[NV];
-    static float X[2][NL][NP], Y[2][NL][NP];
     float t = (float)fmod(now, 6400.0);
     uint32_t hue[NV];
     float wove[NV];
@@ -295,14 +358,19 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         shapes[v] = shape;
         float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v] + 0.35f * well[v];
         stand[v] += ((to > 1.f ? 1.f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
-        /* the sheet there and back in eight bars, each section behind the last; one that is held closes */
-        float lean = 0.44f + 0.26f * sinf(t * PI / 64.f - v * 0.35f) + 0.16f * down + 0.12f * bloom[v];
-        curl[v] += (fmaxf(0.16f, fminf(0.84f, lean)) - curl[v]) * 0.05f;
+        /* between pools of colour and its waveform: there and back in eight bars, each drum behind the last. Struck and
+         * held, the waveform comes out of it; as it rings away the colour runs back */
+        float lean = 0.56f + 0.36f * sinf(t * PI / 64.f - v * 1.1f) - 0.35f * soft[v] - 0.30f * down + 0.35f * bloom[v];
+        lean -= 0.5f * (tex[v] >> TX_HOLLOW & 1);
+        pool[v] += (fmaxf(0.06f, fminf(1.f, lean)) - pool[v]) * (lean < pool[v] ? 0.09f : 0.03f);
         step_[v] += (fmaxf(open[v] > 0.4f ? (open[v] - 0.4f) / 0.6f : 0.f, 0.5f * tear[v]) - step_[v]) * 0.3f;
         hue[v] = gfx_mix(col[v], dusky[v], 0.8f * turn[v]);
     }
-    static const uint32_t tint[NBOND] = {0x9fe8ff, 0xff7a4a, 0xd79bff, 0xc8ff8a, 0x5a7cff, 0xff8ad8};
+    static const uint32_t tint[NBOND] = {0x9fe8ff, 0xff7a4a, 0xd79bff, 0xc8ff8a, 0x5a7cff, 0xff8ad8,
+                                         0xf4f0b0, 0xe8b060, 0x8a6ad8, 0xff5a6a, 0x70f0d8, 0x9ab0ff};
     int A = -1, B = -1, bond = form_bond(held, open, &A, &B);
+    static float over; /* a pair kept locked turns over: its colour goes through to another */
+    over += ((bond && live.bond_turn ? 0.75f : 0.f) - over) * 0.03f;
     for (int v = 0; v < NV; v++) { /* two held take on each other's shape and colour, further the longer they are */
         int u = form_next(held, v);
         float d = u < 0 ? 0.f : 0.25f + 0.25f * fminf(open[v], open[u]);
@@ -316,113 +384,145 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         if (in)
             tied[v] = bond - 1;
         lock[v] += ((float)in - lock[v]) * 0.05f;
-        glow[v] = gfx_mix(glow[v], tint[tied[v]], 0.75f * lock[v]);
+        glow[v] = gfx_mix(glow[v], gfx_mix(tint[tied[v]], dusky[(tied[v] + 2) % NV], over), 0.75f * lock[v]);
         for (int i = 0; i < NSHAPE && in; i++)
             kind[v][i] += ((i == NTIMB + bond) - kind[v][i]) * 0.08f;
         int mate = form_mate(v); /* the other one held: this one stirs */
         stir[v] += ((float)(mate >= 0 && held >> mate & 1 && !in) - stir[v]) * 0.04f;
     }
     memcpy(hue, glow, sizeof hue);
-
-    for (int l = 0; l < NL; l++) {
-        float deep = (float)l / NL, near_ = 1.f - deep, base = 5.f + 84.f * powf(near_, 1.3f);
-        for (int i = 0; i < NP; i++) {
-            int v = i / PER < NV ? i / PER : NV - 1;
-            float f = (float)(i - v * PER) / PER, c = 2.f * i / (NP - 1) - 1.f, s = soft[v], edge = sinf(PI * f);
-            float w = vis_at(v, 0.04f + 0.35f * f + 0.55f * deep) * s * edge; /* its sound, going back in depth as in time */
-            float h = (46.f * stand[v] * swell(v, f) + 9.f * w) * powf(near_, 0.7f) + 3.f * w;
-            if (wove[v] > 0.f) { /* its core and its grains: two waves crossing, as many as the timbre says, moved by the drum */
-                int id = form_worn(v) & 255;
-                h += (1.2f + 5.f * s) * wove[v] * edge * near_ * sinf(f * 2.f * PI * (2 + id % 4) + l * 0.9f) * sinf(l * (0.7f + 0.25f * (id % 5)) - t * PI / 16.f);
-            }
-            float q = 1.f + 9.f * step_[v]; /* held on, or glitching: from a valve's curve to a memory's steps */
-            if (q > 1.6f)
-                h = roundf(h / q) * q;
-            h += tear[v] * 7.f * near_ * edge * hash(i / 4, tears[v] + l / 4);
-            c += fx[v][TX_BEND] * 0.075f * edge * sinf(near_ * 3.f - t * PI / 8.f); /* BEND: it sways */
-            if (fx[v][TX_SPARK] > 0.05f)
-                h += 7.f * fx[v][TX_SPARK] * edge * hash(i, (int)(t * 2.f) + l);
-            for (int above = 0; above < 2; above++)
-                at_(c, base + h, across(curl, i), above, &X[above][l][i], &Y[above][l][i]);
-        }
-    }
-
-    for (int above = 1; above >= 0; above--) {
-        float dim = above ? 0.72f : 1.f;
-        for (int v = 0; v < NV; v++) { /* the light in a section */
-            float x[2 * PER + 2], y[2 * PER + 2];
-            int n = 0, far_ = NL * 2 / 3;
-            for (int i = 0; i <= PER; i++, n++)
-                x[n] = X[above][0][v * PER + i], y[n] = Y[above][0][v * PER + i];
-            for (int i = PER; i >= 0; i--, n++)
-                x[n] = X[above][far_][v * PER + i], y[n] = Y[above][far_][v * PER + i];
-            float a = (20.f + 66.f * soft[v] + 34.f * (held >> v & 1) + 70.f * bloom[v]) * (1.f - fx[v][TX_HOLLOW]) * dim;
-            fill(x, y, n, hue[v], (int)a);
-        }
-        for (int l = NL - 1; l >= 0; l--) {
-            float deep = (float)l / NL;
-            for (int i = 1; i < NP; i++) {
-                int v = (i - 1) / PER, down = held >> v & 1;
-                float s = soft[v], full = form.grow[v] * NL - (NL - 1 - l); /* lit from the horizon out as it grows */
-                float light = l == 0 ? 0.8f + 0.2f * s : 0.27f + 0.33f * (full < 0.f ? 0.f : full > 1.f ? 1.f : full) + 0.35f * s + 0.5f * bloom[v];
-                if (down) { /* held: light goes out from the core through it, in time */
-                    float p = fmodf(t * 0.5f, 1.f) - (1.f - deep);
-                    light += 0.4f * expf(-p * p * 40.f);
-                }
-                if (stir[v] > 0.02f) /* slow ripples, going out */
-                    light += 0.55f * stir[v] * fmaxf(0.f, sinf(l * 0.8f + t * PI / 4.f));
-                light *= 1.f - 0.45f * hush[v];
-                light += 0.4f * well[v];
-                if (form.rip[v] >= 0.f) {
-                    float p = 1.f - deep - form.rip[v];
-                    light += 0.75f * expf(-p * p * 50.f);
-                }
-                if (l > 1 && fx[v][TX_HOLLOW] > 0.05f) /* HOLLOW: only its shell */
-                    light *= 1.f - 0.88f * fx[v][TX_HOLLOW];
-                if (fx[v][TX_DUST] > 0.3f && ((i + (int)(t * 2.f) + l * 2) & 3) < 2) /* DUST: in grains, moving along */
-                    continue;
-                /* the colours run into each other where sections meet, and travel back into the depth, further as it is played */
-                float at = (float)i / PER - 0.5f;
-                int a = at < 0.f ? 0 : at >= NV - 1 ? NV - 2 : (int)at;
-                float k = at - a;
-                k = k < 0.3f ? 0.f : k > 0.7f ? 1.f : (k - 0.3f) * 2.5f;
-                uint32_t c = gfx_mix(hue[a], hue[a + 1], k);
-                float run = 0.5f + 0.5f * sinf(deep * 5.f - t * PI / 16.f + 0.5f * v);
-                c = gfx_mix(c, dusky[(v + 1 + l / 5) % NV], (1.f - 0.6f * lock[v]) * run * deep * (0.45f + 0.35f * (s > 1.f ? 1.f : s) + 0.2f * turn[v]));
-                const float *x = X[above][l], *y = Y[above][l];
-                lit(x[i - 1], y[i - 1], x[i], y[i], c, light * dim, l == 0 && !above);
-                for (int e = 1; l == 0 && e <= 2 && echo[v] > 0.12f; e++) { /* a stutter: its edge again, further out */
-                    float o = (above ? -1.f : 1.f) * e * 7.f * echo[v];
-                    if (y[i] + o < LOW && y[i] + o > TOP && y[i - 1] + o < LOW && y[i - 1] + o > TOP)
-                        lit(x[i - 1], y[i - 1] + o, x[i], y[i] + o, c, 0.5f * dim * echo[v] / e, 0);
-                }
-            }
-        }
-    }
-
-    /* the horizon, the core: all of them, in one line */
-    float lx = 0.f, ly = 0.f;
     for (int i = 0; i < NP; i++) {
-        int v = i / PER < NV ? i / PER : NV - 1;
-        float x, y, f = (float)(i - v * PER) / PER;
-        at_(2.f * i / (NP - 1) - 1.f, 0.f, across(curl, i), 0, &x, &y);
-        y = CY + 6.f * soft[v] * sinf(PI * f) * vis_at(v, 0.5f * f);
+        float a = i * 2.f * PI / NP, q = 0.5f + 0.5f * cosf(a);
+        qalong[i] = q, qside[i] = (i < NP / 2 ? 1.f : -1.f) * 2.05f * powf(q, 0.62f) * powf(1.f - q, 0.72f);
+        for (int v = 0; v < NV; v++)
+            shape_[v][i] = drum_radius(v, a > PI ? a - 2.f * PI : a);
+    }
+
+    /* the tide, under it: rings on the water, moved by the drum they pass */
+    for (int k = 0; k < 6; k++) {
+        float r0 = 0.42f + 0.115f * k + 0.05f * sinf(t * PI / 32.f + k), lx = 0.f, ly = 0.f;
+        for (int i = 0; i <= 80; i++) {
+            float a = (i - 8) * PI / 40.f, z = a / EACH + 2.5f, x, y; /* (from SUB's side, all the way round) */
+            int sec = (int)floorf(z), v = ((sec % 10) + 10) % 10, up = v > 4;
+            v = up ? 9 - v : v;
+            float f = z - floorf(z), w = vis_at(v, 0.06f * k + 0.3f * f) * soft[v] * sinf(PI * f);
+            at_(r0 + 0.10f * (1.f - 0.5f * pool[v]) * w, a, &x, &y);
+            if (i)
+                lit(lx, ly, x, y, gfx_mix(hue[v], dusky[(v + k) % NV], 0.5f), 0.13f + 0.20f * (1.f - pool[v]) * (0.4f + soft[v]), 0);
+            lx = x, ly = y;
+        }
+    }
+
+    static const uint32_t rose = 0xff9ac8, gold = 0xffd890, pale = 0xfff4e4;
+    float tipx[NV], tipy[NV];
+    for (int ring = 0; ring < NRING; ring++)
+        for (int n = 0; n < NV * 2; n++) { /* the mirror first, then ours; those held over the others */
+            int above = n < NV, v = n % NV, down = held >> v & 1;
+            if (!above) {
+                int ups = 0, m = n - NV; /* the ones not held, then the ones held */
+                for (int pass = 0; pass < 2; pass++)
+                    for (int u = 0; u < NV; u++)
+                        if ((held >> u & 1) == pass && ups++ == m)
+                            v = u;
+                down = held >> v & 1;
+            }
+            float s = fminf(1.f, soft[v]), dim = (above ? 0.74f : 1.f) * (1.f - 0.45f * hush[v]);
+            float open = stand[v] * (1.f - 0.10f * ring) + 0.10f * sinf(t * PI / 32.f + ring * 0.8f + v * 0.5f);
+            open = fmaxf(0.f, fminf(1.1f, open));
+            /* the colour: deep at the rim and running into its neighbours', warm towards the core, and always on the move */
+            float run = 0.5f + 0.5f * sinf(t * PI / 32.f - ring * 0.9f + v * 1.3f);
+            uint32_t c = gfx_mix(hue[v], hue[(v + (run > 0.5f ? 1 : NV - 1)) % NV], ring == 1 ? 0.8f * fabsf(run - 0.5f) : 0.f);
+            c = gfx_mix(c, dusky[(v + ring) % NV], (1.f - 0.6f * lock[v]) * (ring == 0 ? 0.12f + 0.38f * run : ring == 1 ? 0.45f - 0.30f * run : 0.12f));
+            c = gfx_mix(c, ring > 2 ? gold : rose, ring > 2 ? 0.40f : ring == 2 ? 0.16f : 0.f);
+            uint32_t heart = gfx_mix(gfx_mix(c, hue[v], 0.4f), pale, ring > 1 ? 0.50f : 0.34f), deep = gfx_mix(c, dusky[(v + ring + 3) % NV], 0.30f);
+            float full = fmaxf(0.f, fminf(1.f, form.grow[v] * NRING - (NRING - 1 - ring))); /* lit from the core out as it grows */
+            float near_ = 0.f, mid = 0.5f * (ring_[ring].root + ring_[ring].tip) + 0.15f;
+            if (form.rip[v] >= 0.f)
+                near_ = expf(-(mid - form.rip[v]) * (mid - form.rip[v]) * 14.f);
+            float light = (0.42f + 0.45f * s + 0.30f * full + 0.25f * down + 0.5f * bloom[v] + 0.5f * near_ + 0.35f * well[v]) * dim;
+            for (int side = ring & 1 ? -1 : 0; side < 2; side += 2) {
+                float x[NP], y[NP], ix[NP], iy[NP];
+                petal(v, ring, side, above, open, t, x, y);
+                if (!ring && !side)
+                    (above ? tipx : footx)[v] = x[0], (above ? tipy : footy)[v] = y[0];
+                /* pools: the same petal again and again, smaller and brighter, one wash on another */
+                float a = (26.f + 40.f * light) * (0.45f + 0.75f * pool[v]) * (1.f - 0.92f * fx[v][TX_HOLLOW]);
+                int washes = ring < 2 && !above ? 4 : 3;
+                for (int k = 0; k < washes && a > 2.f; k++) {
+                    float z = (float)k / (washes - 1);
+                    in_by(x, y, 0.63f * z, ix, iy);
+                    fill(ix, iy, NP, k ? gfx_mix(c, heart, z) : deep, (int)(a * (k == washes - 1 ? 1.25f : 1.f)));
+                }
+                /* waveforms: its sound across it, going out from the core as time does */
+                float lines = (1.f - pool[v]) * (0.22f + 0.55f * light);
+                int waves = above ? 2 : ring ? 3 : 5;
+                for (int k = 0; k < waves && ring < 3 && lines > 0.05f; k++) {
+                    float z = fmodf((k + fmodf(t * 0.25f, 1.f)) / waves, 1.f);
+                    wave_in(x, y, v, 0.15f + 0.75f * z, (ring < 2 ? 15.f : 9.f) * (above ? -1.f : 1.f), 0.17f * k, heart, lines * sinf(PI * z));
+                }
+                if (wove[v] > 0.f && !ring && !above && fx[v][TX_HOLLOW] < 0.5f) { /* its core and its grains: a second skin, crossing it */
+                    in_by(x, y, 0.30f + 0.10f * sinf(t * PI / 8.f + v) + 0.15f * s, ix, iy);
+                    for (int i = 0; i < NP; i++)
+                        if (i % (2 + (form_worn(v) & 3)))
+                            glow_line(ix[i], iy[i], ix[(i + 1) % NP], iy[(i + 1) % NP], gfx_mix(c, heart, 0.6f), 0.6f * wove[v] * light);
+                }
+                for (int i = 0; i < NP; i++) {
+                    int m = (i + 1) % NP;
+                    if (ring && i > NP / 3 && i < NP - NP / 3 - 1) /* its root is under the next ring */
+                        continue;
+                    if (fx[v][TX_DUST] > 0.3f && ((i + (int)(t * 2.f)) & 3) < 2) /* DUST: in grains, moving along */
+                        continue;
+                    glow_line(x[i], y[i], x[m], y[m], gfx_mix(c, heart, 0.20f + 0.5f * s), 0.16f + 0.48f * light);
+                }
+                for (int e = 1; !ring && e <= 2 && echo[v] > 0.12f; e++) { /* a stutter: its edge again, further out */
+                    in_by(x, y, -0.09f * e * echo[v], ix, iy);
+                    for (int i = 0; i < NP; i++) {
+                        int m = (i + 1) % NP;
+                        if (iy[i] > TOP && iy[m] > TOP && iy[i] < LOW && iy[m] < LOW)
+                            lit(ix[i], iy[i], ix[m], iy[m], c, 0.45f * dim * echo[v] / e, 0);
+                    }
+                }
+            }
+        }
+
+    /* light going through: a call's rings, and the slow ones where a timbre stirs at another */
+    for (int v = 0; v < NV; v++)
+        for (int above = 0; above < 2; above++) {
+            if (form.rip[v] >= 0.f && form.rip[v] < 1.1f)
+                arc(v, above, 0.12f + 0.88f * fminf(1.f, form.rip[v]), gfx_mix(hue[v], pale, 0.6f), above ? 0.6f : 0.95f);
+            for (int k = 0; k < 3 && stir[v] > 0.05f; k++) {
+                float z = fmodf(t / 8.f + k / 3.f, 1.f);
+                arc(v, above, 0.15f + 0.85f * z, gfx_mix(hue[v], pale, 0.5f), 0.75f * stir[v] * sinf(PI * z));
+            }
+        }
+
+    /* the core: all the drums' light, and each one's waveform a part of its rim */
+    float all = 0.f;
+    uint32_t mid = gold;
+    for (int v = 0; v < NV; v++)
+        all = fmaxf(all, soft[v]), mid = gfx_mix(mid, hue[v], 0.35f * fminf(1.f, soft[v]));
+    all = fminf(1.f, all);
+    for (int k = 5; k > 0; k--) {
+        float x[24], y[24];
+        for (int i = 0; i < 24; i++)
+            at_((0.022f + 0.014f * all) * k, i * PI / 12.f, &x[i], &y[i]);
+        fill(x, y, 24, gfx_mix(gfx_mix(gold, rose, 0.2f * k), k < 3 ? pale : mid, k < 3 ? 0.6f : 0.2f), 50 + (int)(50.f * all));
+    }
+    float lx = 0.f, ly = 0.f;
+    for (int i = 0; i <= 60; i++) {
+        float a = (i - 15) * PI / 30.f, z = a / EACH + 2.5f, x, y;
+        int v = (((int)floorf(z) % 10) + 10) % 10;
+        v = v > 4 ? 9 - v : v;
+        at_(0.125f + 0.03f * all + 0.06f * soft[v] * vis_at(v, 0.5f * (z - floorf(z))) * sinf(PI * (z - floorf(z))), a, &x, &y);
         if (i)
-            lit(lx, ly, x, y, gfx_mix(hue[v], 0xffffff, 0.55f), 0.45f + 0.55f * soft[v], 1);
+            glow_line(lx, ly, x, y, gfx_mix(hue[v], pale, 0.45f), 0.55f + 0.45f * soft[v]);
         lx = x, ly = y;
     }
-
-    float tipx[NV], tipy[NV];
-    for (int v = 0; v < NV; v++) {
-        int i = v * PER + PER / 2;
-        footx[v] = X[0][0][i], footy[v] = Y[0][0][i];
-        tipx[v] = X[1][0][i], tipy[v] = Y[1][0][i];
+    for (int v = 0; v < NV; v++)
         if (held >> v & 1) { /* held, the current from the button goes on through it to the core and out above */
-            float hx = X[0][NL - 1][i], hy = CY;
-            form_wire(footx[v], footy[v], hx, hy, v, gfx_mix(hue[v], 0xffffff, 0.6f), 0.35f + 0.65f * soft[v]);
-            form_wire(hx, hy, tipx[v], tipy[v], v, gfx_mix(hue[v], 0xffffff, 0.4f), 0.2f + 0.45f * soft[v]);
+            current(footx[v], footy[v], CX + sinf(facing(v, 0)) * 0.14f * RX, CY + cosf(facing(v, 0)) * 0.14f * RY, v, gfx_mix(hue[v], pale, 0.6f), 0.35f + 0.65f * soft[v], 1);
+            current(CX + sinf(facing(v, 1)) * 0.14f * RX, CY + cosf(facing(v, 1)) * 0.14f * RY, tipx[v], tipy[v], v, gfx_mix(hue[v], pale, 0.4f), 0.2f + 0.45f * soft[v], 1);
         }
-    }
     /* two held: a current between them, made of both their sounds */
     for (int a = 0, last = -1; a < NV; a++) {
         if (!(held >> a & 1))
@@ -434,7 +534,7 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                 float w = vis_at(last, z * 0.7f) * soft[last] * (1.f - z) + vis_at(a, z * 0.7f) * soft[a] * z;
                 float px = tipx[last] + (tipx[a] - tipx[last]) * z, py = tipy[last] + (tipy[a] - tipy[last]) * z + 50.f * e * w;
                 py = py < TOP ? TOP : py;
-                lit(px0, py0, px, py, gfx_mix(gfx_mix(hue[last], hue[a], z), 0xffffff, 0.35f), 0.5f + 0.5f * fabsf(w), 1);
+                glow_line(px0, py0, px, py, gfx_mix(gfx_mix(hue[last], hue[a], z), 0xffffff, 0.35f), 0.5f + 0.5f * fabsf(w));
                 px0 = px, py0 = py;
             }
         }
