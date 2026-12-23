@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "aclock.h"
+#include "safefile.h"
 
 #define SONG_MAGIC_V1 0x48493501u
 #define SONG_MAGIC_V2 0x48493502u /* clk_ppqn indexed {1, 2, 4, 24} */
@@ -3094,17 +3095,16 @@ int song_load(const char *path)
     return 1;
 }
 
-int song_save(const char *path)
+int song_write(const Song *s, const char *path)
 {
-    char tmp[512];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
-    if (!f)
-        return 0;
-    int ok = fwrite(&song, sizeof song, 1, f) == 1;
-    ok &= fclose(f) == 0;
-    return ok && rename(tmp, path) == 0;
+    SafeFile sf;
+    FILE *f = safe_open(&sf, path);
+    if (f)
+        fwrite(s, sizeof *s, 1, f); /* (safe_close sees a write that failed) */
+    return safe_close(&sf, 1);
 }
+
+int song_save(const char *path) { return song_write(&song, path); }
 
 void engine_init(int sample_rate)
 {

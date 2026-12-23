@@ -17,6 +17,7 @@
  * SDL's own device in 16 bits with no input, is HI5_AUDIO_PATH=sdl. */
 #define _GNU_SOURCE
 #include <SDL2/SDL.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
@@ -40,6 +41,7 @@
 #include "net.h"
 #include "perflog.h"
 #include "ringleds.h"
+#include "safefile.h"
 #include "sync.h"
 #include "ui.h"
 #include "uapanel.h"
@@ -1033,9 +1035,61 @@ static void level_save(void)
     ui_play_save(line, sizeof line);
     if (!strcmp(line, saved))
         return;
-    FILE *f = fopen(LEVEL_PATH, "w");
+    SafeFile sf;
+    FILE *f = safe_open(&sf, LEVEL_PATH);
     if (f)
-        strcpy(saved, line), fprintf(f, "%s\n", line), fclose(f);
+        fprintf(f, "%s\n", line);
+    if (safe_close(&sf, 0))
+        snprintf(saved, sizeof saved, "%s", line);
+}
+
+/* The autosave: a copy of the song written by a short-lived thread, as waiting for a slow card would hold up the screen
+ * and the buttons. One that fails is said once and tried again the next time round, changed or not. */
+static struct {
+    Song copy;
+    pthread_t th;
+    int on, done, err; /* done: atomic, the thread's last word */
+    int retry, said;
+} asave;
+
+static void *asave_run(void *ud)
+{
+    (void)ud;
+    asave.err = song_write(&asave.copy, SAVE_PATH) ? 0 : errno ? errno : EIO;
+    __atomic_store_n(&asave.done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+/* the last one's result, waited for or not; 1: none is running now */
+static int asave_end(int wait)
+{
+    if (!asave.on)
+        return 1;
+    if (!wait && !__atomic_load_n(&asave.done, __ATOMIC_ACQUIRE))
+        return 0;
+    pthread_join(asave.th, NULL);
+    asave.on = 0, asave.retry = asave.err != 0;
+    if (asave.err && !asave.said) {
+        perf_log("SAVE", "could not save %s (%s): the one from before is kept", SAVE_PATH, strerror(asave.err));
+        ui_notice("COULD NOT SAVE THE SONG");
+    }
+    asave.said = asave.err != 0;
+    return 1;
+}
+
+static void asave_tick(void)
+{
+    if (!asave_end(0))
+        return;
+    int changed = ui_take_changed();
+    if (!changed && !asave.retry)
+        return;
+    asave.copy = song, asave.done = 0;
+    if (pthread_create(&asave.th, NULL, asave_run, NULL) == 0)
+        asave.on = 1;
+    else
+        asave.retry = 1;
+    level_save();
 }
 
 int main(int argc, char **argv)
@@ -1277,15 +1331,17 @@ int main(int argc, char **argv)
 #endif
         if (now - last_save > 15000) {
             last_save = now;
-            if (ui_take_changed())
-                song_save(SAVE_PATH), level_save();
+            asave_tick();
         }
         Uint32 spent = SDL_GetTicks() - now;
         next_draw = now + (spent + 2 < 33 ? 33 : spent + 2);
         SDL_Delay(2);
     }
 
-    song_save(SAVE_PATH), level_save();
+    asave_end(1); /* (the same .tmp) */
+    if (!song_save(SAVE_PATH))
+        perf_log("SAVE", "could not save %s (%s): the one from before is kept", SAVE_PATH, strerror(errno));
+    level_save();
     ringleds_close();
 #ifndef HI5_BRICKPRO
     switch_close();
