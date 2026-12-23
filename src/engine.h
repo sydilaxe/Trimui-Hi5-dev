@@ -25,7 +25,7 @@
 #define NKIT 8    /* kit memory slots 1..8: synth params + mix balance */
 #define NHATX 2   /* extra hat params after the shared NPARAM */
 #define NFM 4     /* the FM voices: SUB, KICK, SNARE, PERC */
-#define NFMX 6    /* TrimUI: extra FM params after the shared NPARAM */
+#define NFMX 7    /* TrimUI: extra FM params after the shared NPARAM */
 
 enum { V_SUB, V_KICK, V_SNARE, V_PERC, V_HAT };
 enum { ROW_HIT, ROW_STUT, ROW_GLITCH };
@@ -50,15 +50,21 @@ enum { HX_RESO, HX_SHINE };
  *   RATIO2  the second modulator's (or carrier's) ratio, in every ALGO but 2-OP
  *   C.WAVE  the carriers' waveform (WAVE_*), M.WAVE the modulators'
  *   M.DEC   the index envelope's length against the voice's: below 0 a click of brightness, above 0 bright to the end
- *   ATTACK  the hit fades in (the decay waits for it) */
-enum { FX_ALGO, FX_RATIO2, FX_CWAVE, FX_MWAVE, FX_MDEC, FX_ATTACK };
+ *   MICRO   the hit is a string of grains, so many to a 16th (micro_div), each one struck afresh; the voice's GLITCH
+ *           pulls their spacing off the grid by simple ratios, leaves some out and moves others to notes in tune with it. SUB's
+ *           low end carries on whole under the grains: only its brightness and the keys are struck again
+ *   CLICK   a typewriter's key at the front of the hit and of every grain, and its fall back after */
+enum { FX_ALGO, FX_RATIO2, FX_CWAVE, FX_MWAVE, FX_MDEC, FX_MICRO, FX_CLICK };
+#define NMICRO 13 /* OFF, then 2 to 64 grains a 16th */
 /*   2-OP   M > C                        STACK  M2 > M > C
  *   TWIN   M and M2 > C                 PAIR   M > two carriers, the second at RATIO2
  *   RING   M > C, times an operator at RATIO2
  *   LOOP   C > M2 > M > C, round and round (growls, breaks up)
- *   METAL  M > four carriers spread by RATIO2 (cowbells, gongs, hats)
- *   S+H    M and a random value held at RATIO2 > C (grit, claps, wind) */
-enum { ALG_2OP, ALG_STACK, ALG_TWIN, ALG_PAIR, ALG_RING, ALG_LOOP, ALG_METAL, ALG_SH, NALGO };
+ *   METAL  M > four carriers spread by RATIO2
+ *   S+H    M and a random value held at RATIO2 > C (grit, air)
+ *   GLASS  M > four partials spaced as a struck bar's from RATIO2 up, the higher the sooner gone
+ *   RESO   a fundamental and a resonance RATIO2 times above it, restarted every cycle, that INDEX sweeps down */
+enum { ALG_2OP, ALG_STACK, ALG_TWIN, ALG_PAIR, ALG_RING, ALG_LOOP, ALG_METAL, ALG_SH, ALG_GLASS, ALG_RESO, NALGO };
 enum { WAVE_SINE, WAVE_HALF, WAVE_RECT, WAVE_PULSE, WAVE_DOUBLE, WAVE_TRI, WAVE_SAW, WAVE_SQUARE, NWAVE };
 
 typedef struct {
@@ -195,6 +201,17 @@ typedef struct {
     char name[12];
 } Sample;
 
+/* The PLAY page's pads (TrimUI): held, the beat or the sounds are turned into something else; let go, all is as it was.
+ *   TRADE    each voice plays another's rhythm, a different one every half bar
+ *   LIMP     loops the steps from where it was pressed in uneven lengths: 3, 5, 2, 7
+ *   MIRROR   each bar's first half, then the same backwards
+ *   SPILL    a fill that gets busier the longer it is held
+ *   KEYS     every drum struck by a key, short and ticking
+ *   MELT     pitch sinks a semitone a step, long and growling
+ *   SHATTER  glass, in fast grains off the grid
+ *   SWAP     every hit takes another of its voice's ready-made sounds */
+enum { PF_TRADE, PF_LIMP, PF_MIRROR, PF_SPILL, PF_KEYS, PF_MELT, PF_SHATTER, PF_SWAP, NPERF };
+
 /* Shared between UI and audio thread. The UI writes these only while holding
  * the audio lock; the audio thread publishes playhead and meters. */
 typedef struct {
@@ -203,6 +220,7 @@ typedef struct {
     float sweep_hand;     /* the Brick Pro's left stick: 0 at rest; down to 1 the low-pass closed by hand,
                            * up to -1 the high-pass opened by hand */
     int fx_held[NFXSLOT]; /* R2 + direction held, per slot */
+    int perf;             /* TrimUI: the PLAY page's pads that are on, a bit each (PF_*) */
     int fx_src;           /* slot driving the buffer effect, or -1 */
     volatile int step;
     volatile uint32_t trig_count[NV];
@@ -230,6 +248,7 @@ void param_format(int v, int p, char *buf, int n);
 
 /* ready-made sounds for the FM voices (TrimUI): fm_sound_load sets everything but STUTTR and GLITCH */
 #define NSOUND 8
+int fm_sound_now(int v); /* the ready-made sound the voice is set to, or -1: one of its own */
 const char *fm_sound_name(int v, int i);
 void fm_sound_load(int v, int i);
 

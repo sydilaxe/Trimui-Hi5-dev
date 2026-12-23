@@ -802,7 +802,7 @@ static void test_audio_input(const char *out, uint32_t *fb)
     printf("audio input, all: %d\n", all_ok);
 }
 
-/* ---- the FM extras: ALGO, RATIO2, the waveforms, M.DEC, ATTACK; the ready-made sounds */
+/* ---- the FM extras: ALGO, RATIO2, the waveforms, M.DEC, MICRO, CLICK; the ready-made sounds */
 static void hit_of(int v, float *o, int n)
 {
     static float quiet[2 * RATE];
@@ -853,23 +853,58 @@ static void test_fm(const char *out)
                 sane &= fabsf(a[k]) < 1.01f; /* (false for a NaN) */
             sane &= fabsf(a[2 * N - 2]) < 1e-3f;
         }
-    /* each ALGO, waveform, M.DEC and ATTACK changes the sound; ATTACK's first 5 ms are quieter */
+    /* each ALGO, waveform, M.DEC, MICRO and CLICK changes the sound. With no GLITCH, MICRO x4 strikes four grains
+     * a 16th, evenly (the level jumps up as each starts); with it, not evenly */
     song = d;
     hit_of(V_KICK, a, N);
-    static const int set[][2] = {{FX_ALGO, 1}, {FX_ALGO, 2}, {FX_ALGO, 3}, {FX_ALGO, 4}, {FX_ALGO, 5}, {FX_ALGO, 6}, {FX_ALGO, 7},
-                                 {FX_CWAVE, 1}, {FX_CWAVE, 7}, {FX_MWAVE, 6}, {FX_MDEC, -50}, {FX_MDEC, 50}, {FX_ATTACK, 60}};
+    static const int set[][2] = {{FX_ALGO, 1}, {FX_ALGO, 2}, {FX_ALGO, 3}, {FX_ALGO, 4}, {FX_ALGO, 5}, {FX_ALGO, 6}, {FX_ALGO, 7}, {FX_ALGO, 8}, {FX_ALGO, 9},
+                                 {FX_CWAVE, 1}, {FX_CWAVE, 7}, {FX_MWAVE, 6}, {FX_MDEC, -50}, {FX_MDEC, 50}, {FX_MICRO, 3}, {FX_CLICK, 60}};
     for (size_t k = 0; k < sizeof set / sizeof *set; k++) {
         song = d;
         song.fm_x[V_KICK][FX_RATIO2] = 12;
         song.fm_x[V_KICK][set[k][0]] = set[k][1];
         hit_of(V_KICK, b, N);
         shapes &= rms_diff(a, b, N) > 0.003;
-        if (set[k][0] == FX_ATTACK) {
-            float p0 = 0.f, p1 = 0.f;
-            for (int i = 0; i < 2 * RATE / 200; i++)
-                p0 = fmaxf(p0, fabsf(a[i])), p1 = fmaxf(p1, fabsf(b[i]));
-            shapes &= p1 < 0.5f * p0;
+    }
+    int micro = 1;
+    for (int wild = 0; wild < 2; wild++) {
+        song = d;
+        song.param[V_PERC][P_DECAY] = 90, song.param[V_PERC][P_GLITCH] = wild ? 100 : 0;
+        song.param[V_PERC][P_FEEDBK] = song.param[V_PERC][P_INDEX] = song.param[V_PERC][P_SWEEP] = 0;
+        song.fm_x[V_PERC][FX_MICRO] = 3;
+        hit_of(V_PERC, b, N);
+        int step = (int)(RATE * 15.f / song.bpm / 4.f), even = 1; /* a grain's first 2 ms against the 2 ms before it */
+        for (int g = 2; g < 12; g++) { /* (the hit itself, before the first, does not fade) */
+            float before = 0.f, after = 0.f;
+            for (int i = 0; i < 2 * 96; i++) {
+                before = fmaxf(before, fabsf(b[2 * (g * step - 100) + i]));
+                after = fmaxf(after, fabsf(b[2 * (g * step + 14) + i]));
+            }
+            even &= after > 2.f * before;
         }
+        micro &= even == !wild;
+    }
+    /* SUB stays whole under its grains: with nothing to brighten, MICRO changes nothing */
+    song = d;
+    song.param[V_SUB][P_INDEX] = song.param[V_SUB][P_FEEDBK] = 0;
+    hit_of(V_SUB, a, N);
+    song.fm_x[V_SUB][FX_MICRO] = 4;
+    hit_of(V_SUB, b, N);
+    int whole = rms_diff(a, b, N) < 0.001;
+    /* the plain FM of the original is there: two sounds a voice with every extra off, whatever was loaded before */
+    int pure = 1;
+    for (int v = 0; v < NFM; v++) {
+        int n = 0;
+        for (int i = 0; i < NSOUND; i++) {
+            fm_sound_load(v, NSOUND - 1 - (i + 1) % NSOUND);
+            fm_sound_load(v, i);
+            int any = 0;
+            for (int k = 0; k < NFMX; k++)
+                any |= song.fm_x[v][k];
+            n += !any;
+            pure &= i > 0 || !any;
+        }
+        pure &= n >= 2;
     }
     /* a kit keeps them */
     song = d;
@@ -879,8 +914,9 @@ static void test_fm(const char *out)
     kit_load(3);
     int kit = song.fm_x[V_SNARE][FX_ALGO] == ALG_METAL;
     printf("fm sounds: %d a voice, the first HI5's own %d, all heard %d, all different %d; every ALGO and waveform stays "
-           "sane %d, each changes the sound %d, kits keep them %d (want 1: %d)\n",
-           NSOUND, first, heard, differ, sane, shapes, kit, first && heard && differ && sane && shapes && kit);
+           "sane %d, each changes the sound %d, MICRO on the grid and off it %d, SUB whole under it %d, plain FM there %d, kits keep them %d (want 1: %d)\n",
+           NSOUND, first, heard, differ, sane, shapes, micro, whole, pure, kit,
+           first && heard && differ && sane && shapes && micro && whole && pure && kit);
 
     /* to listen to: every sound, one after the other */
     int gap = N, n = NFM * NSOUND * gap;
@@ -1072,6 +1108,20 @@ static void test_steps(const char *out, uint32_t *fb)
     FILE *sf = fopen(path, "wb");
     fwrite(&song, SONG_V12_SIZE, 1, sf);
     fclose(sf);
+    /* a test build's save: six FM extras a voice, not seven */
+    song.magic = 0x4849350du;
+    song.fm_x[V_PERC][FX_MWAVE] = 3, song.kit_fm_x[NKIT - 1][V_PERC][FX_MDEC] = 17;
+    char path13[256];
+    snprintf(path13, sizeof path13, "%s/test_build.sav", out);
+    sf = fopen(path13, "wb");
+    fwrite(&song, offsetof(Song, fm_x), 1, sf);
+    for (int i = 0; i < (1 + NKIT) * NFM; i++)
+        fwrite((int *)&song.fm_x[0][0] + i * NFMX, sizeof(int), 6, sf);
+    fwrite((char *)&song + offsetof(Song, st), sizeof song - offsetof(Song, st), 1, sf);
+    fclose(sf);
+    song_default();
+    kept &= song_load(path13) && song.st.lock[V_HAT][31].skip == 25 && song.fm_x[V_PERC][FX_MWAVE] == 3 &&
+            song.kit_fm_x[NKIT - 1][V_PERC][FX_MDEC] == 17 && !song.fm_x[V_PERC][FX_CLICK];
     int old = song_load(path) && !song.st.seq[V_HAT] && !song.fm_x[V_SUB][FX_ALGO] && !song.kit_fm_x[0][0][FX_MDEC];
     printf("step lanes: the same beat switched %d, back as many hits %d; pop-up %d, edits %d, locks %d, tapped in and erased "
            "%d; COND %d, ROLL %d, CHANCE %d (%d of 512), PITCH and LEVEL %d; kept %d, a v0.0.13 save Euclidean %d (want 1: %d)\n",
@@ -1123,6 +1173,113 @@ static void test_steps(const char *out, uint32_t *fb)
     song_default();
 }
 
+/* the PLAY page's pads: each changes what is heard, letting go gives the beat back to the sample, SPILL fills up,
+ * SELECT keeps what is held, and the song is never touched. The SYNTH page's simple view beside it */
+static void play_render(float *o, int bars_n)
+{
+    static float quiet[2 * RATE];
+    engine_set_playing(0);
+    for (int i = 0; i < 6; i++)
+        engine_render_io(NULL, quiet, RATE);
+    engine_set_playing(1);
+    engine_render_io(NULL, o, bars_n);
+}
+
+static void test_play(const char *out)
+{
+    enum { N = 2 * RATE };
+    static float a[2 * N], b[2 * N];
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    char path[512];
+    song_default();
+    for (int v = 0; v < NV; v++) /* nothing random, so two takes are the same */
+        song.cell[v][ROW_GLITCH].on = 0;
+    song.param[V_KICK][P_NOISE] = song.param[V_SNARE][P_NOISE] = song.param[V_PERC][P_NOISE] = 0;
+    song.param[V_HAT][H_DRIFT] = 0;
+    Song was = song;
+    static const int btn[NPERF] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y};
+    ui_set_page(PAGE_PLAY);
+    engine_set_playing(1);
+    int differ = 1, sane = 1, back = 1;
+    play_render(a, N);
+    for (int i = 0; i < NPERF; i++) {
+        ui_button(btn[i], 1);
+        play_render(b, N);
+        ui_button(btn[i], 0);
+        for (int k = 0; k < 2 * N; k++)
+            sane &= fabsf(b[k]) < 1.01f;
+        differ &= rms_diff(a, b, N) > 0.02;
+        play_render(b, N);
+        back &= rms_diff(a, b, N) < 0.001;
+    }
+    uint32_t t0 = live.trig_count[V_SNARE];
+    play_render(b, N);
+    uint32_t t1 = live.trig_count[V_SNARE];
+    ui_button(BTN_RIGHT, 1);
+    play_render(b, N);
+    ui_button(BTN_RIGHT, 0);
+    int spill = live.trig_count[V_SNARE] - t1 > 2 * (t1 - t0);
+    ui_button(BTN_A, 1), ui_button(BTN_LEFT, 1), press(BTN_SELECT), ui_button(BTN_A, 0), ui_button(BTN_LEFT, 0);
+    int keep = live.perf == (1 << PF_KEYS | 1 << PF_MIRROR);
+    press(BTN_R1);
+    keep &= live.perf == (1 << PF_KEYS | 1 << PF_MIRROR);
+    press(BTN_L1), press(BTN_SELECT);
+    keep &= live.perf == 0;
+    int song_kept = !memcmp(&was, &song, sizeof song);
+
+    /* to listen to: a bar as it is, then two bars of each pad, a bar of the beat between */
+    song_default();
+    for (int v = 0; v < NFM; v++)
+        fm_sound_load(v, 1);
+    enum { BAR = (int)(RATE * 240. / 124.) };
+    static float take[2 * BAR * (1 + 3 * NPERF)];
+    engine_set_playing(0), engine_set_playing(1);
+    float *w = take;
+    engine_render_io(NULL, w, BAR), w += 2 * BAR;
+    for (int i = 0; i < NPERF; i++) {
+        ui_button(btn[i], 1), engine_render_io(NULL, w, 2 * BAR), w += 4 * BAR;
+        ui_button(btn[i], 0), engine_render_io(NULL, w, BAR), w += 2 * BAR;
+    }
+    static int16_t tk[sizeof take / sizeof *take];
+    for (size_t k = 0; k < sizeof tk / sizeof *tk; k++)
+        tk[k] = (int16_t)(32767.f * fmaxf(-1.f, fminf(1.f, take[k])));
+    snprintf(path, sizeof path, "%s/play_pads.wav", out);
+    write_wav(path, tk, BAR * (1 + 3 * NPERF));
+
+    /* the screens */
+    ui_button(BTN_RIGHT, 1), ui_button(BTN_X, 1);
+    for (int f = 0; f < 45; f++)
+        engine_render_io(NULL, a, RATE / 30), ui_tick(33), ui_draw(fb);
+    snprintf(path, sizeof path, "%s/play.ppm", out);
+    write_ppm(path, fb);
+    ui_button(BTN_RIGHT, 0), ui_button(BTN_X, 0);
+    for (int v = 0; v < NFM; v++)
+        fm_sound_load(v, 1);
+    ui_set_page(PAGE_SYNTH);
+    ui_synth_full(0);
+    press(BTN_DOWN), press(BTN_DOWN);
+    Song s0 = song;
+    press(BTN_X);
+    int simple = 0; /* BRIGHT is the voice's INDEX (the hat's TONE), one up; SOUND the next ready-made one */
+    for (int v = 0; v < NV; v++)
+        simple += song.param[v][v == V_HAT ? H_TONE : P_INDEX] == s0.param[v][v == V_HAT ? H_TONE : P_INDEX] + 1;
+    s0 = song;
+    press(BTN_UP), press(BTN_UP), press(BTN_X);
+    simple = simple == 1 && memcmp(s0.param, song.param, sizeof s0.param);
+    for (int f = 0; f < 60; f++)
+        engine_render_io(NULL, a, RATE / 30), ui_tick(33), ui_draw(fb);
+    snprintf(path, sizeof path, "%s/synth_simple.ppm", out);
+    write_ppm(path, fb);
+    ui_button(BTN_R2, 1), press(BTN_Y), ui_button(BTN_R2, 0);
+    press(BTN_UP);
+    engine_set_playing(0);
+    printf("play pads: each changes the beat %d, in range %d, let go it is back %d, SPILL fills %d, SELECT keeps %d, the song "
+           "untouched %d; simple SYNTH %d (want 1: %d)\n", differ, sane, back, spill, keep, song_kept, simple,
+           differ && sane && back && spill && keep && song_kept && simple);
+    ui_set_page(PAGE_PATTERN);
+    song_default();
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--midi-chart")) { /* the CC table of docs/MIDI.md */
@@ -1137,6 +1294,7 @@ int main(int argc, char **argv)
     if (argc > 2)
         samples_load_dir(argv[2]);
     ui_init();
+    ui_synth_full(1); /* (the script and the checks below work through every setting) */
 
     const int total_ms = 28500, chunk_ms = 10, chunk = RATE * chunk_ms / 1000;
     int16_t *pcm = malloc(sizeof(int16_t) * 2 * RATE * total_ms / 1000);
@@ -2001,6 +2159,7 @@ int main(int argc, char **argv)
 
     test_fm(out);
     test_steps(out, fb);
+    test_play(out);
     live.cur_kit = live.cur_slot = -1;
 
     /* DSP benchmark: 60 s of the default song with every glitch row on */

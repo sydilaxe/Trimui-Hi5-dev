@@ -13,11 +13,21 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New: the PLAY page**
+- Hold a pad to turn the beat or the drums into something else; let go and it's back. The d-pad bends the rhythm
+  (TRADE, LIMP, MIRROR, SPILL), A / B / X / Y the sounds (KEYS, MELT, SHATTER, SWAP). SELECT keeps them on.
+
+**New: a simpler SYNTH page**
+- Seven big settings a voice: SOUND, PITCH, BRIGHT, LENGTH, GRAINS, KEYS, CHAOS. **R2 + Y** shows every setting.
+
 **New: many more FM sounds**
-- Each FM voice has eight ready-made sounds: **R2 + A / R2 + B** on SYNTH step through them (REESE, GABBER, CLAP,
-  COWBELL, GAMELAN ...).
-- Six new settings on SYNTH: **ALGO** (eight ways to wire up to five operators), **RATIO2**, **C.WAVE** and
-  **M.WAVE** (eight waveforms each), **M.DEC** and **ATTACK**. As they start, every song sounds exactly as before.
+- Each FM voice has eight ready-made sounds: **R2 + A / R2 + B** on SYNTH step through them. SUB is deep digital
+  sub bass (TANTALOW, VOLTMASS ...), KICK punches and skips (PRESSURN, SKIPMASS ...), SNARE is typewriter keys
+  (TYPOLITE, KLAKTAL ...) and PERC melodic bells (GLASSEL, TANTALINE ...).
+- **MICRO** breaks a hit into a string of tiny grains, and the voice's GLITCH pulls them off the grid and moves them
+  to notes in tune. **CLICK** puts a typewriter's key on each.
+- Also new on SYNTH: **ALGO** (ten ways to wire up to five operators, GLASS and RESO among them), **RATIO2**,
+  **C.WAVE** and **M.WAVE** (eight waveforms each) and **M.DEC**. All off is the original's pure two-operator FM, and as they start, every song sounds exactly as before.
 
 **New: a step sequencer, a voice at a time (as in Columbia Street)**
 - **B + START** on PATTERN switches a voice between EUCLID and STEPS, keeping its beat. Set steps one by one, tap

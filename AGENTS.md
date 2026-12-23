@@ -27,10 +27,14 @@ Where the code comes from:
   there: with the sticks at rest, `build/test/session.wav` matches the Miyoo harness's sample for
   sample. The TrimUI additions are small and marked (the audio clock hooks, the Brick Pro's
   `live.sweep_hand`, 64-bit ARM flush-to-zero, the update prompt).
-- The FM extras (`Song.fm_x`: ALGO, RATIO2, the waveforms, M.DEC, ATTACK; `fm_ext` in `src/engine.c`, the
+- The FM extras (`Song.fm_x`: ALGO, RATIO2, the waveforms, M.DEC, MICRO, CLICK; `fm_ext` in `src/engine.c`, the
   ready-made sounds in `fm_sounds`) and the step sequencer (`Song.st`, after Columbia Street's; its pop-up is
   `steppop_*` in `src/ui.c`) are TrimUI additions: all 0 is off, and the engine is then the Miyoo's sample for
-  sample. Keep 0 the off value of any setting added to them, so older saves load as they were.
+  sample. The ready-made sounds have coined names for what they sound like, never a genre's or a drum machine's
+  terms. Keep 0 the off value of any setting added to them, so older saves load as they were.
+- The PLAY page's pads (`live.perf`, `perf_step`, `perf_spill`, `perf_sound` in `src/engine.c`) are HI5's own, not
+  Columbia Street's fill and remix: they work on each hit as it plays and never write to `song`. The SYNTH page
+  starts with seven settings (`macros` in `src/ui.c`); they are the voices' own params under plainer names.
 - `src/visual.c`: what the screen shows of the sound, after RadioScan's PLAY page. It reads the audio thread's
   `engine_tap_read` rings and nothing it does is heard.
 - `src/sync.c`: Columbia Street's, the newer HI5S sync. Shared with the sibling apps; keep the

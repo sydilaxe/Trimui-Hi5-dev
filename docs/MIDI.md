@@ -65,12 +65,13 @@ and how deep (the audio pop-up's ROUTE and DEPTH).
 | 20 | Voice param 7 | SUB: DRIVE 0 to 100; KICK: NOISE 0 to 100; SNARE: NOISE 0 to 100; PERC: NOISE 0 to 100; HAT: DRIFT 0 to 100 |
 | 21 | Voice param 8 | SUB: STUTTR 2 to 8; KICK: STUTTR 2 to 8; SNARE: STUTTR 2 to 8; PERC: STUTTR 2 to 8; HAT: STUTTR 2 to 8 |
 | 22 | Voice param 9 | SUB: GLITCH 0 to 100; KICK: GLITCH 0 to 100; SNARE: GLITCH 0 to 100; PERC: GLITCH 0 to 100; HAT: GLITCH 0 to 100 |
-| 23 | Voice param 10 | SUB: ALGO 0 to 7; KICK: ALGO 0 to 7; SNARE: ALGO 0 to 7; PERC: ALGO 0 to 7; HAT: RESO 0 to 100 |
+| 23 | Voice param 10 | SUB: ALGO 0 to 9; KICK: ALGO 0 to 9; SNARE: ALGO 0 to 9; PERC: ALGO 0 to 9; HAT: RESO 0 to 100 |
 | 24 | Voice param 11 | SUB: RATIO2 0 to 21; KICK: RATIO2 0 to 21; SNARE: RATIO2 0 to 21; PERC: RATIO2 0 to 21; HAT: SHINE 0 to 100 |
 | 31 | Voice param 12 | SUB: C.WAVE 0 to 7; KICK: C.WAVE 0 to 7; SNARE: C.WAVE 0 to 7; PERC: C.WAVE 0 to 7 |
 | 118 | Voice param 13 | SUB: M.WAVE 0 to 7; KICK: M.WAVE 0 to 7; SNARE: M.WAVE 0 to 7; PERC: M.WAVE 0 to 7 |
 | 119 | Voice param 14 | SUB: M.DEC -50 to 50; KICK: M.DEC -50 to 50; SNARE: M.DEC -50 to 50; PERC: M.DEC -50 to 50 |
-| 3 | Voice param 15 | SUB: ATTACK 0 to 100; KICK: ATTACK 0 to 100; SNARE: ATTACK 0 to 100; PERC: ATTACK 0 to 100 |
+| 3 | Voice param 15 | SUB: MICRO 0 to 12; KICK: MICRO 0 to 12; SNARE: MICRO 0 to 12; PERC: MICRO 0 to 12 |
+| 9 | Voice param 16 | SUB: CLICK 0 to 100; KICK: CLICK 0 to 100; SNARE: CLICK 0 to 100; PERC: CLICK 0 to 100 |
 | 25 | Voice LEVEL | 0 to 100 |
 | 26 | Voice PAN | -100 to 100 |
 | 27 | Voice DRIVE | 0 to 100 |

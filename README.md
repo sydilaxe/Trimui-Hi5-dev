@@ -113,7 +113,7 @@ These work on every page:
 When a new version is out, a prompt covers the page: A updates and restarts, B (or MENU) says
 not now. The sequencer keeps playing, and the rest of the buttons wait until it closes.
 
-The pages are PATTERN, MIX, SYNTH, FX and SONG. The footer of each page shows its own keys.
+The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN). The footer of each page shows its own keys.
 
 - **PATTERN** shows a 5 × 3 grid of cells. Each voice has a HIT, STUT and GLCH cell.
   Use the d-pad to select a cell, A to toggle it, B for fewer hits, Y to re-permute the
@@ -144,13 +144,15 @@ The pages are PATTERN, MIX, SYNTH, FX and SONG. The footer of each page shows it
   A picks the row and up / down edits it. A voice column has LEVEL, PAN, DRIVE and SEND
   (reverb). The master column has LEVEL, DRIVE, VERB (DIGITAL / SPRING), TIME and TONE.
   Y mutes the voice and X solos it.
-- **SYNTH** edits each voice's parameters. Use the d-pad to select, X / B for + / - (hold
-  them to keep going, faster the longer you hold), Y to roll the dice on the selected
-  parameter, and A to audition. **R2 + A / R2 + B** load the voice's next / previous ready-made
-  sound (eight for each FM voice; the first is the one HI5 starts with). The FM voices have TUNE,
-  RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE (DRIVE on SUB), STUTTR and GLITCH, then ALGO, RATIO2,
-  C.WAVE, M.WAVE, M.DEC and ATTACK (see [The FM voices](#the-fm-voices)). The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT,
-  RESO and SHINE.
+- **SYNTH** starts with the seven settings that matter most for each voice: SOUND (eight ready-made ones; the hat's
+  sample), PITCH, BRIGHT, LENGTH, GRAINS, KEYS and CHAOS (the hat has LOOP and SHINE for GRAINS and KEYS). The d-pad
+  selects, X / B are + / - (hold them to keep going, faster the longer you hold), Y rolls the dice on the selected
+  setting and A plays the voice. **R2 + A / R2 + B** load the voice's next / previous ready-made sound wherever the
+  cursor is.
+  - **R2 + Y** shows every setting, and back. The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
+    (DRIVE on SUB), STUTTR and GLITCH, then ALGO, RATIO2, C.WAVE, M.WAVE, M.DEC, MICRO and CLICK (see
+    [The FM voices](#the-fm-voices)). The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT, RESO and SHINE. In the simple
+    view BRIGHT is INDEX, LENGTH is DECAY, GRAINS is MICRO, KEYS is CLICK and CHAOS is GLITCH.
 - **FX** sets up the four R2 slots. Each slot has a type, two parameters and a mix. The
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
@@ -163,21 +165,43 @@ The pages are PATTERN, MIX, SYNTH, FX and SONG. The footer of each page shows it
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
   - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
+- **PLAY** is for playing the beat live. Hold a pad and the beat or the drums turn into something else; let go and
+  everything is as it was. Hold several together. Nothing here changes the song. **SELECT** keeps the pads you are
+  holding on (on the other pages too, where the header shows PADS); with nothing held it lets them all go. Stopped,
+  A / B / X / Y play the drums one after another. L2, START and R2 + d-pad (the FX) work as everywhere.
+
+  | Pad | Beat | Pad | Sound |
+  | --- | --- | --- | --- |
+  | Up | **TRADE**: each voice plays another voice's rhythm, a different one every half bar | A | **KEYS**: every drum struck by a typewriter key |
+  | Down | **LIMP**: loops the steps from where you pressed in uneven lengths, 3, 5, 2, 7 | B | **MELT**: the pitch sinks a semitone a step, long and growling |
+  | Left | **MIRROR**: half a bar, then the same backwards | X | **SHATTER**: glass, in fast grains off the grid |
+  | Right | **SPILL**: a fill that gets busier the longer you hold it | Y | **SWAP**: every hit takes another of its voice's ready-made sounds |
 
 ### The FM voices
 
-Each FM voice starts as two operators, a modulator into a carrier. Six more settings widen it, and with all of
+Each FM voice starts as two operators, a modulator into a carrier. Seven more settings widen it, and with all of
 them as they start the voice is exactly the original:
 
 | Setting | Does |
 | --- | --- |
-| ALGO | How the operators are wired: **2-OP** (the original); **STACK** a second modulator into the first; **TWIN** two modulators side by side; **PAIR** one modulator into two carriers (cowbells, detuned basses); **RING** ring modulation; **LOOP** three operators feeding each other round (growls); **METAL** four carriers spread apart (gongs, tins); **S+H** a random value, held, as a modulator (claps, brushes, grit) |
+| ALGO | How the operators are wired: **2-OP** (the original); **STACK** a second modulator into the first; **TWIN** two modulators side by side; **PAIR** one modulator into two carriers (hollow, beating); **RING** ring modulation; **LOOP** three operators feeding each other round (growls); **METAL** four carriers spread apart (dense, clangorous); **S+H** a random value, held, as a modulator (grit, air); **GLASS** partials spaced as a struck glass bar's, the higher ones gone first; **RESO** a digital resonance ringing over a deep fundamental, swept down by INDEX and M.DEC |
 | RATIO2 | The second modulator's or carrier's ratio, 0.25 to 14.2 (how fast S+H changes). 2-OP doesn't use it |
 | C.WAVE, M.WAVE | The carriers' and the modulators' waveform: SINE, HALF, RECT, PULSE, DOUBL, TRI, SAW, SQUAR |
 | M.DEC | How long the brightness lasts against the voice: -50 a click, +50 bright to the end |
-| ATTACK | The hit fades in, up to 300 ms; the decay waits for it |
+| MICRO | Breaks the hit into a string of grains, x2 to x64 to a 16th. The voice's GLITCH pulls them off the grid by simple ratios, leaves some out and moves others to notes in tune with it; at 0 they are even. SUB's low end carries on whole under them |
+| CLICK | A typewriter's key on the hit and on every grain, with its softer fall back |
 
-The kits keep them, and random sounds roll them too.
+The ready-made sounds:
+
+| Voice | Sounds |
+| --- | --- |
+| SUB (sub bass, deep and whole) | HI5 SUB, TANTALOW, PULSTONE, VOLTMASS, UNDERTIK, BITDEEP, GRAVION, OHMDRIFT |
+| KICK (punchy, then skipping) | HI5 KICK, KNOCKGLASS, PRESSURN, DENTIK, CORELET, SKIPMASS, PLINTHIC, FRACTHUD |
+| SNARE (typewriter keys) | HI5 SNARE, TYPOLITE, KLAKTAL, PRISMASH, CRINKLITE, VITRASP, ERRATIK, ANODUST |
+| PERC (melodic bells) | HI5 PERC, GLASSEL, TANTALINE, TIKKLASS, DROPLINK, CHIMERAL, ORBITINE, QUASIMET |
+
+HI5 SUB, KICK, SNARE and PERC, and OHMDRIFT, PRESSURN, PRISMASH and GLASSEL, are the original engine's pure
+two-operator FM, with everything above off. The kits keep these settings, and random sounds roll them too.
 
 ## Brick Pro: the sticks
 

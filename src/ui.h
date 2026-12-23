@@ -12,7 +12,8 @@ enum {
     BTN_COUNT
 };
 
-enum { PAGE_PATTERN, PAGE_MIX, PAGE_SYNTH, PAGE_FX, PAGE_SONG, PAGE_COUNT };
+enum { PAGE_PATTERN, PAGE_MIX, PAGE_SYNTH, PAGE_FX, PAGE_SONG, PAGE_PLAY, PAGE_COUNT };
+void ui_synth_full(int on); /* the SYNTH page: every setting, or the seven that matter most (as it starts) */
 
 /* Set by the platform to serialise UI edits against the audio callback. */
 extern void (*ui_lock)(void);

@@ -44,7 +44,7 @@ void (*ui_unlock)(void) = nop;
 
 static const uint32_t vcol[NV] = {0xff465a, 0xffa028, 0xfae63c, 0x3cdca0, 0x50aaff};
 static const char *const row_names[NROW] = {"HIT", "STUT", "GLCH"};
-static const char *const page_names[PAGE_COUNT] = {"PATTERN", "MIX", "SYNTH", "FX", "SONG"};
+static const char *const page_names[PAGE_COUNT] = {"PATTERN", "MIX", "SYNTH", "FX", "SONG", "PLAY"};
 
 static int page;
 static int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c;
@@ -91,6 +91,18 @@ static struct { /* the lane as it was before B took a hit off it, given back whe
     Cell cell[NROW];
     StepLanes st;
 } b_was;
+/* the SYNTH page as it starts: seven settings a voice, by what they do. -1 is the ready-made sound; R2 + Y shows all */
+#define NMACRO 7
+static const struct { const char *name; int fm, hat; } macros[NMACRO] = {
+    {"SOUND", -1, H_SAMPLE},    {"PITCH", P_TUNE, H_PITCH},           {"BRIGHT", P_INDEX, H_TONE},
+    {"LENGTH", P_DECAY, P_DECAY}, {"GRAINS", NPARAM + FX_MICRO, H_LOOP}, {"KEYS", NPARAM + FX_CLICK, NPARAM + HX_SHINE},
+    {"CHAOS", P_GLITCH, P_GLITCH}};
+static int syn_full, syn_m;
+/* the PLAY page: the pads latched by SELECT, how lit each is on the screen */
+static int pf_latch;
+static float pf_lit[NPERF], pf_spin;
+static const char *const perf_names[NPERF] = {"TRADE", "LIMP", "MIRROR", "SPILL", "KEYS", "MELT", "SHATTER", "SWAP"};
+static const int perf_btn[NPERF] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y};
 static int syn_snd[NFM]; /* the ready-made sound last loaded into each voice */
 static int stick_slot = -1; /* the FX slot the Brick Pro's right stick plays, or -1 */
 static const UpdateStatus *upd;
@@ -133,6 +145,7 @@ void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void)) { aud_toggle
 static void update_fx(void);
 int ui_page(void) { return page; }
 void ui_set_page(int p) { page = p, sp_open = 0; }
+void ui_synth_full(int on) { syn_full = on; }
 
 int ui_take_changed(void)
 {
@@ -147,10 +160,20 @@ static int wrap(int x, int n) { return (x % n + n) % n; }
 
 static int is_dpad(int b) { return b <= BTN_RIGHT; }
 
+static int perf_held(void)
+{
+    int on = 0;
+    if (page == PAGE_PLAY && !upd_open && !aud_up() && !held[BTN_R2])
+        for (int i = 0; i < NPERF; i++)
+            on |= held[perf_btn[i]] << i;
+    return on;
+}
+
 /* d-pad directions double as FX slot indices. The Brick Pro's right stick
  * holds a slot too; of the buffer effects, R2's d-pad wins over it. */
 static void update_fx(void)
 {
+    live.perf = perf_held() | pf_latch;
     live.fx_src = -1;
     for (int sl = 0; sl < NFXSLOT; sl++)
         live.fx_held[sl] = !upd_open && !aud_up() && ((held[BTN_R2] && held[sl]) || sl == stick_slot);
@@ -234,8 +257,6 @@ void ui_randomize_sounds(void)
             int lo = param_def(v, p)->min, hi = param_max(v, p);
             *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
         }
-    for (int v = 0; v < NFM; v++) /* drums first: three in four without an ATTACK, the rest a short one */
-        song.fm_x[v][FX_ATTACK] = rand() % 4 ? 0 : rand() % 61;
     live.cur_kit = -1; /* the sounds are no longer the kit's */
     changed = 1;
     ui_unlock();
@@ -688,12 +709,34 @@ static void sound_step(int dir)
         say("THE HAT'S SOUNDS ARE ITS SAMPLES");
         return;
     }
+    if (fm_sound_now(syn_v) >= 0)
+        syn_snd[syn_v] = fm_sound_now(syn_v);
     syn_snd[syn_v] = wrap(syn_snd[syn_v] + dir, NSOUND);
     fm_sound_load(syn_v, syn_snd[syn_v]);
     if (!live.playing)
         engine_audition(syn_v);
     changed = 1;
     say("%s  %d/%d  %s", voice_names[syn_v], syn_snd[syn_v] + 1, NSOUND, fm_sound_name(syn_v, syn_snd[syn_v]));
+}
+
+/* the setting under the SYNTH page's cursor: a param, or -1 for the ready-made sound */
+static int syn_at(void) { return syn_full ? syn_p : syn_v == V_HAT ? macros[syn_m].hat : macros[syn_m].fm; }
+
+static void play_button(int b, int repeats)
+{
+    static int nextv;
+    if (repeats)
+        return;
+    if (b == BTN_SELECT) { /* what is held stays on; with nothing held, all let go */
+        int on = perf_held();
+        pf_latch = on ? pf_latch ^ on : 0;
+        say(pf_latch ? "PADS STAY ON" : "PADS LET GO");
+    }
+    else if (!is_dpad(b) && !live.playing) { /* stopped, the sound pads play the drums one after another */
+        live.perf = perf_held() | pf_latch;
+        engine_audition(nextv);
+        nextv = (nextv + 1) % NV;
+    }
 }
 
 static void action(int b, int repeats)
@@ -728,6 +771,15 @@ static void action(int b, int repeats)
         return;
     }
     b_was.ok = 0;
+    if (page == PAGE_PLAY && b != BTN_L1 && b != BTN_R1 && b != BTN_START && b != BTN_MENU) {
+        play_button(b, repeats);
+        return;
+    }
+    if (page == PAGE_SYNTH && held[BTN_R2] && b == BTN_Y) {
+        if (!repeats)
+            syn_full = !syn_full, say(syn_full ? "EVERY SETTING" : "SIMPLE");
+        return;
+    }
     if (page == PAGE_SYNTH && held[BTN_R2] && (b == BTN_A || b == BTN_B)) {
         if (!repeats)
             sound_step(b == BTN_A ? 1 : -1);
@@ -837,17 +889,34 @@ static void action(int b, int repeats)
     }
     else {
         switch (b) {
-        case BTN_UP: syn_p = wrap(syn_p - 1, nparam(syn_v)); break;
-        case BTN_DOWN: syn_p = wrap(syn_p + 1, nparam(syn_v)); break;
+        case BTN_UP:
+        case BTN_DOWN:
+            if (syn_full)
+                syn_p = wrap(syn_p + (b == BTN_DOWN ? 1 : -1), nparam(syn_v));
+            else
+                syn_m = wrap(syn_m + (b == BTN_DOWN ? 1 : -1), NMACRO);
+            break;
         case BTN_LEFT:
         case BTN_RIGHT:
             syn_v = wrap(syn_v + (b == BTN_RIGHT ? 1 : -1), NV);
             if (syn_p >= nparam(syn_v))
                 syn_p = nparam(syn_v) - 1;
             break;
-        case BTN_B: adjust_param(syn_v, syn_p, -1, repeats); break; /* X up, B down (held: they keep going) */
-        case BTN_X: adjust_param(syn_v, syn_p, +1, repeats); break;
-        case BTN_Y: if (!repeats) dice_param(syn_v, syn_p); break; /* the dice */
+        case BTN_B: /* X up, B down (held: they keep going) */
+        case BTN_X:
+            if (syn_at() < 0)
+                sound_step(b == BTN_X ? 1 : -1);
+            else
+                adjust_param(syn_v, syn_at(), b == BTN_X ? 1 : -1, repeats);
+            break;
+        case BTN_Y: /* the dice */
+            if (repeats)
+                break;
+            if (syn_at() < 0)
+                sound_step(1 + rand() % (NSOUND - 1));
+            else
+                dice_param(syn_v, syn_at());
+            break;
         case BTN_A: engine_audition(syn_v); break;
         }
     }
@@ -1040,6 +1109,9 @@ void ui_tick(int ms)
         step_erase();
         ui_unlock();
     }
+    for (int i = 0; i < NPERF; i++)
+        pf_lit[i] += ((live.perf >> i & 1) - pf_lit[i]) * (1.f - expf(-ms / 50.f));
+    pf_spin += ms * 0.0018f;
     float k = expf(-ms / 120.f);
     for (int v = 0; v <= NV; v++) {
         float m = live.meter[v];
@@ -1111,13 +1183,13 @@ static void draw_header(void)
 
     int x = 76;
     for (int p = 0; p < PAGE_COUNT; p++) {
-        int w = gfx_text_w(page_names[p], FONT_SMALL) + 18;
+        int w = gfx_text_w(page_names[p], FONT_SMALL) + 12;
         if (p == page)
             gfx_fill(x, 10, w, 24, C_ACCENT);
         else
             gfx_rect(x, 10, w, 24, 1, C_LINE);
-        gfx_text(x + 9, 11, page_names[p], p == page ? 0xffffff : C_DIM, FONT_SMALL);
-        x += w + 6;
+        gfx_text(x + 6, 11, page_names[p], p == page ? 0xffffff : C_DIM, FONT_SMALL);
+        x += w + 4;
     }
 
     char bpm[16];
@@ -1133,6 +1205,8 @@ static void draw_header(void)
         badge(&bx, ss->leading ? "LEAD" : ss->have_leader ? "FOLLOW" : "SYNC", linked ? 0x50aaff : C_PANEL2,
               linked ? 0x000000 : C_DIM);
     }
+    if (pf_latch && page != PAGE_PLAY)
+        badge(&bx, "PADS", 0xffe650, 0x000000);
     if (song.song_mode) {
         /* song mode: the chain step and slot that are playing */
         char s[16];
@@ -1165,12 +1239,13 @@ static void draw_footer(void)
         "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP B+START:STEPS",
         "<>:VOICE ^v:ADJUST A:NEXT ROW Y:MUTE X:SOLO",
 #ifdef HI5_BRICKPRO
-        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION R2+A/B:SOUND HOME:RANDOM",
+        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:ALL HOME:RANDOM",
 #else
-        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION R2+A/B:SOUND SWITCH:RANDOM",
+        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:ALL SWITCH:RANDOM",
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
+        "HOLD THE PADS, ANY TOGETHER  SELECT:KEEP / LET GO",
     };
     const char *hint = hints[page];
     if (page == PAGE_PATTERN && song.st.seq[pat_v])
@@ -1483,9 +1558,89 @@ static void draw_mix(void)
     }
 }
 
+static void draw_synth_simple(void)
+{
+    const int y0 = BODY_Y + 24, rh = (FOOTER_Y - 2 - y0) / NMACRO;
+    for (int v = 0; v < NV; v++)
+        for (int m = 0; m < NMACRO; m++) {
+            int p = v == V_HAT ? macros[m].hat : macros[m].fm;
+            int x = v * 128 + 3, y = y0 + m * rh, w = 122, h = rh - 4, sel = v == syn_v && m == syn_m;
+            gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.2f) : C_PANEL);
+            if (sel)
+                gfx_rect(x, y, w, h, 2, vcol[v]);
+            const char *name = v == V_HAT && p == NPARAM + HX_SHINE ? "SHINE" : v == V_HAT && p == H_LOOP ? "LOOP" : macros[m].name;
+            char s[16];
+            float t;
+            int lo = 0;
+            if (p < 0) { /* the ready-made sound: its name across, eight dots */
+                int now = fm_sound_now(v);
+                snprintf(s, sizeof s, "%s", now < 0 ? "OWN SOUND" : fm_sound_name(v, now));
+                gfx_text(x + 6, y + 2, s, sel ? vcol[v] : C_TEXT, FONT_SMALL);
+                for (int i = 0; i < NSOUND; i++)
+                    gfx_disc(x + 12 + i * 14, y + h - 12, i == now ? 5.f : 2.5f, i == now ? vcol[v] : C_LINE);
+                continue;
+            }
+            param_format(v, p, s, sizeof s);
+            gfx_text(x + 6, y + 2, name, sel ? vcol[v] : C_DIM, FONT_SMALL);
+            gfx_text(x + w - 6 - gfx_text_w(s, FONT_SMALL), y + 2, s, C_TEXT, FONT_SMALL);
+            lo = param_def(v, p)->min;
+            int hi = param_max(v, p), bx = x + 6, bw = w - 12, by = y + h - 18, bh = 12;
+            t = hi > lo ? (float)(*param_ptr(v, p) - lo) / (hi - lo) : 0.f;
+            gfx_fill(bx, by, bw, bh, C_LINE);
+            /* brighter as the voice sounds */
+            uint32_t c = gfx_mix(gfx_mix(C_LINE, vcol[v], 0.65f), vcol[v], flash[v]);
+            if (lo < 0) {
+                int mid = bx + bw / 2, end = bx + (int)(bw * t);
+                gfx_fill(end < mid ? end : mid, by, abs(end - mid) + 2, bh, c);
+            }
+            else
+                gfx_fill(bx, by, (int)(bw * t), bh, c);
+        }
+}
+
+/* the PLAY page: the pads where the buttons are, each a shape that opens and turns while it is on, the mix between
+ * them, and the drums along the bottom */
+static void draw_play(void)
+{
+    static const int px[NPERF] = {160, 160, 66, 254, 574, 480, 480, 386};
+    static const int py[NPERF] = {126, 310, 218, 218, 218, 310, 126, 218};
+    static const int petals[NPERF] = {5, 3, 2, 9, 12, 4, 7, 6};
+    static const uint32_t col[NPERF] = {0x3cdcc8, 0xffa03c, 0x50aaff, 0xff5078, 0xf0f0ff, 0xc850ff, 0x8cf0ff, 0xffe650};
+    static const char *const key[NPERF] = {"", "", "", "", "A", "B", "X", "Y"};
+    vis_spectrum(BODY_Y, 398, C_BG);
+    float loud = vis_level(VIS_MIX);
+    for (int i = 0; i < NPERF; i++) {
+        int on = live.perf >> i & 1;
+        float a = pf_lit[i], r = 40.f + 4.f * a;
+        gfx_disc(px[i], py[i], r + 4.f, gfx_mix(C_PANEL2, col[i], 0.55f * a));
+        gfx_ring(px[i], py[i], r + 4.f, 2.f, gfx_mix(C_LINE, col[i], 0.35f + 0.65f * a));
+        if (a > 0.05f)
+            vis_petals(px[i], py[i], r + 6.f, r + 14.f + 14.f * loud, petals[i], a, pf_spin * (i & 1 ? -1.f : 1.f), col[i]);
+        if (pf_latch >> i & 1)
+            gfx_fill(px[i] - 10, py[i] + 24, 20, 4, col[i]);
+        uint32_t tc = on ? 0xffffff : gfx_mix(C_TEXT, col[i], 0.4f);
+        text_c(px[i], py[i] - 11, perf_names[i], tc, FONT_SMALL);
+        if (key[i][0])
+            text_c(px[i], py[i] - 34, key[i], on ? 0xffffff : C_DIM, FONT_SMALL);
+    }
+    text_c(160, 207, "BEAT", C_DIM, FONT_SMALL);
+    text_c(480, 207, "SOUND", C_DIM, FONT_SMALL);
+    vis_ring(VIS_MIX, 320, 310, 26.f, 14.f, C_ACCENT, 2.f);
+    for (int v = 0; v < NV; v++) {
+        int x = v * 128 + 3, y = 402;
+        gfx_fill(x, y, 122, FOOTER_Y - 4 - y, gfx_mix(C_PANEL, vcol[v], 0.75f * flash[v]));
+        gfx_fill(x, y, 122, 3, vcol[v]);
+        text_c(x + 61, y + 10, voice_names[v], voice_active(v) ? C_TEXT : C_DIM, FONT_SMALL);
+    }
+}
+
 static void draw_synth(void)
 {
     draw_voice_headers(syn_v);
+    if (!syn_full) {
+        draw_synth_simple();
+        return;
+    }
     const int y0 = BODY_Y + 24;
     for (int v = 0; v < NV; v++) {
         int np = nparam(v), rh = (FOOTER_Y - 2 - y0) / np;
@@ -1496,7 +1651,7 @@ static void draw_synth(void)
             gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.15f) : C_PANEL);
             if (sel)
                 gfx_rect(x, y, w, h, 2, vcol[v]);
-            int ty = np > NPARAM + NHATX ? y - 2 : y + 1; /* the FM voices' 15 rows sit closer */
+            int ty = np > NPARAM + NHATX ? y - 2 : y + 1; /* the FM voices' 16 rows sit closer */
             gfx_text(x + 5, ty, d->name, sel ? vcol[v] : C_DIM, FONT_SMALL);
             char s[16];
             param_format(v, p, s, sizeof s);
@@ -1782,6 +1937,8 @@ void ui_draw(uint32_t *fb)
         draw_song();
     else if (page == PAGE_SYNTH)
         draw_synth();
+    else if (page == PAGE_PLAY)
+        draw_play();
     else
         draw_fx();
     draw_steppop();
@@ -1805,8 +1962,8 @@ void ui_draw_loading(uint32_t *fb, const char *msg)
  * on one channel (any channel is heard). The voice settings act on the voice
  * CC 2 chooses (SUB, KICK, SNARE, PERC, HAT). The numbers are ones MIDI
  * leaves free, in blocks: 14-24 the voice's params (in the order of its page;
- * the last two the hat's RESO and SHINE or an FM voice's ALGO and RATIO2; 31, 118, 119
- * and 3 its other FM extras), 25-30 its mixer strip, 85-90 the tempo and
+ * the last two the hat's RESO and SHINE or an FM voice's ALGO and RATIO2; 31, 118, 119,
+ * 3 and 9 its other FM extras), 25-30 its mixer strip, 85-90 the tempo and
  * bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
  * the kit. A CC's 0-127 spans the setting's range; an on / off is on from 64. */
 enum { CCK_VOICE, CCK_PARAM, CCK_LEVEL, CCK_PAN, CCK_DRIVE, CCK_SEND, CCK_MUTE, CCK_SOLO, CCK_BPM, CCK_MASTER,
@@ -1819,7 +1976,7 @@ static const CcMap cc_map[] = {
     {14, CCK_PARAM, 0, 0},  {15, CCK_PARAM, 1, 0},  {16, CCK_PARAM, 2, 0},  {17, CCK_PARAM, 3, 0},
     {18, CCK_PARAM, 4, 0},  {19, CCK_PARAM, 5, 0},  {20, CCK_PARAM, 6, 0},  {21, CCK_PARAM, 7, 0},
     {22, CCK_PARAM, 8, 0},  {23, CCK_PARAM, 9, 0},  {24, CCK_PARAM, 10, 0},
-    {31, CCK_PARAM, 11, 0}, {118, CCK_PARAM, 12, 0}, {119, CCK_PARAM, 13, 0}, {3, CCK_PARAM, 14, 0}, /* FM only */
+    {31, CCK_PARAM, 11, 0}, {118, CCK_PARAM, 12, 0}, {119, CCK_PARAM, 13, 0}, {3, CCK_PARAM, 14, 0}, {9, CCK_PARAM, 15, 0}, /* FM only */
     {25, CCK_LEVEL, 0, 0},  {26, CCK_PAN, 0, 0},    {27, CCK_DRIVE, 0, 0},  {28, CCK_SEND, 0, 0},
     {29, CCK_MUTE, 0, 0},   {30, CCK_SOLO, 0, 0},
     {85, CCK_BPM, 0, 0},    {86, CCK_MASTER, 0, 0}, {87, CCK_MDRIVE, 0, 0}, {88, CCK_VTYPE, 0, 0},
