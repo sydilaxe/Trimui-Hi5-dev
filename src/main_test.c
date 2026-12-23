@@ -3,9 +3,11 @@
  *
  * usage: hi5_test OUTDIR [SAMPLE_DIR] */
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1122,6 +1124,30 @@ static void test_steps(const char *out, uint32_t *fb)
     kept &= song_load(path) && song.st.seq[V_HAT] && song.cell[V_HAT][ROW_HIT].steps == 32 && song.cell[V_HAT][ROW_HIT].hits == 2 &&
             song.st.lock[V_HAT][31].skip == 25 && song.slot_st[2].seq[V_HAT] && song.fm_x[V_SUB][FX_ALGO] == ALG_RING &&
             song.fm_x[V_SUB][FX_MDEC] == -20;
+    { /* a full card (every write to a file fails): the save says so and leaves the old song, and no .tmp */
+        char full[256], tmp[264];
+        snprintf(full, sizeof full, "%s/full.sav", out), snprintf(tmp, sizeof tmp, "%s.tmp", full);
+        static Song was;
+        was = song;
+        int before = song_save(full);
+        struct rlimit lim, none;
+        fflush(stdout);
+        signal(SIGXFSZ, SIG_IGN);
+        getrlimit(RLIMIT_FSIZE, &lim);
+        none = lim, none.rlim_cur = 0;
+        song.fm_x[V_SUB][FX_MDEC] = 33;
+        setrlimit(RLIMIT_FSIZE, &none);
+        int refused = !song_save(full);
+        setrlimit(RLIMIT_FSIZE, &lim);
+        int left = access(tmp, F_OK) == 0;
+        song_default();
+        int same = song_load(full) && song.fm_x[V_SUB][FX_MDEC] == -20;
+        song.fm_x[V_SUB][FX_MDEC] = 33;
+        int again = song_save(full) && song_load(full) && song.fm_x[V_SUB][FX_MDEC] == 33;
+        printf("save on a full card: refused %d, the old song kept %d, nothing left behind %d, saved with room again %d (want 1: %d)\n",
+               refused, same, !left, again, before && refused && same && !left && again);
+        song = was;
+    }
     song.magic = 0x4849350cu;
     snprintf(path, sizeof path, "%s/v13.sav", out);
     FILE *sf = fopen(path, "wb");

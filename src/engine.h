@@ -333,7 +333,10 @@ int cell_step_bit(int v, int r, int step);
 int cell_step_flip(int v, int r, int step);      /* on / off: its new state (off: a HIT step's locks cleared) */
 int cell_step_set(int v, int r, int step);       /* set (left set if it is): its bit */
 void song_default(void);
-int song_save(const char *path);
+/* 1, or 0 with errno: the file that was there stays as it was. Waits until the card has it (a power cut leaves the old
+ * song or the new one), which can take a while: not on a thread that plays or draws */
+int song_write(const Song *s, const char *path);
+int song_save(const char *path); /* the song now */
 int song_load(const char *path);
 int samples_load_dir(const char *dir);
 const char *sweep_rate_name(int i);
