@@ -582,6 +582,8 @@ typedef struct {
     int g_walk;
     int journey, jr_cd;         /* live.journey, as it was hit; samples to the next one held */
     float jr_held;
+    int weave, g_n;             /* the PLAY page's timbre (from 1): how its core and its grains drive each other; the grains so far */
+    float wd, g_fb, g_sw, g_gate, g_hold; /* its depth; what a grain adds to the feedback, to the resonance; its holes; its noise */
     int whole;                  /* SUB: MICRO leaves the low end running */
     float ck, ck_env, ck_k, ck_body, ck_bodyk; /* CLICK: its level; the strike's decay and the key's */
     uint32_t ck_p1, ck_p2, ck_i1, ck_i2;       /* the key: one sine bent by another */
@@ -602,6 +604,8 @@ typedef struct {
 
 static Voice vox[NV];
 static float gain_cur[NV];
+#define WEAVE_N 4096
+static float weave_buf[NV][WEAVE_N]; /* the timbres' short delays */
 static float sps; /* samples per 16th step */
 static double step_phase, clock_steps, sync_rate = 1.0;
 static int next_step;
@@ -699,6 +703,7 @@ static void fm_start(Voice *o, int v, const int *P, const int *X, int glitch, fl
     o->g_cd = 0;
     o->g_env = o->g_mul = o->g_ix = o->g_rat = 1.f;
     o->g_c = 0.f, o->g_walk = 0;
+    o->g_n = 0, o->g_fb = 0.f, o->g_sw = o->g_gate = 1.f, o->g_hold = 0.f;
     o->g_wild = P[P_GLITCH] / 100.f;
     o->ck = X[FX_CLICK] / 100.f;
     o->whole = v == V_SUB;
@@ -815,32 +820,24 @@ const char *timb_name(int id)
         "PRISMATE", "LACUNE", "STATICLE", "AURORAL"};
     return id >= 0 && id < NTIMB ? names[id] : "";
 }
+/* what each sets up; the rest is weave_grain, weave_ctl and weave_fx. The note is never moved */
 static void timb_sound(int v, int id, int k, int *P, int *X)
 {
-    static int count[NV];
-    int n = count[v]++ & 0xffff, low = v <= V_KICK;
-    if (v == V_HAT) { /* the same on a sample: loop, pitch, tone, decay */
-        static const signed char h[NTIMB][4] = {{18, 12, 15, 10}, {9, -5, 0, 12}, {40, 4, -10, 25}, {6, 0, 10, -8}, {30, -12, -25, 20},
-            {4, -7, 0, 6}, {3, 2, 5, 14}, {24, 0, 0, 14}, {14, 7, 5, 8}, {11, 9, -15, 16}, {2, 0, 20, 4}, {20, 5, -5, 28}};
-        P[H_LOOP] = h[id][0] + (id == 7 || id == 8 ? n * k % 12 : 0);
-        P[H_PITCH] += h[id][1] * (k + 1) / 2 + (id == 7 ? (n % 8 < 4 ? n % 8 : 8 - n % 8) * k : 0);
-        P[H_TONE] += h[id][2] * k / 2, P[P_DECAY] += h[id][3] * k / 2;
+    /*                                GLI FER NAC TIK THR VOL SIL OXB PRI LAC STA AUR */
+    static const unsigned char loop[NTIMB] = {14, 9, 5, 12, 26, 7, 3, 22, 16, 11, 4, 30}; /* on a sample: the grain is its loop */
+    static const struct { signed char algo, r2, micro, cw, mw, mdec, index, fb, dec; } t[NTIMB] = {
+        {ALG_GLASS, 12, 5, 0, 0, 15, 6, 0, 16}, {ALG_METAL, 12, 6, 0, 0, 10, 8, 0, 8}, {0, 0, 8, 0, WAVE_TRI, 30, 4, 0, 14},
+        {ALG_PAIR, 6, 4, 0, 0, -30, 10, 0, 4}, {ALG_STACK, 2, 3, 0, WAVE_TRI, 40, 20, 10, 16}, {ALG_LOOP, 6, 3, 0, 0, 25, 16, 15, 6},
+        {0, 0, 10, WAVE_TRI, 0, 30, 20, 0, 12}, {0, 0, 3, WAVE_HALF, WAVE_TRI, 40, 20, 5, 14}, {ALG_PAIR, 9, 5, 0, 0, 20, 14, 0, 12},
+        {ALG_RING, 9, 4, WAVE_TRI, 0, 30, 6, 0, 12}, {ALG_SH, 12, 7, 0, 0, 10, 20, 5, 4}, {ALG_RESO, 10, 2, 0, 0, 40, 4, 0, 20}};
+    if (v == V_HAT) {
+        P[H_LOOP] = loop[id], P[P_DECAY] += 3 + t[id].dec * (k + 1) / 4;
         return;
     }
-    switch (id) {
-    case 0: X[FX_ALGO] = ALG_GLASS, X[FX_RATIO2] = 9 + 2 * k, P[P_DECAY] += 8 * k, X[FX_MDEC] = 15; break;
-    case 1: X[FX_ALGO] = ALG_METAL, X[FX_RATIO2] = 11 + k, P[P_FEEDBK] += 15 * k, P[P_DECAY] += 4 * k; break;
-    case 2: X[FX_CWAVE] = WAVE_HALF, X[FX_MWAVE] = WAVE_TRI, P[P_INDEX] += 12 * k, X[FX_MDEC] = 20 + 15 * k, P[P_DECAY] += 8 * k; break;
-    case 3: X[FX_CLICK] = 40 + 20 * k, X[FX_MICRO] = 2 + k, X[FX_MDEC] = -20 * k; break;
-    case 4: X[FX_ALGO] = ALG_STACK, X[FX_RATIO2] = 1 + k, P[P_TUNE] -= low ? 2 * k : 5 * k, P[P_DECAY] += 9 * k, P[P_INDEX] += 8 * k; break;
-    case 5: X[FX_ALGO] = ALG_LOOP, X[FX_RATIO2] = 5 + k, P[P_FEEDBK] += 25 * k, P[P_INDEX] += 10 * k; break;
-    case 6: X[FX_MICRO] = 7 + k, P[P_INDEX] += 10 * k, P[P_DECAY] += 5 * k; break;
-    case 7: P[P_TUNE] += (n % 8 < 4 ? n % 8 : 8 - n % 8) * k * (low ? 1 : 2), P[P_SWEEP] += 10 * k, X[FX_MWAVE] = WAVE_SAW; break;
-    case 8: X[FX_ALGO] = ALG_PAIR, X[FX_RATIO2] = 3 + n * 5 % (4 + 4 * k), P[P_INDEX] += 8 * k, P[P_DECAY] += 5 * k; break;
-    case 9: X[FX_ALGO] = ALG_RING, X[FX_RATIO2] = 7 + 2 * k, X[FX_CWAVE] = WAVE_TRI, P[P_DECAY] += 7 * k; break;
-    case 10: X[FX_ALGO] = ALG_SH, X[FX_RATIO2] = 10 + 3 * k, P[P_INDEX] += 14 * k, X[FX_CLICK] = 20 * k; break;
-    default: X[FX_ALGO] = ALG_RESO, X[FX_RATIO2] = 6 + (n % 12 < 6 ? n % 12 : 12 - n % 12) * k, P[P_DECAY] += 9 * k, X[FX_MDEC] = 30; break;
-    }
+    X[FX_ALGO] = t[id].algo, X[FX_RATIO2] = t[id].r2, X[FX_MICRO] = t[id].micro + k - 1;
+    X[FX_CWAVE] = t[id].cw, X[FX_MWAVE] = t[id].mw, X[FX_MDEC] = t[id].mdec;
+    X[FX_CLICK] = id == 3 ? 40 + 20 * k : 0;
+    P[P_INDEX] += t[id].index, P[P_FEEDBK] += t[id].fb, P[P_DECAY] += t[id].dec * (k + 1) / 4;
 }
 
 /* the PLAY page's textures, on a hit's copy of its settings */
@@ -988,6 +985,10 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     const int *P = song.param[v], *X = v == V_HAT ? NULL : song.fm_x[v];
     int pp[NPARAM], px[NFMX];
     o->journey = live.journey[v];
+    int weave = live.worn[v] & 255;
+    if (weave != o->weave)
+        memset(weave_buf[v], 0, sizeof weave_buf[v]), o->weave = weave;
+    o->wd = 0.25f * (1 + clampi(live.worn[v] >> 8, 1, 3)); /* 0.5, 0.75, 1 by its rank */
     if (live.perf >> PF_KEYS || live.worn[v]) {
         memcpy(pp, P, sizeof pp);
         if (X)
@@ -1066,7 +1067,7 @@ static const InMod in_none = {0, 0, 1.f, 1.f, 0.f, 0.f};
 static float fm_ext(Voice *o, const InMod *im)
 {
     float ix = o->ieff * im->ix, c, m, m2 = 0.f;
-    uint32_t fb = pm_u32((o->fb + im->fb) * o->prevm * PM_SCALE);
+    uint32_t fb = pm_u32((o->fb + im->fb + o->g_fb) * o->prevm * PM_SCALE);
     uint32_t pc = o->phc + im->pm_c, pm = o->phm + im->pm_m;
     const float *cw = o->cw, *mw = o->mw;
     switch (o->algo) {
@@ -1109,7 +1110,7 @@ static float fm_ext(Voice *o, const InMod *im)
     case ALG_GLASS: { /* the envelope is squared and more for the higher partials, so they ring out first */
         o->prevm = m = wave_u32(mw, pm + fb);
         uint32_t p = pm_u32(ix * 0.6f * m) + im->pm_c;
-        float e = o->env, e2 = e * e;
+        float e = o->weave == 1 ? o->g_env : o->env, e2 = e * e; /* (GLIMM: each grain strikes the bar again) */
         c = 0.5f * wave_u32(cw, o->phc + p) + 0.42f * e * wave_u32(cw, o->ph2 + p) +
             0.3f * e2 * wave_u32(cw, o->ph3 + p) + 0.22f * e2 * e * wave_u32(cw, o->ph4 + p);
         break;
@@ -1118,7 +1119,7 @@ static float fm_ext(Voice *o, const InMod *im)
                       * fundamental under it stays whole */
         o->prevm = m = wave_u32(mw, pm + fb);
         float ph = pc * (1.f / 4294967296.f), top = 0.45f * 4294967296.f / ((float)o->inc_c + 1.f);
-        float rr = fminf(o->ratio2 * (1.f + 0.6f * ix * (1.f / PM_SCALE)), top);
+        float rr = fminf(o->ratio2 * o->g_sw * (1.f + 0.6f * ix * (1.f / PM_SCALE)), top);
         float win = 1.f - ph;
         c = 0.6f * wave_u32(cw, pc) + 0.6f * win * sin_u32(pm_u32(ph * rr * 4294967296.f) + pm_u32(ix * 0.25f * m * win * ph * 4.f));
         break;
@@ -1132,6 +1133,166 @@ static float fm_ext(Voice *o, const InMod *im)
     o->ph3 += o->inc3;
     o->ph4 += o->inc4;
     return c;
+}
+
+/* The PLAY page's timbres: the FM core and its grains, wired to each other. Here the core makes the next grain: how long it
+ * is, and what it starts from */
+static void weave_grain(Voice *o)
+{
+    float m = o->prevm, c = o->g_c, d = o->wd, len = 1.f;
+    int n = ++o->g_n;
+    o->g_mul = o->g_rat = 1.f; /* the note stays, and so does the modulator's */
+    switch (o->weave) {
+    case 1: len = 1.4f - 0.8f * d * m; break;                /* GLIMM: the modulator's swing says when the bar is struck again */
+    case 3: {                                                /* NACREON: a grain a cycle: the note is the grains, the core a vowel in them */
+        float cycle = sr / fmaxf(20.f, o->basef * exp2f(o->base_semi / 12.f));
+        len = cycle * (cycle < 48.f ? 2.f : 1.f) / o->micro;
+        if (!o->whole)
+            o->g_mul = 1.f + d * (0.6f + 2.4f * o->env);
+        break;
+    }
+    case 4: len = m > 0.f ? 0.5f : 1.f, o->phm += pm_u32(0.3f * d * c * PM_SCALE); break; /* TIKKERN: a key on the modulator's
+                                                              * upper half comes early, and each knocks the modulator on */
+    case 6:                                                  /* VOLTIC: each grain shorter and hotter, till the carrier arcs over */
+        if (n > 9 || (n > 3 && c > 0.8f))
+            o->g_n = n = 0;
+        len = 1.f / (1.f + 0.35f * d * n);
+        break;
+    case 7: len = 0.6f + 0.8f * fabsf(c), o->g_ix = 0.2f + 2.f * d * fabsf(m); break; /* SILTANE: the core weighs every speck */
+    case 9: o->g_rat = n % 3 == 1 ? 1.f + 0.5f * d : n % 3 ? 1.f - 0.5f * d : 1.f; break; /* PRISMATE: three grains, three angles */
+    case 11: o->g_hold = fnoise(), len = 0.4f + 1.3f * fabsf(m + o->g_hold) * 0.5f; break; /* STATICLE: noise and core share it out */
+    }
+    len *= o->g_cd;
+    o->g_cd = len < 24.f ? 24 : (int)len;
+    o->g_k = expf(-1.8f / o->g_cd);
+}
+/* and here the grain works on the core, all through its length (e 1 to 0.17 along it) */
+static void weave_ctl(Voice *o)
+{
+    float e = o->g_env, d = o->wd;
+    switch (o->weave) {
+    case 1: o->ieff *= 0.5f + 0.9f * d * e; break;
+    case 2: o->g_fb = 1.1f * d * e, o->ieff *= 1.2f - 0.5f * e; break;     /* FERRIL: a grain begins as a rasp, ends as a tone */
+    case 3: o->ieff *= 0.4f + d * o->env; break;
+    case 5: o->ieff *= 0.3f + 2.2f * d * (1.f - e); break;                 /* THRUMA: the growl opens as a grain dies */
+    case 6: o->g_fb = 0.10f * d * o->g_n; break;
+    case 8:                                                               /* OXBOW: every other grain is played backwards */
+        if (o->g_n & 1)
+            o->inc_c = 0u - o->inc_c;
+        break;
+    case 10: o->ieff *= 1.f + d * e; break;
+    case 11: o->ieff *= 0.3f + 1.8f * d * fabsf(o->g_hold); break;
+    case 12: o->g_sw = 1.f + d * (0.9f * (1.f - e) - 0.35f); break;        /* AURORAL: each grain draws the resonance open */
+    }
+}
+/* how loud the grain is there */
+static inline float weave_env(Voice *o)
+{
+    float e = o->g_env, d = o->wd;
+    if (o->weave == 3)
+        return 2.6f * e * (1.f - e) * 1.6f; /* a round one */
+    if (o->weave == 8 && o->g_n & 1)
+        return 1.165f - e;
+    if (o->weave == 10) { /* LACUNE: the modulator cuts holes in it */
+        o->g_gate += ((o->prevm > 0.2f - 0.6f * e ? 1.f : 1.f - d) - o->g_gate) * 0.03f;
+        return e * o->g_gate;
+    }
+    return e;
+}
+
+/* what goes with each: one small effect, moved by the same grain */
+static inline float weave_fx(Voice *o, int v, float y)
+{
+    static uint32_t at[NV], lfo[NV];
+    static float s[NV][6];
+    float *b = weave_buf[v], *z = s[v], e = o->g_env, d = o->wd, w = 0.f;
+    uint32_t p = at[v]++ & (WEAVE_N - 1);
+#define TAP(n) b[(p - (uint32_t)(n)) & (WEAVE_N - 1)]
+    b[p] = y;
+    switch (o->weave) {
+    case 1: /* two short resonances, as of a thin glass */
+        b[p] = y + 0.62f * TAP(97);
+        w = 0.72f * y + d * (0.30f * TAP(97) - 0.24f * TAP(61));
+        break;
+    case 2: /* folded over, harder at the grain's start */
+        w = sin_u32(pm_u32(0.25f * 4294967296.f * y * (1.f + 1.6f * d * e)));
+        w = 0.85f * w;
+        break;
+    case 3: { /* a slow phaser */
+        float g = 0.55f + 0.35f * sin_u32(lfo[v] += (uint32_t)(0.21f / sr * 4294967296.f)), x = y;
+        for (int i = 0; i < 4; i++) {
+            float q = x - g * z[i];
+            x = z[i] + g * q, z[i] = q;
+        }
+        w = 0.75f * y + 0.6f * d * x;
+        break;
+    }
+    case 4: /* the keys answered twice, close by */
+        w = y + d * (0.5f * TAP(0.031f * sr) - 0.34f * TAP(0.047f * sr));
+        break;
+    case 5: { /* a low-pass the grains push shut and let open */
+        float k = 0.03f + 0.45f * (1.f - e) * (1.f - 0.5f * d);
+        z[0] += (y - z[0]) * k, z[1] += (z[0] - z[1]) * k;
+        w = 0.35f * y + 0.95f * z[1];
+        break;
+    }
+    case 6: /* a loose contact */
+        if (!(p % (uint32_t)(0.005f * sr)))
+            z[0] = frand() < 0.28f * d ? 0.15f : 1.f;
+        z[1] += (z[0] - z[1]) * 0.04f;
+        w = softclip(1.5f * y) * z[1];
+        break;
+    case 7: /* smeared: the specks run together */
+        w = 0.6f * y + d * (0.34f * TAP(149) - 0.30f * TAP(353) + 0.26f * TAP(811) - 0.22f * TAP(1427) + 0.18f * TAP(2203));
+        break;
+    case 8: { /* a tape that is not quite steady */
+        float t = 420.f + 260.f * d * sin_u32(lfo[v] += (uint32_t)(3.7f / sr * 4294967296.f)), f = t - floorf(t);
+        w = 0.7f * y + 0.55f * (TAP((int)t) * (1.f - f) + TAP((int)t + 1) * f);
+        break;
+    }
+    case 9: { /* a comb that opens with the grain: light split in bands */
+        float t = 12.f + 150.f * (1.f - e), f = t - floorf(t);
+        w = 0.75f * y - 0.7f * d * (TAP((int)t) * (1.f - f) + TAP((int)t + 1) * f);
+        break;
+    }
+    case 10: /* rung by a wave half as high again, more as the grain goes hollow */
+        lfo[v] += v == V_HAT ? (uint32_t)(1900.f / sr * 4294967296.f) : o->inc_c + o->inc_c / 2;
+        w = y * (1.f - 0.6f * d * (1.f - e)) + 0.9f * d * (1.f - e) * y * sin_u32(lfo[v]);
+        break;
+    case 11: /* a memory losing bits as the grain ends */
+        if ((z[0] -= 1.f) <= 0.f) {
+            float q = exp2f(5.f + 3.f * e);
+            z[0] = 1.f + 9.f * d * (1.f - e), z[1] = floorf(y * q + 0.5f) / q;
+        }
+        w = z[1];
+        break;
+    default: /* a glow behind it: it goes round, darker each time */
+        z[0] += (TAP(0.071f * sr) - z[0]) * 0.2f;
+        b[p] = y + 0.58f * d * z[0];
+        w = 0.75f * y + 0.6f * d * z[0];
+        break;
+    }
+#undef TAP
+    if (o->whole) /* SUB keeps its bottom */
+        return 0.5f * (y + w);
+    /* as loud as the plain drum, about */
+    static const float up[2][NTIMB] = {{1.9f, 1.05f, 0.95f, 1.3f, 1.65f, 1.2f, 2.1f, 1.45f, 1.55f, 2.4f, 1.9f, 1.4f},
+        {1.2f, 0.7f, 1.2f, 1.1f, 2.7f, 2.9f, 1.25f, 1.4f, 1.2f, 1.2f, 1.25f, 0.9f}};
+    return softclip(w * up[v == V_HAT][(o->weave - 1) % NTIMB]);
+}
+
+/* the hat has no FM core: a pair of operators over its sample, the index from where its loop, the grain, is */
+static inline float weave_hat(Voice *o, float y)
+{
+    static const float f[NTIMB] = {5200.f, 730.f, 410.f, 1900.f, 160.f, 990.f, 3100.f, 620.f, 2300.f, 1300.f, 3700.f, 860.f};
+    int i = (o->weave - 1) % NTIMB;
+    float place = o->loop_on && o->rl > 0 ? fminf(1.f, fabsf(o->ph) / o->rl) : 1.f - o->env, d = o->wd;
+    o->g_env = 1.f - 0.83f * place;
+    o->phc += (uint32_t)(f[i] / sr * 4294967296.f);
+    o->phm += (uint32_t)(f[i] * (1.5f + 0.37f * i) / sr * 4294967296.f);
+    o->prevm = sin_u32(o->phm + pm_u32(0.35f * y * PM_SCALE)); /* the sample bends the modulator back */
+    float c = sin_u32(o->phc + pm_u32((0.3f + 1.6f * d * o->g_env) * o->prevm * PM_SCALE));
+    return y * (1.f - 0.55f * d) + 1.1f * d * y * c * (o->weave == 8 ? 1.f - 0.8f * o->g_env : 0.4f + 0.6f * o->g_env);
 }
 
 /* MICRO: each grain is made by the FM core as it stood when the last one ended: the modulator's swing there opens or
@@ -1154,7 +1315,7 @@ static void grain_next_fm(Voice *o, int first)
     }
     o->g_cd = len < 24.f ? 24 : (int)len;
     o->g_env = rest ? 0.f : 1.f;
-    o->g_k = first ? 1.f : expf(-1.8f / o->g_cd); /* the hit itself lands whole: the drum first, then its grains */
+    o->g_k = first && !o->weave ? 1.f : expf(-1.8f / o->g_cd); /* the hit itself lands whole: the drum first, then its grains */
     if (first)
         return;
     static const float walk[] = {1.f, 1.5f, 2.f, 2.5f, 3.f, 4.f, 5.f};
@@ -1176,6 +1337,8 @@ static void grain_next_fm(Voice *o, int first)
         o->ienv = open;
         o->ctl = 0;
     }
+    if (o->weave)
+        weave_grain(o);
     if (!rest && o->ck > 0.f)
         key_strike(o, 1.f);
 }
@@ -1197,6 +1360,8 @@ static inline float fm_tick(Voice *o, const InMod *im)
         if (o->micro) {
             o->ieff *= o->g_ix * (0.3f + 0.7f * o->g_env);
             o->inc_m = (uint32_t)(fminf(fm * o->g_rat, 0.49f) * 4294967296.f);
+            if (o->weave)
+                weave_ctl(o);
         }
         o->rinv = 1.f / fmaxf(o->ratio, 0.25f);
         if (o->ext) {
@@ -1216,7 +1381,7 @@ static inline float fm_tick(Voice *o, const InMod *im)
     if (o->ext)
         c = fm_ext(o, im);
     else {
-        float m = sin_u32(o->phm + (uint32_t)(int32_t)((o->fb + im->fb) * o->prevm * PM_SCALE) + (uint32_t)im->pm_m);
+        float m = sin_u32(o->phm + (uint32_t)(int32_t)((o->fb + im->fb + o->g_fb) * o->prevm * PM_SCALE) + (uint32_t)im->pm_m);
         o->prevm = m;
         c = sin_u32(o->phc + (uint32_t)(int64_t)(o->ieff * im->ix * m) + (uint32_t)im->pm_c);
     }
@@ -1228,7 +1393,7 @@ static inline float fm_tick(Voice *o, const InMod *im)
     if (o->micro) {
         o->g_c = c;
         if (!o->whole)
-            y *= o->g_env;
+            y *= o->weave ? weave_env(o) : o->g_env;
     }
     if (o->drive > 0.f)
         y = softclip(y * (1.f + o->drive)) * o->drive_norm;
@@ -2043,6 +2208,8 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
                 continue;
             const InMod *imv = vin ? &imx[v] : in_route == IN_ALL || in_route - IN_SUB == v ? &im : &in_none;
             float y = v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
+            if (o->weave)
+                y = weave_fx(o, v, v == V_HAT ? weave_hat(o, y) : y);
             if (o->journey)
                 y = journey_tick(o, y);
             y = y * o->vel * voice_level[v]; /* (in this order: it rounds as the Miyoo version does) */

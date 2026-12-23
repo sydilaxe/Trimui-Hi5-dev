@@ -30,6 +30,8 @@ int form_worn(int v);                /* live.worn for a drum */
 void form_draw(double t, const float flash[NV], const float rows[NV][NROW], const uint32_t col[NV], const int tex[NV], int held,
                const float open[NV]);
 #define FORM_X(v) (320 + ((v) - 2) * 120) /* where a drum's button is */
+/* a drum's button, in the shape its section has */
+void form_key(int v, float x, float y, uint32_t c, int down);
 void form_foot(int v, float *x, float *y); /* where a current from it goes in: the edge of its section */
 /* a current from one place to another, drawn with a drum's sound: a button into what it changes */
 void form_wire(float x0, float y0, float x1, float y1, int v, uint32_t c, float light);

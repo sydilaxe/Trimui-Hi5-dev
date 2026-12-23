@@ -35,8 +35,9 @@ Where the code comes from:
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: one
   sheet between a tide and a lotus, never quite either, in five sections, one a drum, each over its button, in the thumbs' order. Keep it simple and calm: what is done to a drum shows on
   its section, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
-  buttons, the beat and the engine; `perf_step`, `perf_spill`, `perf_sound`, `tex_sound`, `timb_sound` (the timbres to
-  collect, `live.worn`) and `journey_tick` in `src/engine.c` are what is heard.
+  buttons, the beat and the engine; `perf_step`, `perf_spill`, `perf_sound`, `tex_sound`, the timbres to collect
+  (`live.worn`: `timb_sound` sets one up, `weave_grain`, `weave_ctl` and `weave_hat` are how its FM core and its grains drive
+  each other, `weave_fx` the effect with it; none of them moves the note by steps) and `journey_tick` in `src/engine.c` are what is heard.
   They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.

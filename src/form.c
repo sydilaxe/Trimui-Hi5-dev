@@ -69,7 +69,9 @@ static const uint32_t water = 0x0d0d14;
 /* the dusky colours a section goes to while something is done to its drum */
 static const uint32_t dusky[NV] = {0x9a5cff, 0xe86c9a, 0x5cc8b8, 0x6c8cff, 0xc89aff};
 static float stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV], curl[NV];
-static float kind[NV][6]; /* how much of each shape, adding up to 1 */
+#define NSHAPE (1 + NTIMB)
+static float kind[NV][NSHAPE]; /* how much of each shape: the plain one, then the timbres' own; adding up to 1 */
+static float spin_;
 static float footx[NV], footy[NV];
 
 void form_foot(int v, float *x, float *y) { *x = footx[v], *y = footy[v]; }
@@ -81,16 +83,45 @@ static float hash(int a, int b)
     return ((h ^ (h >> 16)) & 0xffff) / 32768.f - 1.f;
 }
 
-/* how far a section swells out at f across it (0..1): a petal, a valve, a prism, a vessel, a waist, a spire */
+static float gon(int n, float a) /* a polygon, a corner at a = 0 */
+{
+    float w = 2.f * PI / n, r = a - floorf(a / w) * w - 0.5f * w;
+    return cosf(0.5f * w) / cosf(r);
+}
+/* the shapes, as a radius at an angle from pointing straight out: the plain round, then a timbre each. The button has all of
+ * it, the section the half that points away */
+static float radius(int k, float a)
+{
+    float s;
+    switch (k) {
+    case 1: s = fabsf(cosf(3.f * a)); return 0.80f + 0.40f * s * s * s;           /* GLIMM: a thin star */
+    case 2: return 1.22f * gon(4, a);                                              /* FERRIL: a plate on its corner */
+    case 3: return 0.96f + 0.16f * cosf(3.f * a);                                  /* NACREON: three soft lobes */
+    case 4: return cosf(8.f * a) > 0.f ? 1.12f : 0.88f;                            /* TIKKERN: teeth */
+    case 5: return 1.42f * gon(3, a);                                              /* THRUMA: a wedge */
+    case 6: s = acosf(cosf(5.f * a)) / PI; return 1.26f - 0.50f * s;               /* VOLTIC: five points */
+    case 7: return 1.02f + 0.05f * cosf(12.f * a);                                 /* SILTANE: round, all grains */
+    case 8: return 0.94f + 0.24f * cosf(2.f * a);                                  /* OXBOW: there and back */
+    case 9: return 1.14f * gon(6, a);                                              /* PRISMATE: six sides */
+    case 10: s = fabsf(cosf(2.f * a)); return s > 0.35f ? 1.12f : 0.84f;           /* LACUNE: four pieces */
+    case 11: return 1.f + 0.17f * hash((int)floorf(fabsf(a) * 3.5f + 0.5f), 5);    /* STATICLE: broken edges */
+    case 12: return 0.98f + 0.12f * cosf(5.f * a) + 0.07f * cosf(3.f * a + spin_); /* AURORAL: a slow curtain */
+    default: return 1.f;
+    }
+}
+static float drum_radius(int v, float a)
+{
+    float r = 0.f;
+    for (int i = 0; i < NSHAPE; i++)
+        if (kind[v][i] > 0.004f)
+            r += kind[v][i] * radius(i, a);
+    return r;
+}
+/* how far a section swells out at f across it (0..1) */
 static float swell(int v, float f)
 {
-    float in = fmaxf(0.f, sinf(PI * f)), e = fabsf(2.f * f - 1.f);
-    float w[6] = {powf(in, 0.8f) * (1.1f - 0.35f * e), powf(in, 0.25f) * 0.85f, 1.f - e, powf(in, 0.3f) * (0.45f + 0.65f * e * e),
-                  powf(in, 0.4f) * (0.35f + 0.65f * fabsf(cosf(PI * 2.f * f))), 1.15f * powf(1.f - e, 2.2f)};
-    float sum = 0.f;
-    for (int i = 0; i < 6; i++)
-        sum += w[i] * kind[v][i];
-    return sum;
+    float in = fmaxf(0.f, sinf(PI * f)), r = drum_radius(v, (f - 0.5f) * PI), r3 = r * r * r;
+    return powf(in, 0.7f) * (0.15f + 0.80f * fminf(r3, 1.6f));
 }
 
 /* c across the sheet, -1..1; out from the horizon in pixels; how curled there, 0..1; the near half or its mirror */
@@ -98,7 +129,7 @@ static void at_(float c, float out, float b, int above, float *x, float *y)
 {
     float a = c * PI * 0.5f, near_ = powf(fmaxf(out, 1.f) / 100.f, 0.6f);
     float fx_ = c * 300.f * (0.50f + 0.50f * near_), rx = sinf(a) * out * 2.15f, ry = cosf(a) * out;
-    *x = CX + fx_ + (rx - fx_) * b;
+    *x = fmaxf(6.f, fminf(SCREEN_W - 6.f, CX + fx_ + (rx - fx_) * b));
     float dy = out + (ry - out) * b;
     *y = above ? fmaxf(TOP, CY - dy) : fminf(LOW, CY + dy);
 }
@@ -153,6 +184,25 @@ static float across(const float *of, int i)
     return of[a] + (of[a + 1] - of[a]) * f * f * (3.f - 2.f * f);
 }
 
+void form_key(int v, float cx, float cy, uint32_t c, int down)
+{
+    enum { N = 72 };
+    float x[N], y[N], size = 15.f * (1.f + 0.10f * soft[v]);
+    for (int i = 0; i < N; i++) { /* pointing up, to the sheet */
+        float a = (i <= N / 2 ? i : i - N) * 2.f * PI / N, r = size * drum_radius(v, a);
+        x[i] = cx + sinf(a) * r, y[i] = cy - cosf(a) * r;
+    }
+    if (down)
+        fill(x, y, N, c, 255);
+    float grains = kind[v][7], gaps = kind[v][10];
+    for (int i = 0; i < N; i++) {
+        int m = (i + 1) % N;
+        if ((grains > 0.5f && i % 4 > 1) || (gaps > 0.5f && fabsf(cosf(4.f * PI * i / N)) < 0.35f))
+            continue;
+        gfx_line(x[i], y[i], x[m], y[m], 2.f, c);
+    }
+}
+
 void form_draw(double now, const float flash[NV], const float rows[NV][NROW], const uint32_t col[NV], const int tex[NV], int held,
                const float open[NV])
 {
@@ -160,7 +210,10 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
     static float X[2][NL][NP], Y[2][NL][NP];
     float t = (float)fmod(now, 6400.0);
     uint32_t hue[NV];
+    float wove[NV];
+    spin_ = t * PI / 32.f;
     for (int v = 0; v < NV; v++) {
+        wove[v] = (form_worn(v) >> 8) / 3.f; /* how deep its timbre goes */
         int down = held >> v & 1, any = 0, id = (form_worn(v) & 255) - 1;
         soft[v] += (fmaxf(flash[v], 0.6f * vis_level(v)) - soft[v]) * 0.25f;
         if (rows[v][ROW_GLITCH] > tear[v] + 0.3f)
@@ -173,12 +226,10 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
             was[v] = form.on[v], bloom[v] = form.on[v] ? 1.f : 0.f;
         bloom[v] *= 0.975f;
         /* its shape: the timbre's, and what the hands do draws it on into another */
-        int shape = id < 0 ? 0 : (id + 1) % 6;
+        int shape = id < 0 ? 0 : id + 1;
         if (tex[v])
-            shape = tex[v] >> TX_HOLLOW & 1 ? 3 : tex[v] >> TX_BEND & 1 ? 5 : tex[v] >> TX_DUST & 1 ? 2 : 1;
-        else if (open[v] > 0.25f)
-            shape = 4;
-        for (int i = 0; i < 6; i++)
+            shape = tex[v] >> TX_HOLLOW & 1 ? 10 : tex[v] >> TX_BEND & 1 ? 8 : tex[v] >> TX_DUST & 1 ? 7 : 6;
+        for (int i = 0; i < NSHAPE; i++)
             kind[v][i] += ((i == shape) - kind[v][i]) * 0.08f;
         float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v];
         stand[v] += ((to > 1.f ? 1.f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
@@ -196,6 +247,10 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
             float f = (float)(i - v * PER) / PER, c = 2.f * i / (NP - 1) - 1.f, s = soft[v], edge = sinf(PI * f);
             float w = vis_at(v, 0.04f + 0.35f * f + 0.55f * deep) * s * edge; /* its sound, going back in depth as in time */
             float h = (46.f * stand[v] * swell(v, f) + 9.f * w) * powf(near_, 0.7f) + 3.f * w;
+            if (wove[v] > 0.f) { /* its core and its grains: two waves crossing, as many as the timbre says, moved by the drum */
+                int id = form_worn(v) & 255;
+                h += (1.2f + 5.f * s) * wove[v] * edge * near_ * sinf(f * 2.f * PI * (2 + id % 4) + l * 0.9f) * sinf(l * (0.7f + 0.25f * (id % 5)) - t * PI / 16.f);
+            }
             float q = 1.f + 9.f * step_[v]; /* held on, or glitching: from a valve's curve to a memory's steps */
             if (q > 1.6f)
                 h = roundf(h / q) * q;

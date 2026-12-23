@@ -1751,13 +1751,17 @@ static void draw_synth_simple(void)
 }
 
 /* the PLAY page: the world, and as few words as will do */
-/* a button on the screen: its letter or arrow in a ring, lit while it is down */
-static void draw_key(int cx, int cy, int btn, uint32_t c, int down)
+/* a button on the screen: its letter or arrow in a ring, lit while it is down; a drum's in the shape it has (v, or -1) */
+static void draw_key(int cx, int cy, int btn, uint32_t c, int down, int v)
 {
     static const char *const letter[BTN_COUNT] = {[BTN_A] = "A", [BTN_B] = "B", [BTN_X] = "X", [BTN_Y] = "Y"};
-    if (down)
-        gfx_disc(cx, cy, 15.f, c);
-    gfx_ring(cx, cy, 15.f, 2.f, c);
+    if (v >= 0)
+        form_key(v, cx, cy, c, down);
+    else {
+        if (down)
+            gfx_disc(cx, cy, 15.f, c);
+        gfx_ring(cx, cy, 15.f, 2.f, c);
+    }
     uint32_t ink = down ? C_BG : gfx_mix(c, C_TEXT, 0.4f);
     if (letter[btn]) {
         text_c(cx, cy - gfx_font_h(FONT_SMALL) / 2, letter[btn], ink, FONT_SMALL);
@@ -1788,18 +1792,18 @@ static void draw_play(void)
         float fx, fy; /* every button has its line into its section; held, it is live */
         form_foot(v, &fx, &fy);
         if (drums >> v & 1)
-            form_wire(x, 347, fx, fy, v, gfx_mix(vcol[v], C_TEXT, 0.5f), 1.f);
+            form_wire(x, 345, fx, fy, v, gfx_mix(vcol[v], C_TEXT, 0.5f), 1.f);
         else
-            gfx_line(x, 347, fx, fy, 1.f, gfx_mix(C_BG, vcol[v], 0.35f));
-        draw_key(x, 362, drum_btn[v], vcol[v], drums >> v & 1);
-        text_c(x, 380, id >= 0 ? timb_name(id) : voice_names[v], id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
+            gfx_line(x, 344, fx, fy, 1.f, gfx_mix(C_BG, vcol[v], 0.35f));
+        draw_key(x, 362, drum_btn[v], vcol[v], drums >> v & 1, v);
+        text_c(x, 383, voice_names[v], id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
     }
     for (int i = 0; i < NBEND; i++) {
         int x = 182 + i * 150, down = tex >> bender[i].tex & 1;
         for (int v = 0; v < NV && down; v++) /* into the drums it changes */
             if (!drums || drums >> v & 1)
                 form_wire(x - 32, 417, FORM_X(v), 402, v, gfx_mix(0xa886ff, vcol[v], 0.4f), drums ? 1.f : 0.6f);
-        draw_key(x - 32, 432, bender[i].btn, down ? C_ACCENT : gfx_mix(C_DIM, C_ACCENT, 0.45f), down);
+        draw_key(x - 32, 432, bender[i].btn, down ? C_ACCENT : gfx_mix(C_DIM, C_ACCENT, 0.45f), down, -1);
         gfx_text(x - 10, 432 - gfx_font_h(FONT_SMALL) / 2, bender[i].name, down ? C_TEXT : C_DIM, FONT_SMALL);
     }
     char s[32];

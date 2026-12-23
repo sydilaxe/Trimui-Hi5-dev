@@ -1205,6 +1205,7 @@ static void play_render(float *o, int bars_n)
 }
 
 /* the PLAY page played by hand, four bars over and over: a drum at a time in time, held, bent, two at once, the beat */
+static int auto_plain; /* without the three that change them */
 static void play_auto(void)
 {
     static const struct { short at, len; signed char btn; } does[] = { /* in 32nds */
@@ -1215,37 +1216,42 @@ static void play_auto(void)
     for (unsigned i = 0; i < sizeof does / sizeof does[0]; i++)
         want[does[i].btn] |= at >= does[i].at && at < does[i].at + does[i].len;
     for (int b = 0; b < BTN_COUNT; b++)
-        if (want[b] != ui_held(b) && b != BTN_L1 && b != BTN_R1 && b != BTN_START && b != BTN_MENU)
+        if (want[b] != ui_held(b) && !(auto_plain && (b == BTN_UP || b == BTN_RIGHT || b == BTN_X)) && b != BTN_L1 && b != BTN_R1 && b != BTN_START && b != BTN_MENU)
             ui_button(b, want[b]);
 }
 
-/* --play-demo: the PLAY page played by play_auto, eight bars on each of four sets of ready-made sounds. A frame 30 times a
- * second to frames.raw (640x480 BGRX; it may be a pipe), the sound beside it */
+/* --play-demo: the PLAY page played by play_auto, two bars with each timbre on every drum, two of the plain drums first.
+ * A frame 30 times a second to frames.raw (640x480 BGRX; it may be a pipe), the sound beside it */
 static void play_demo(const char *out)
 {
     static float a[RATE];
     static uint32_t fb[SCREEN_W * SCREEN_H];
     char path[512];
     song_default();
+    auto_plain = 1;
     ui_play_load("4");
     ui_set_page(PAGE_PLAY);
     engine_set_playing(1);
-    const int part = (int)(60.f * 480.f * 2.f / song.bpm + 0.5f), total = part * 4;
+    const int part = (int)(60.f * 480.f / song.bpm + 0.5f), total = part * (1 + NTIMB);
     int16_t *pcm = malloc(sizeof(int16_t) * 2 * (RATE / 60) * (size_t)total);
     snprintf(path, sizeof path, "%s/frames.raw", out);
     FILE *v = fopen(path, "wb");
     for (int f = 0, n = 0; f < total; f++) {
-        if (f % part == 0)
-            for (int k = 0; k < NFM; k++)
-                fm_sound_load(k, 1 + f / part * 2);
+        int id = f / part;
+        if (f % part == 0 && id) {
+            form.rank[id - 1] = 2;
+            for (int k = 0; k < NV; k++)
+                form.on[k] = id, form.grow[k] = 0.f;
+            printf("%5.1f s  %s\n", f / 60., timb_name(id - 1));
+        }
+        if (f % 20 == 0)
+            ui_notice(id ? timb_name(id - 1) : "THE PLAIN DRUMS");
+        for (int k = 0; k < NV; k++)
+            form.grow[k] = fminf(form.grow[k], 0.7f); /* (none opens here) */
         engine_render_io(NULL, a, RATE / 60);
         for (int k = 0; k < RATE / 60 * 2; k++)
             pcm[n++] = (int16_t)(32767.f * fmaxf(-1.f, fminf(1.f, a[k])));
-        int had = form.level;
         ui_tick(f % 3 ? 17 : 16), play_auto();
-        if (had != form.level)
-            for (int k = 0; k < NV; k++)
-                printf("%5.1f s %s %s%s", f / 60., voice_names[k], form.on[k] ? timb_name(form.on[k] - 1) : "-", k == NV - 1 ? "\n" : "");
         if (f % 2)
             ui_draw(fb), fwrite(fb, sizeof fb, 1, v);
     }
@@ -1253,6 +1259,44 @@ static void play_demo(const char *out)
     snprintf(path, sizeof path, "%s/play_demo.wav", out);
     write_wav(path, pcm, RATE / 60 * total);
     free(pcm);
+}
+
+/* every timbre on every drum: heard, none like another or the plain drum, none much louder or softer than it */
+static int timbres_ok(void)
+{
+    enum { N = RATE / 2 };
+    static float t[1 + NTIMB][2 * N], quiet[4 * RATE];
+    int ok = 1;
+    song_default();
+    engine_set_playing(0);
+    for (int v = 0; v < NV; v++)
+        for (int k = 1; k <= 3; k++) {
+            double plain = 0., db[1 + NTIMB];
+            for (int i = 0; i <= NTIMB; i++) {
+                double e = 0.;
+                live.worn[v] = i ? i | k << 8 : 0;
+                engine_render_io(NULL, quiet, 2 * RATE);
+                engine_audition(v), engine_render_io(NULL, t[i], N);
+                for (int n = 0; n < 2 * N; n++)
+                    e += t[i][n] * t[i][n], ok &= fabsf(t[i][n]) < 1.01f;
+                if (!i)
+                    plain = e;
+                db[i] = 10. * log10(e / plain + 1e-9);
+                if (fabs(db[i]) > 7.)
+                    ok = 0, printf("  %s on %s, rank %d: %.1f dB from plain\n", timb_name(i - 1), voice_names[v], k, db[i]);
+                for (int j = 0; j < i; j++)
+                    if (rms_diff(t[i], t[j], N) < 0.004)
+                        ok = 0, printf("  %d and %d alike on %s: %.4f\n", i, j, voice_names[v], rms_diff(t[i], t[j], N));
+            }
+            if (k == 2) {
+                printf("  timbres on %s, dB from plain:", voice_names[v]);
+                for (int i = 1; i <= NTIMB; i++)
+                    printf(" %.1f", db[i]);
+                printf("\n");
+            }
+        }
+    memset(live.worn, 0, sizeof live.worn);
+    return ok;
 }
 
 static void test_play(const char *out)
@@ -1357,6 +1401,10 @@ static void test_play(const char *out)
     press(BTN_R1), ui_tick(16);
     keep &= !live.perf && !live.worn[V_HAT] && !live.journey[V_HAT];
     press(BTN_L1);
+    Song now_ = song;
+    int timbres = timbres_ok();
+    song = now_;
+    ui_play_load("1");
     int song_kept = !memcmp(&was, &song, sizeof song);
     ui_play_level(1);
 
@@ -1393,11 +1441,11 @@ static void test_play(const char *out)
     ui_button(BTN_R2, 1), press(BTN_Y), ui_button(BTN_R2, 0);
     press(BTN_UP);
     engine_set_playing(0);
-    int all = differ && sane && back && spill && won && kept && rolls > 100 && tap && roll && tex && keep && song_kept && simple;
+    int all = differ && sane && back && spill && won && kept && rolls > 100 && tap && roll && tex && keep && song_kept && simple && timbres;
     printf("play: every mutator, fusion, place and timbre changes the beat %d, in range %d, off it is back %d, SPILL fills %d; "
            "played, drums open and take timbres %d, kept in a line %d; a tap sounds %d, held it rolls %d, textures on the drum "
-           "held or the beat, by note and stick %d, SELECT and a page away are plain %d, the song untouched %d; simple SYNTH %d "
-           "(want 1: %d)\n", differ, sane, back, spill, won, kept, tap, rolls > 100 && roll, tex, keep, song_kept, simple, all);
+           "held or the beat, by note and stick %d, SELECT and a page away are plain %d, the song untouched %d; every timbre its own on every drum %d; simple SYNTH %d "
+           "(want 1: %d)\n", differ, sane, back, spill, won, kept, tap, rolls > 100 && roll, tex, keep, song_kept, timbres, simple, all);
     ui_set_page(PAGE_PATTERN);
     song_default();
 }
@@ -2308,6 +2356,14 @@ int main(int argc, char **argv)
         engine_render(pcm, 1024);
     secs = (double)(clock() - c0) / CLOCKS_PER_SEC;
     printf("dsp, four METAL voices: %.2f%% of one host core\n", secs / 60 * 100);
+    static float wbuf[2 * RATE];
+    for (int v = 0; v < NV; v++)
+        live.worn[v] = (v == V_HAT ? 3 : v == V_SUB ? 7 : v == V_KICK ? 1 : v == V_SNARE ? 9 : 12) | 3 << 8;
+    clock_t w0 = clock();
+    for (int i = 0; i < 20; i++)
+        engine_render_io(NULL, wbuf, RATE);
+    printf("dsp, a timbre on every drum: %.2f%% of one host core\n", (double)(clock() - w0) / CLOCKS_PER_SEC / 20. * 100.);
+    memset(live.worn, 0, sizeof live.worn);
 
     c0 = clock();
     for (int i = 0; i < 300; i++)

@@ -175,9 +175,26 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     note stays put, grains, a ring modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
     in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own: QUICKSILVER
     (BEND + DUST, level 3), GLASS RAIN (DUST + HOLLOW, 2), UNDERTOW (BEND + HOLLOW, 5), GRAVITY WELL (all three, 7).
-  - **Level up**: a drum played in time fills with light, and full, it opens. It takes on one of twelve timbres, GLIMM,
-    FERRIL, NACREON, TIKKERN, THRUMA, VOLTIC, SILTANE, OXBOW, PRISMATE, LACUNE, STATICLE or AURORAL, and with it another
-    shape. A timbre found again is stronger, three times at most. **SELECT** goes between your timbres and the plain drums.
+  - **Level up**: a drum played in time fills with light, and full, it opens and takes on one of twelve timbres. In each
+    the FM core and its grains work on one another, and an effect goes with them; its section and its button take the
+    timbre's shape. Found again it goes deeper, three times at most. **SELECT** goes between your timbres and the plain drums.
+
+    | Timbre | The core and the grains | With it | Shape |
+    |---|---|---|---|
+    | GLIMM | the modulator says when a glass bar is struck again | thin glass resonances | star |
+    | FERRIL | each grain feeds the core back into itself: a rasp that ends as a tone | folding | plate |
+    | NACREON | a grain for every cycle: they are the note, the core a vowel in them | slow phaser | three lobes |
+    | TIKKERN | the modulator hurries the keys, each key knocks the modulator on | close double echo | teeth |
+    | THRUMA | the growl opens as each grain dies away | a low-pass the grains push shut | wedge |
+    | VOLTIC | grains get shorter and hotter until the carrier arcs over | loose contact | five points |
+    | SILTANE | the core weighs every speck of a fine dust | smear | dotted ring |
+    | OXBOW | every other grain runs backwards, core and all | unsteady tape | long round |
+    | PRISMATE | three grains in turn, the modulator at another ratio in each | a comb that opens | six sides |
+    | LACUNE | the modulator cuts holes in the grains | ring modulation | four pieces |
+    | STATICLE | noise and the core share out how long and how rough a grain is | fewer bits as it ends | broken edge |
+    | AURORAL | each grain draws a resonance open | a dark glow behind | curtain |
+
+    On HAT the grain is the sample's loop, and an FM pair plays over it.
   - Let go and the beat is as it was: the song is never changed. The level and the timbres are kept in `hi5.sav.play`.
   - **MIDI**: notes and pads play the drums here as the buttons do, held ones roll (docs/MIDI.md).
 
