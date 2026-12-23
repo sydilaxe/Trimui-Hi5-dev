@@ -14,7 +14,8 @@
 #define NV 5
 #define NROW 3
 #define NPARAM 9
-#define MAX_STEPS 16
+#define MAX_STEPS 32    /* a step lane's longest row */
+#define EUCLID_STEPS 16 /* the longest a Euclidean cell is made (the dice, the MIDI CCs) */
 #define MAX_SAMPLES 24
 #define NSWEEP 4
 #define NFXSLOT 4 /* R2 + up / down / left / right */
@@ -23,6 +24,8 @@
 #define NCHAIN 16 /* song chain entries */
 #define NKIT 8    /* kit memory slots 1..8: synth params + mix balance */
 #define NHATX 2   /* extra hat params after the shared NPARAM */
+#define NFM 4     /* the FM voices: SUB, KICK, SNARE, PERC */
+#define NFMX 7    /* TrimUI: extra FM params after the shared NPARAM */
 
 enum { V_SUB, V_KICK, V_SNARE, V_PERC, V_HAT };
 enum { ROW_HIT, ROW_STUT, ROW_GLITCH };
@@ -41,6 +44,28 @@ enum { P_TUNE, P_RATIO, P_INDEX, P_DECAY, P_SWEEP, P_FEEDBK, P_NOISE, P_STUT, P_
 enum { H_SAMPLE = 0, H_START = 1, H_LOOP = 2, H_PITCH = 4, H_TONE = 5, H_DRIFT = 6 };
 /* hat extras live in Song.hat_x and are addressed as params NPARAM.. */
 enum { HX_RESO, HX_SHINE };
+/* FM extras (TrimUI) live in Song.fm_x and are addressed the same way. All 0 is the Miyoo's two-operator voice, sample
+ * for sample:
+ *   ALGO    how the operators are wired (ALG_*)
+ *   RATIO2  the second modulator's (or carrier's) ratio, in every ALGO but 2-OP
+ *   C.WAVE  the carriers' waveform (WAVE_*), M.WAVE the modulators'
+ *   M.DEC   the index envelope's length against the voice's: below 0 a click of brightness, above 0 bright to the end
+ *   MICRO   the hit is a string of grains, so many to a 16th (micro_div), each one struck afresh; the voice's GLITCH
+ *           pulls their spacing off the grid by simple ratios, leaves some out and moves others to notes in tune with it. SUB's
+ *           low end carries on whole under the grains: only its brightness and the keys are struck again
+ *   CLICK   a typewriter's key at the front of the hit and of every grain, and its fall back after */
+enum { FX_ALGO, FX_RATIO2, FX_CWAVE, FX_MWAVE, FX_MDEC, FX_MICRO, FX_CLICK };
+#define NMICRO 13 /* OFF, then 2 to 64 grains a 16th */
+/*   2-OP   M > C                        STACK  M2 > M > C
+ *   TWIN   M and M2 > C                 PAIR   M > two carriers, the second at RATIO2
+ *   RING   M > C, times an operator at RATIO2
+ *   LOOP   C > M2 > M > C, round and round (growls, breaks up)
+ *   METAL  M > four carriers spread by RATIO2
+ *   S+H    M and a random value held at RATIO2 > C (grit, air)
+ *   GLASS  M > four partials spaced as a struck bar's from RATIO2 up, the higher the sooner gone
+ *   RESO   a fundamental and a resonance RATIO2 times above it, restarted every cycle, that INDEX sweeps down */
+enum { ALG_2OP, ALG_STACK, ALG_TWIN, ALG_PAIR, ALG_RING, ALG_LOOP, ALG_METAL, ALG_SH, ALG_GLASS, ALG_RESO, NALGO };
+enum { WAVE_SINE, WAVE_HALF, WAVE_RECT, WAVE_PULSE, WAVE_DOUBLE, WAVE_TRI, WAVE_SAW, WAVE_SQUARE, NWAVE };
 
 typedef struct {
     uint8_t on, steps, hits, rot;
@@ -54,6 +79,31 @@ typedef struct {
 typedef struct {
     int type, p1, p2, mix;
 } FxSlot;
+
+/* the step sequencer (TrimUI, as Columbia Street's): each voice (lane) is Euclidean or, with seq set, plays the steps
+ * set one by one in mask (bit i = step i of the row, before its rotation); its cells' hits and on then follow the
+ * steps (cell_step_sync). A step lane's HIT steps each have locks, all 0 (none) to start with:
+ *   pitch  LOCK_PITCH0 + semitones, added to TUNE (the hat's PITCH)
+ *   drop   how much softer, in %: LEVEL shows 100 - drop
+ *   skip   the chance, in %, that the step is left out (its STUT and GLCH too): CHANCE shows 100 - skip
+ *   roll   LOCK_OFF no stutter there; LOCK_OFF + 1 + i: x2, x3, x4, x6, x8 (i 0-4), whatever the STUT cell
+ *   cond   when it plays (COND_*): on some passes of the row, on the first since START or on all the others */
+typedef struct {
+    uint8_t pitch, drop, skip, roll, cond;
+} StepLock;
+#define LOCK_PITCH0 64
+#define LOCK_PITCH_MAX 24
+#define LOCK_OFF 1
+#define NROLL_LOCK 5
+enum { COND_NONE, COND_1OF2, COND_2OF2, COND_1OF3, COND_2OF3, COND_3OF3, COND_1OF4, COND_2OF4, COND_3OF4, COND_4OF4,
+       COND_FIRST, COND_NOTFIRST, NCOND };
+extern const char *const cond_names[NCOND];
+extern const int lock_rolls[NROLL_LOCK];
+typedef struct {
+    uint32_t mask[NV][NROW];
+    uint8_t seq[NV];
+    StepLock lock[NV][MAX_STEPS]; /* by the step's bit in mask[v][ROW_HIT] */
+} StepLanes;
 
 /* Everything the user edits; saved to disk as-is. Fields from sweep_rate
  * back form the v0.0.1 save layout, so new fields go at the end. */
@@ -105,6 +155,11 @@ typedef struct {
      * mono channel, 9-12 an input's pair, 13-16 another voice: SUB, KICK, SNARE, PERC; the hat's
      * unused), what it modulates (in_vtarget) and how much (in_vdepth 0..100) */
     int in_src[NV], in_vtarget[NV], in_vdepth[NV];
+    /* v0.0.14 (TrimUI): the FM extras (FX_*), and in the kits; the step sequencer, and in the pattern slots.
+     * All 0 in older songs: the two-operator voice and the Euclidean sequencer */
+    int fm_x[NFM][NFMX];
+    int kit_fm_x[NKIT][NFM][NFMX];
+    StepLanes st, slot_st[NSLOT];
 } Song;
 
 /* where the audio input goes: nowhere, every FM voice, or one (the hat is a
@@ -138,12 +193,24 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V9_SIZE offsetof(Song, midi_mode)
 #define SONG_V10_SIZE offsetof(Song, in_route)
 #define SONG_V11_SIZE offsetof(Song, in_src)
+#define SONG_V12_SIZE offsetof(Song, fm_x)
 
 typedef struct {
     float *data;
     int len;
     char name[12];
 } Sample;
+
+/* The PLAY page's pads (TrimUI): held, the beat or the sounds are turned into something else; let go, all is as it was.
+ *   TRADE    each voice plays another's rhythm, a different one every half bar
+ *   LIMP     loops the steps from where it was pressed in uneven lengths: 3, 5, 2, 7
+ *   MIRROR   each bar's first half, then the same backwards
+ *   SPILL    a fill that gets busier the longer it is held
+ *   KEYS     every drum struck by a key, short and ticking
+ *   MELT     pitch sinks a semitone a step, long and growling
+ *   SHATTER  glass, in fast grains off the grid
+ *   SWAP     every hit takes another of its voice's ready-made sounds */
+enum { PF_TRADE, PF_LIMP, PF_MIRROR, PF_SPILL, PF_KEYS, PF_MELT, PF_SHATTER, PF_SWAP, NPERF };
 
 /* Shared between UI and audio thread. The UI writes these only while holding
  * the audio lock; the audio thread publishes playhead and meters. */
@@ -153,9 +220,11 @@ typedef struct {
     float sweep_hand;     /* the Brick Pro's left stick: 0 at rest; down to 1 the low-pass closed by hand,
                            * up to -1 the high-pass opened by hand */
     int fx_held[NFXSLOT]; /* R2 + direction held, per slot */
+    int perf;             /* TrimUI: the PLAY page's pads that are on, a bit each (PF_*) */
     int fx_src;           /* slot driving the buffer effect, or -1 */
     volatile int step;
     volatile uint32_t trig_count[NV];
+    volatile uint32_t row_count[NV][NROW]; /* TrimUI: hits, stutters (each ratchet) and glitches played, for the screen */
     volatile float meter[NV + 1];
     volatile float cutoff_norm; /* 0..1, for the filter indicator */
     volatile int cur_slot;      /* slot the pattern was last loaded from / saved to, or -1 */
@@ -173,9 +242,20 @@ extern const char *const voice_names[NV];
 
 const ParamDef *param_def(int v, int p);
 int param_max(int v, int p);
-int nparam(int v);           /* NPARAM, or NPARAM + NHATX for the hat */
+int nparam(int v);           /* NPARAM + NFMX for an FM voice, NPARAM + NHATX for the hat */
 int *param_ptr(int v, int p);
 void param_format(int v, int p, char *buf, int n);
+
+/* ready-made sounds for the FM voices (TrimUI): fm_sound_load sets everything but STUTTR and GLITCH */
+#define NSOUND 8
+int fm_sound_now(int v); /* the ready-made sound the voice is set to, or -1: one of its own */
+const char *fm_sound_name(int v, int i);
+void fm_sound_load(int v, int i);
+
+/* the last n samples (up to TAP_N) of a voice after its fader, or of the mix (tap NV), for the screen: the audio
+ * thread writes them as it goes, so a read may straddle a block. Any thread, no lock */
+#define TAP_N 2048
+void engine_tap_read(int tap, float *out, int n);
 
 /* pattern slots and the song chain (UI calls these under the audio lock) */
 void slot_save(int i);
@@ -218,6 +298,15 @@ void engine_set_rate(double r);
 double engine_steps_per_frame(void); /* how far the position moves each frame */
 
 int euclid_hit(const Cell *c, int step);
+/* the playing pattern's cells, Euclidean or steps (under the lock). A step is counted as heard, after the rotation */
+int cell_hit(int v, int r, int step);
+void lane_set_steps(int v, int on);              /* switch voice v: to steps the beat stays the same; back, the hits spread */
+void cell_step_sync(int v, int r);               /* a step cell's hits and on from its steps */
+void cell_spread(int v, int r, int hits);        /* a step cell's steps set evenly */
+void cell_step_turn(int v, int r, int dir);      /* its steps (and HIT's locks) moved round */
+int cell_step_bit(int v, int r, int step);
+int cell_step_flip(int v, int r, int step);      /* on / off: its new state (off: a HIT step's locks cleared) */
+int cell_step_set(int v, int r, int step);       /* set (left set if it is): its bit */
 void song_default(void);
 int song_save(const char *path);
 int song_load(const char *path);

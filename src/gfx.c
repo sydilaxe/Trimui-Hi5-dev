@@ -85,10 +85,14 @@ static void shape(float cx, float cy, float r_out, float r_in, uint32_t c)
     if (y0 < 0) y0 = 0;
     if (x1 > SCREEN_W) x1 = SCREEN_W;
     if (y1 > SCREEN_H) y1 = SCREEN_H;
+    /* most of a ring's box is neither edge: passed over without the square root */
+    float far2 = (r_out + .5f) * (r_out + .5f), near2 = r_in > .5f ? (r_in - .5f) * (r_in - .5f) : -1.f;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) {
-            float dx = x + .5f - cx, dy = y + .5f - cy;
-            float d = sqrtf(dx * dx + dy * dy);
+            float dx = x + .5f - cx, dy = y + .5f - cy, d2 = dx * dx + dy * dy;
+            if (d2 >= far2 || d2 <= near2)
+                continue;
+            float d = sqrtf(d2);
             float a = r_out + .5f - d;
             if (r_in > 0.f) {
                 float b = d - (r_in - .5f);
@@ -105,6 +109,37 @@ static void shape(float cx, float cy, float r_out, float r_in, uint32_t c)
 
 void gfx_disc(float cx, float cy, float r, uint32_t c) { shape(cx, cy, r, 0.f, c); }
 void gfx_ring(float cx, float cy, float r, float t, uint32_t c) { shape(cx, cy, r + t / 2, r - t / 2, c); }
+
+/* column by column (or row by row, when steep), each covering t pixels across the line */
+void gfx_line(float x0, float y0, float x1, float y1, float t, uint32_t c)
+{
+    int steep = fabsf(y1 - y0) > fabsf(x1 - x0);
+    if (steep) {
+        float s = x0;
+        x0 = y0, y0 = s;
+        s = x1, x1 = y1, y1 = s;
+    }
+    if (x0 > x1) {
+        float s = x0;
+        x0 = x1, x1 = s;
+        s = y0, y0 = y1, y1 = s;
+    }
+    float dx = x1 - x0, k = dx > 1e-6f ? (y1 - y0) / dx : 0.f, half = t * 0.5f * sqrtf(1.f + k * k);
+    int lim_a = steep ? SCREEN_H : SCREEN_W, lim_b = steep ? SCREEN_W : SCREEN_H;
+    for (int a = (int)floorf(x0); a <= (int)floorf(x1); a++) {
+        if (a < 0 || a >= lim_a)
+            continue;
+        float at = a + 0.5f < x0 ? x0 : a + 0.5f > x1 ? x1 : a + 0.5f;
+        float m = y0 + (at - x0) * k, lo = m - half, hi = m + half;
+        for (int b = (int)floorf(lo); b <= (int)floorf(hi); b++) {
+            if (b < 0 || b >= lim_b)
+                continue;
+            float cov = fminf(hi, b + 1.f) - fmaxf(lo, (float)b);
+            uint32_t *p = fb + (steep ? a * SCREEN_W + b : b * SCREEN_W + a);
+            *p = blend(*p, c, cov >= 1.f ? 255 : (int)(cov * 255.f));
+        }
+    }
+}
 
 int gfx_font_h(int font) { return font == FONT_LARGE ? FONT_LARGE_H : FONT_SMALL_H; }
 
