@@ -21,6 +21,9 @@ typedef struct {
     int pair[NBOND];  /* the secret pairs found */
     int got;          /* the timbre found last, from 1 */
     int linked;       /* two drums or more are held: neither changes its timbre under the hands */
+    float rip[NV];    /* call and answer: a ring of light on its way through a section, 0 the core to 1 its edge; below 0 none */
+    int hush;         /* the sheet listens: only what is called is lit */
+    int well[NV];     /* its part was answered: it opens a little */
     int plain;        /* the timbres off for now */
 } Form;
 extern Form form;

@@ -816,18 +816,161 @@ static void play_choose(int b)
     say("%s: %s", voice_names[v], form.on[v] ? timb_name(form.on[v] - 1) : "PLAIN");
 }
 
+/* Call and answer (R2 + A on PLAY). The sheet plays a short phrase over a bar, the beat drawn back under it, and the next bar
+ * is yours to play it back. Answered, it grows by a hit, and whole it gives way to a new one; else it is simply played again,
+ * and rings of light then show where its hits fall. No score, nothing lost, and the beat never stops */
+#define CALL_MAX 6
+static struct {
+    int n, again, idle, taps, wrong; /* its hits; played again as it was not answered; answers with no hand on it */
+    int step[CALL_MAX], drum[CALL_MAX], got[CALL_MAX];
+    double lit[NV];                  /* when a ring last set out through each section */
+} call;
+
+static void call_grow(void)
+{
+    int can[14], m = 0;
+    for (int near_ = 2; !m && near_ > 0; near_--) /* on the first 14 steps, two apart where there is room */
+        for (int k = 0; k < 14; k++) {
+            int ok = 1;
+            for (int i = 0; i < call.n; i++)
+                ok &= abs(call.step[i] - k) >= near_;
+            if (ok)
+                can[m++] = k;
+        }
+    int at = call.n ? can[rand() % m] : 0, i = call.n++;
+    for (; i > 0 && call.step[i - 1] > at; i--)
+        call.step[i] = call.step[i - 1], call.drum[i] = call.drum[i - 1];
+    int v = rand() % NV;
+    while ((i > 0 && call.drum[i - 1] == v) || (i + 1 < call.n && call.drum[i + 1] == v)) /* never twice running */
+        v = (v + 1) % NV;
+    call.step[i] = at, call.drum[i] = v;
+}
+
+static void call_new(void) { call.n = 0, call_grow(), call_grow(); }
+
+/* the phrase to the engine, played from step at */
+static void call_out(int at)
+{
+    memset(live.call_mask, 0, sizeof live.call_mask);
+    memset(live.call_stut, 0, sizeof live.call_stut);
+    for (int i = 0; i < call.n; i++) {
+        live.call_mask[call.step[i]] |= 1 << call.drum[i];
+        if (i % 3 == 2) /* every third one stutters; a tap answers it */
+            live.call_stut[call.step[i]] |= 1 << call.drum[i];
+    }
+    memset(call.got, 0, sizeof call.got);
+    call.taps = call.wrong = 0;
+    live.call_at = at, live.call_on = 1;
+}
+static int bar_after(double pos) { return ((int)floor(pos + 1.0) / 16 + 1) * 16; }
+
+static void call_end(void)
+{
+    live.call_on = 0, form.hush = 0;
+    for (int v = 0; v < NV; v++)
+        form.rip[v] = -1.f;
+}
+
+static void call_toggle(void)
+{
+    if (live.call_on) {
+        call_end();
+        say("BACK TO THE BEAT");
+        return;
+    }
+    if (!live.playing)
+        engine_set_playing(1);
+    call.again = call.idle = 0;
+    for (int v = 0; v < NV; v++)
+        call.lit[v] = -99.0;
+    call_new();
+    call_out(bar_after(engine_position()));
+    say("LISTEN, THEN PLAY IT BACK");
+}
+
+/* a drum struck by hand while it is your turn */
+static void call_tap(int v)
+{
+    double at = heard() - live.call_at - 16.0;
+    if (!live.call_on || at < -0.8 || at > 15.0)
+        return;
+    call.taps++;
+    int best = -1;
+    for (int i = 0; i < call.n; i++)
+        if (!call.got[i] && call.drum[i] == v && fabs(at - call.step[i]) < 0.8 &&
+            (best < 0 || fabs(at - call.step[i]) < fabs(at - call.step[best])))
+            best = i;
+    if (best < 0)
+        call.wrong++;
+    else
+        call.got[best] = 1, call.lit[v] = heard();
+}
+
+static void call_tick(void)
+{
+    if (!live.call_on)
+        return;
+    double now = engine_position();
+    if (!live.playing || now < live.call_at - 17.0 || now > live.call_at + 32.0) { /* stopped, or the place in the song moved */
+        if (live.playing)
+            call_out(bar_after(now));
+        else
+            live.call_at = 1 << 30; /* until it plays */
+    }
+    else if (now >= live.call_at + 31.0) { /* how was it answered? */
+        int all = call.wrong <= 1 + call.n / 3;
+        for (int i = 0; i < call.n; i++)
+            all &= call.got[i];
+        call.idle = call.taps ? 0 : call.idle + 1;
+        if (call.idle >= 3) { /* nobody there */
+            call_end();
+            return;
+        }
+        call.again = !all;
+        if (all) {
+            for (int i = 0; i < call.n; i++) {
+                int v = call.drum[i];
+                form.well[v] = 1;
+                form.grow[v] = fminf(0.95f, form.grow[v] + 0.1f); /* nearer to opening: the next hit in time may */
+            }
+            if (call.n < CALL_MAX)
+                call_grow(), say("ANSWERED: IT GROWS");
+            else
+                call_new(), say("THE WHOLE PHRASE. A NEW ONE");
+        }
+        call_out(live.call_at + 32);
+    }
+    double at = heard() - live.call_at;
+    form.hush = at >= 0.0 && at < 15.5;
+    for (int i = 0; i < call.n; i++)
+        if (at >= call.step[i] && at < call.step[i] + 1.0)
+            call.lit[call.drum[i]] = live.call_at + call.step[i];
+    for (int v = 0; v < NV; v++) {
+        float p = (float)(heard() - call.lit[v]) / 3.f;
+        form.rip[v] = p >= 0.f && p < 1.3f ? p : -1.f;
+    }
+    for (int i = 0; i < call.n && call.again; i++) { /* a ring reaches the edge as the hit is due */
+        float left = (float)(call.step[i] + 16.0 - at) / 3.f;
+        if (left >= 0.f && left < 1.f && !call.got[i])
+            form.rip[call.drum[i]] = 1.f - left;
+    }
+}
+
 /* a drum is struck by hand: heard at once (what is held changes it already) */
 static void play_strike(int v, float vel)
 {
     perf_set();
     hold_ms[v] = 0;
     engine_trigger(v, vel);
+    call_tap(v);
     if (form_play(v, play_now, 1.f))
         play_opened(v);
 }
 
 static void play_button(int b, int repeats)
 {
+    if (!repeats && b == BTN_A && held[BTN_R2])
+        call_toggle();
     if (repeats || held[BTN_R2])
         return;
     for (int v = 0; v < NV; v++)
@@ -876,6 +1019,7 @@ static void play_tick(int ms)
             memset(live.worn, 0, sizeof live.worn);
             memset(live.link, 0, sizeof live.link);
             live.bond = 0;
+            call_end();
             memset(play_note, 0, sizeof play_note);
             stick_drum = -1, stick_tex = 0;
             perf_set();
@@ -913,6 +1057,7 @@ static void play_tick(int ms)
         say("SECRET PAIR %d/%d: %s", form_pairs(), NBOND, bond_name(bond - 1));
     }
     live.bond = bond;
+    call_tick();
 }
 
 void ui_play_save(char *line, int size)
@@ -1337,7 +1482,7 @@ void ui_tick(int ms)
         uint32_t t = live.trig_count[v];
         if (t != seen_trig[v]) {
             seen_trig[v] = t;
-            flash[v] = 1.f;
+            flash[v] = live.call_on && live.hit_vel[v] < 0.35f ? fmaxf(flash[v], 0.15f) : 1.f; /* (the beat behind a call) */
         }
         else
             flash[v] *= expf(-ms / 90.f);
@@ -1458,9 +1603,11 @@ static void draw_footer(void)
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
-        "TAP A DRUM  HOLD:ROLL +BEND/DUST/HOLLOW +L1/R1:TIMBRE  SELECT:PLAIN",
+        "TAP A DRUM  HOLD:ROLL +L1/R1:TIMBRE  SELECT:PLAIN  R2+A:CALL",
     };
     const char *hint = hints[page];
+    if (page == PAGE_PLAY && live.call_on)
+        hint = "LISTEN, THEN PLAY IT BACK   R2+A:BACK TO THE BEAT";
     if (page == PAGE_PATTERN && song.st.seq[pat_v])
         hint = "A:STEPS B:FEWER Y:NEW X:TURN R2+X:TAP B+START:EUCLID";
     if (sp_open)
@@ -1875,7 +2022,10 @@ static void draw_play(void)
     else
         snprintf(s, sizeof s, "TIMBRES %d/%d", form_found(), NTIMB);
     gfx_text(630 - gfx_text_w(s, FONT_SMALL), 56, s, C_DIM, FONT_SMALL);
-    if (live.bond)
+    double turn = heard() - live.call_at;
+    if (live.call_on)
+        text_c(320, 56, turn < 0.0 ? "A CALL IS COMING" : turn < 15.5 ? "LISTEN" : "YOUR TURN", turn < 15.5 ? C_DIM : C_TEXT, FONT_SMALL);
+    else if (live.bond)
         text_c(320, 56, bond_name(live.bond - 1), C_TEXT, FONT_SMALL);
     else if (fused && tex_need(tex) <= live.play_level)
         text_c(320, 56, tex_name(tex), 0xa886ff, FONT_SMALL);

@@ -1007,7 +1007,7 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     o->dc_y = o->active ? o->last : 0.f;
     o->dc_g = 1.f;
     o->active = 1;
-    o->vel = vel;
+    o->vel = live.hit_vel[v] = vel;
     /* mono + clock output sums the channels, so pan is centred there */
     float pan = engine_mono_clock() ? 0.f : song.pan[v] / 100.f;
     if (glitch && !engine_mono_clock())
@@ -1809,8 +1809,11 @@ static void fire_step(void)
         float vel = 1.f;
         if (song.st.seq[u] && flags & TRIG_HIT) { /* TrimUI: the step's locks */
             lk = &song.st.lock[u][cell_step_bit(u, ROW_HIT, at)];
-            if ((lk->cond && !cond_ok(u, at, lk->cond)) || (lk->skip && step_chance() < lk->skip))
-                continue;
+            if ((lk->cond && !cond_ok(u, at, lk->cond)) || (lk->skip && step_chance() < lk->skip)) {
+                int k = s - live.call_at;
+                if (!live.call_on || k < 0 || k > 15 || !(live.call_mask[k] >> v & 1))
+                    continue;
+            }
             if (lk->roll)
                 flags = lk->roll == LOCK_OFF ? flags & ~TRIG_STUT : flags | TRIG_STUT;
             vel = 1.f - lk->drop / 100.f;
@@ -1820,6 +1823,12 @@ static void fire_step(void)
             flags = perf_spill(v, s, flags);
             if (!own && flags & TRIG_HIT)
                 vel = 0.5f + 0.025f * (pf_age[PF_SPILL] < 16 ? pf_age[PF_SPILL] : 16);
+        }
+        if (live.call_on) { /* call and answer: the beat goes on, further back */
+            vel *= 0.3f;
+            int k = s - live.call_at;
+            if (k >= 0 && k < 16 && live.call_mask[k] >> v & 1)
+                flags = TRIG_HIT | (live.call_stut[k] >> v & 1 ? TRIG_STUT : 0), vel = 1.f, lk = NULL;
         }
         if (flags) {
             live.pin_vel[v] = 0.f; /* the roll's hit and the beat's are one */

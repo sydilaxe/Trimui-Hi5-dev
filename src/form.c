@@ -15,7 +15,7 @@ void form_new(int level)
     memset(&form, 0, sizeof form);
     form.level = level < 1 ? 1 : level;
     for (int v = 0; v < NV; v++)
-        form.last[v] = -99.0;
+        form.last[v] = -99.0, form.rip[v] = -1.f;
 }
 
 int form_found(void)
@@ -262,7 +262,7 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                const float open[NV])
 {
     static int was[NV], tears[NV], with[NV];
-    static float mixed[NV], lock[NV], stir[NV];
+    static float mixed[NV], lock[NV], stir[NV], well[NV], hush[NV];
     static int tied[NV];
     int shapes[NV];
     uint32_t glow[NV];
@@ -284,12 +284,16 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         if (was[v] != form.on[v]) /* a timbre taken on */
             was[v] = form.on[v], bloom[v] = form.on[v] ? 1.f : 0.f;
         bloom[v] *= 0.975f;
+        well[v] += ((float)form.well[v] - well[v]) * 0.12f; /* (it comes slowly, as everything here) */
+        if (well[v] > 0.9f)
+            form.well[v] = 0;
+        hush[v] += ((float)(form.hush && form.rip[v] < 0.f) - hush[v]) * 0.08f;
         /* its shape: the timbre's, and what the hands do draws it on into another */
         int shape = id < 0 ? 0 : id + 1;
         if (tex[v])
             shape = tex[v] >> TX_HOLLOW & 1 ? 10 : tex[v] >> TX_BEND & 1 ? 8 : tex[v] >> TX_DUST & 1 ? 7 : 6;
         shapes[v] = shape;
-        float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v];
+        float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v] + 0.35f * well[v];
         stand[v] += ((to > 1.f ? 1.f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
         /* the sheet there and back in eight bars, each section behind the last; one that is held closes */
         float lean = 0.44f + 0.26f * sinf(t * PI / 64.f - v * 0.35f) + 0.16f * down + 0.12f * bloom[v];
@@ -367,6 +371,12 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                 }
                 if (stir[v] > 0.02f) /* slow ripples, going out */
                     light += 0.55f * stir[v] * fmaxf(0.f, sinf(l * 0.8f + t * PI / 4.f));
+                light *= 1.f - 0.45f * hush[v];
+                light += 0.4f * well[v];
+                if (form.rip[v] >= 0.f) {
+                    float p = 1.f - deep - form.rip[v];
+                    light += 0.75f * expf(-p * p * 50.f);
+                }
                 if (l > 1 && fx[v][TX_HOLLOW] > 0.05f) /* HOLLOW: only its shell */
                     light *= 1.f - 0.88f * fx[v][TX_HOLLOW];
                 if (fx[v][TX_DUST] > 0.3f && ((i + (int)(t * 2.f) + l * 2) & 3) < 2) /* DUST: in grains, moving along */
