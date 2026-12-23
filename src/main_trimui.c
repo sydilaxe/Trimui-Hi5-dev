@@ -344,7 +344,7 @@ static void pop_draw(uint32_t *fb)
 {
     /* HI5's colours: panel, violet frame and title, the row picked violet-tinted */
     const UapDraw d = {pop_fill, pop_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL) + 4, 0,
-                       0x161622, 0x8c64ff, 0x8c64ff, 0xe8e8f2, 0x6e6e88, 0x393060, 0x3cdc78, 0xff3c50, NULL};
+                       0x161622, 0x8c64ff, 0x8c64ff, 0xe8e8f2, 0x8686a4, 0x393060, 0x3cdc78, 0xff3c50, NULL};
     gfx_target(fb);
     gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
     if (uar_page_is_open(&mcr_page)) /* the routing page, the pop-up over it */
