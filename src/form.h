@@ -27,6 +27,7 @@ int form_found(void);
 int form_worn(int v);                /* live.worn for a drum */
 /* t in steps; flash, rows as ui.c has them; tex[v] the textures on each drum (TX_* bits), held a bit a drum, open[v] how
  * long it has been held, 0..1 */
+int form_next(int held, int v); /* the drum held that plays into v, or -1: the next one round */
 void form_draw(double t, const float flash[NV], const float rows[NV][NROW], const uint32_t col[NV], const int tex[NV], int held,
                const float open[NV]);
 #define FORM_X(v) (320 + ((v) - 2) * 120) /* where a drum's button is */

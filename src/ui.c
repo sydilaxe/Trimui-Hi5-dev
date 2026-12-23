@@ -842,6 +842,7 @@ static void play_tick(int ms)
         if (play_was_on) {
             memset(live.journey, 0, sizeof live.journey);
             memset(live.worn, 0, sizeof live.worn);
+            memset(live.link, 0, sizeof live.link);
             memset(play_note, 0, sizeof play_note);
             stick_drum = -1, stick_tex = 0;
             perf_set();
@@ -859,6 +860,14 @@ static void play_tick(int ms)
     }
     play_rolls(ms);
     perf_set();
+    int drums = play_held();
+    float deep = 1.f;
+    for (int v = 0; v < NV; v++)
+        if (drums >> v & 1)
+            deep = fminf(deep, hold_open(v));
+    live.link_d = 0.35f + 0.65f * deep;
+    for (int v = 0; v < NV; v++)
+        live.link[v] = form_next(drums, v) + 1;
     for (int v = 0; v < NV; v++)
         live.worn[v] = form_worn(v);
 }

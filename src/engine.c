@@ -584,6 +584,8 @@ typedef struct {
     float jr_held;
     int weave, g_n;             /* the PLAY page's timbre (from 1): how its core and its grains drive each other; the grains so far */
     float wd, g_fb, g_sw, g_gate, g_hold; /* its depth; what a grain adds to the feedback, to the resonance; its holes; its noise */
+    int link, g_tick, g_seen;   /* live.link, kept till ld has run out; grains begun; the other one's when it was last looked at */
+    float ld, ld_pk;            /* how deep the link is now; the other one's level, lately */
     int whole;                  /* SUB: MICRO leaves the low end running */
     float ck, ck_env, ck_k, ck_body, ck_bodyk; /* CLICK: its level; the strike's decay and the key's */
     uint32_t ck_p1, ck_p2, ck_i1, ck_i2;       /* the key: one sine bent by another */
@@ -1236,9 +1238,11 @@ static inline float weave_fx(Voice *o, int v, float y)
         w = 0.35f * y + 0.95f * z[1];
         break;
     }
-    case 6: /* a loose contact */
+    case 6: /* a loose contact, though never at a hit's start */
         if (!(p % (uint32_t)(0.005f * sr)))
             z[0] = frand() < 0.28f * d ? 0.15f : 1.f;
+        if (o->env > 0.7f)
+            z[0] = 1.f;
         z[1] += (z[0] - z[1]) * 0.04f;
         w = softclip(1.5f * y) * z[1];
         break;
@@ -1277,7 +1281,7 @@ static inline float weave_fx(Voice *o, int v, float y)
         return 0.5f * (y + w);
     /* as loud as the plain drum, about */
     static const float up[2][NTIMB] = {{1.9f, 1.05f, 0.95f, 1.3f, 1.65f, 1.2f, 2.1f, 1.45f, 1.55f, 2.4f, 1.9f, 1.4f},
-        {1.2f, 0.7f, 1.2f, 1.1f, 2.7f, 2.9f, 1.25f, 1.4f, 1.2f, 1.2f, 1.25f, 0.9f}};
+        {1.2f, 0.7f, 1.2f, 1.1f, 2.7f, 2.f, 1.25f, 1.4f, 1.2f, 1.2f, 1.25f, 0.9f}};
     return softclip(w * up[v == V_HAT][(o->weave - 1) % NTIMB]);
 }
 
@@ -1305,6 +1309,7 @@ static void grain_next_fm(Voice *o, int first)
     static const float pitches[] = {1.5f, 2.f, 1.25f, 0.75f, 5.f / 3.f, 9.f / 8.f, 3.f, 0.5f}; /* a major pentatonic */
     float len = (float)o->micro, w = o->g_wild;
     int rest = 0;
+    o->g_tick++;
     o->g_mul = 1.f;
     if (w > 0.f && frand() < w)
         len *= times[xr() % 8];
@@ -1418,6 +1423,33 @@ static inline float fm_tick(Voice *o, const InMod *im)
     if (o->env < 5e-4f && (o->noise <= 0.f || o->nenv < 5e-4f))
         o->active = 0;
     return y;
+}
+
+static inline float hat_tick(Voice *o);
+/* Two drums held on the PLAY page play into each other: the other's sound bends this one's carrier, its grain opens and
+ * shuts this one's index, and where it begins a grain, so does this one. Both ways at once, deeper the longer they are held.
+ * The voice's sample; mod is what the audio input has for it */
+static float linked_tick(Voice *o, int v, const InMod *mod)
+{
+    Voice *u = &vox[o->link - 1];
+    float d = o->ld, x = u->last, e = u->active ? u->g_env : 0.45f;
+    o->ld_pk = fmaxf(fabsf(x), o->ld_pk * 0.999f);
+    x /= o->ld_pk + 0.004f; /* a quiet drum, or a tail, pushes as hard as a loud one */
+    if (v == V_HAT) { /* no core: the other rings its sample, and its grains cut it */
+        float y = hat_tick(o);
+        return y * (1.f - 0.6f * d) * (1.f - 0.6f * d * (1.f - e)) + 2.f * d * y * x;
+    }
+    InMod im = *mod;
+    im.pm_c += pm_u32((v != V_SUB ? 0.40f : o->link - 1 == V_HAT ? 0.55f : 0.22f) * d * x * 4294967296.f);
+    im.pm_m += pm_u32(0.12f * d * x * 4294967296.f);
+    im.ix *= 1.f + d * (2.2f * e - 1.f);
+    if (o->g_seen != u->g_tick) {
+        o->g_seen = u->g_tick;
+        if (o->micro && d > 0.2f && o->g_env < 0.6f) /* (not one only just begun: they would chase each other) */
+            o->g_cd = 1;
+    }
+    float y = fm_tick(o, &im);
+    return o->whole ? y : y * (1.f - 0.45f * d * (1.f - e));
 }
 
 /* a drum on the way in: a valve driven a little off its centre, then a 12 bit memory read at 24 and at 12 kHz */
@@ -2204,10 +2236,18 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
                 voice_trigger(v, o->rat_flags, o->rat_vel, 1, NULL);
             }
             tapbuf[v][tp] = 0.f;
+            if (live.link[v] || o->ld > 0.f) {
+                float to = live.link[v] ? live.link_d : 0.f;
+                if (live.link[v])
+                    o->link = live.link[v];
+                o->ld += (to - o->ld) * 0.0008f;
+                if (to == 0.f && o->ld < 1e-3f)
+                    o->ld = 0.f;
+            }
             if (!o->active)
                 continue;
             const InMod *imv = vin ? &imx[v] : in_route == IN_ALL || in_route - IN_SUB == v ? &im : &in_none;
-            float y = v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
+            float y = o->ld > 0.f ? linked_tick(o, v, imv) : v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
             if (o->weave)
                 y = weave_fx(o, v, v == V_HAT ? weave_hat(o, y) : y);
             if (o->journey)
