@@ -645,7 +645,7 @@ static int test_multichannel(const char *out)
     { /* the page as main_trimui.c's pop_draw draws it: STEMS, the reverb's output the clock in MONO + CLOCK */
         static uint32_t pfb[SCREEN_W * SCREEN_H];
         const UapDraw d = {page_fill, page_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL) + 4, 0,
-                           0x161622, 0x8c64ff, 0x8c64ff, 0xe8e8f2, 0x6e6e88, 0x393060, 0x3cdc78, 0xff3c50, NULL};
+                           0x161622, 0x8c64ff, 0x8c64ff, 0xe8e8f2, 0x8686a4, 0x393060, 0x3cdc78, 0xff3c50, NULL};
         gfx_target(pfb);
         ui_draw(pfb);
         gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);

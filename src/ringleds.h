@@ -44,5 +44,4 @@ void ringleds_update(float lx, float ly, uint32_t lcol, float rx, float ry, uint
 #define RINGLEDS_BEAT 0xffffffffu
 void ringleds_shoulders(uint32_t l1, uint32_t l2, uint32_t r1, uint32_t r2);
 /* a colour at an intensity 0..1, on the same curve the LEDs use */
-uint32_t ringleds_glow(uint32_t c, float t);
 void ringleds_close(void);

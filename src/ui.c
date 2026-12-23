@@ -29,7 +29,7 @@ static const char *const midi_mode_names[NMIDIMODE] = {"AUTO", "SEND", "FOLLOW",
 #define C_PANEL2 0x222234
 #define C_LINE 0x34344a
 #define C_TEXT 0xe8e8f2
-#define C_DIM 0x6e6e88
+#define C_DIM 0x8686a4
 #define C_ACCENT 0x8c64ff
 #define C_PLAY 0x3cdc78
 #define C_MUTE 0xff3c50
@@ -1656,15 +1656,13 @@ static void draw_footer(void)
     }
 }
 
+/* a message takes the footer's place for its second and a half: no page's controls are ever under it */
 static void draw_toast(void)
 {
     if (toast_ms <= 0)
         return;
-    int w = gfx_text_w(toast, FONT_SMALL) + 32, h = 34;
-    int x = (SCREEN_W - w) / 2, y = page == PAGE_PLAY ? 76 : FOOTER_Y - h - 8; /* (PLAY has its buttons down there) */
-    gfx_fill_a(x, y, w, h, 0x000000, 210);
-    gfx_rect(x, y, w, h, 2, C_ACCENT);
-    gfx_text(x + 16, y + 6, toast, C_TEXT, FONT_SMALL);
+    gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_ACCENT);
+    gfx_text((SCREEN_W - gfx_text_w(toast, FONT_SMALL)) / 2, FOOTER_Y + 2, toast, 0xffffff, FONT_SMALL);
 }
 
 static int voice_active(int v)

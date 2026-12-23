@@ -161,7 +161,6 @@ static uint32_t glow(uint32_t c, float t)
     return r << 16 | g << 8 | b;
 }
 
-uint32_t ringleds_glow(uint32_t c, float t) { return glow(c, t); }
 /* L1, L2, R2, R1: the frame's order */
 static uint32_t shoulder[4] = {RINGLEDS_BEAT, RINGLEDS_BEAT, RINGLEDS_BEAT, RINGLEDS_BEAT};
 void ringleds_shoulders(uint32_t l1, uint32_t l2, uint32_t r1, uint32_t r2)
