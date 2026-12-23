@@ -1007,7 +1007,7 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     o->dc_y = o->active ? o->last : 0.f;
     o->dc_g = 1.f;
     o->active = 1;
-    o->vel = vel;
+    o->vel = live.hit_vel[v] = vel;
     /* mono + clock output sums the channels, so pan is centred there */
     float pan = engine_mono_clock() ? 0.f : song.pan[v] / 100.f;
     if (glitch && !engine_mono_clock())
@@ -1465,17 +1465,21 @@ static float linked_tick(Voice *o, int v, const InMod *mod)
 /* The secret pairs. Two timbres that belong together, held on two drums, lock: a third sound, one body between the two
  * drums that neither has alone. Its note is the lower drum's as it locks, and stays; both drums bend it, their grains open
  * and shut it, and it only sounds while they both do */
-const signed char bond_of[NBOND][2] = {{0, 6}, {1, 4}, {2, 11}, {3, 10}, {5, 9}, {7, 8}};
+const signed char bond_of[NBOND][2] = {{0, 6}, {1, 4}, {2, 11}, {3, 10}, {5, 9}, {7, 8},
+                                         {0, 11}, {1, 3}, {2, 9}, {4, 5}, {6, 8}, {7, 10}};
 const char *bond_name(int id)
 {
-    static const char *const names[NBOND] = {"VITRIME", "OREBLOOM", "SELOUNE", "TACTYLE", "ARCVOID", "KALEIDOW"};
+    static const char *const names[NBOND] = {"VITRIME", "OREBLOOM", "SELOUNE", "TACTYLE", "ARCVOID", "KALEIDOW",
+                                             "LUMENAE", "CLANKTIDE", "OUBLIARE", "DYNAVOLE", "SPECTRILT", "RECURSK"};
     return names[id < 0 || id >= NBOND ? 0 : id];
 }
 static struct {
-    int id, a, b, seen, cd;
-    float hz, depth, env, pa, pb, sa, sb, gate, kick, prev, form, amp[4];
+    int id, a, b, seen, cd, n, chop;
+    float turn, lp, hz, depth, env, pa, pb, sa, sb, gate, kick, prev, form, amp[4];
     uint32_t ph[4];
 } body;
+#define BODY_N 2048
+static float body_buf[2 * BODY_N];
 static float body_tick(void)
 {
     static const struct { float r[4], ia, ib, up, down, fold, level; } t[NBOND] = {
@@ -1484,7 +1488,13 @@ static float body_tick(void)
         {{1.f, 2.f, 3.01f, 4.98f}, 0.3f, 0.3f, 4e-4f, 8e-5f, 0.f, 1.1f},        /* SELOUNE: a voice, nearly */
         {{4.2f, 6.7f, 9.4f, 13.1f}, 0.8f, 1.6f, 6e-3f, 2e-4f, 0.f, 2.4f},       /* TACTYLE: keys of wire */
         {{0.75f, 1.5f, 3.1f, 6.3f}, 2.2f, 0.4f, 6e-3f, 2e-4f, 0.9f, 0.85f},     /* ARCVOID: a spark with holes in it */
-        {{1.f, 2.1f, 3.3f, 5.2f}, 0.9f, 0.5f, 3e-3f, 1e-4f, 0.f, 0.95f}};       /* KALEIDOW: everything drawn backwards */
+        {{1.f, 2.1f, 3.3f, 5.2f}, 0.9f, 0.5f, 3e-3f, 1e-4f, 0.f, 0.95f},        /* KALEIDOW: everything drawn backwards */
+        {{1.f, 1.006f, 3.01f, 3.03f}, 0.2f, 0.15f, 1e-3f, 5e-5f, 0.f, 1.f},     /* LUMENAE: a glow that beats, slowly */
+        {{1.41f, 3.17f, 5.43f, 7.9f}, 0.6f, 0.4f, 6e-3f, 1.2e-4f, 0.6f, 1.1f},  /* CLANKTIDE: plates, struck by every grain */
+        {{1.f, 2.f, 3.f, 5.02f}, 0.4f, 0.2f, 1e-3f, 1e-4f, 0.f, 0.9f},          /* OUBLIARE: half a word, forgotten as it is said */
+        {{0.5f, 0.503f, 1.f, 2.01f}, 1.8f, 0.6f, 4e-3f, 1.5e-4f, 1.8f, 0.6f},   /* DYNAVOLE: a motor under load */
+        {{3.3f, 5.9f, 8.7f, 12.1f}, 0.25f, 0.5f, 2e-3f, 8e-5f, 0.f, 0.8f},      /* SPECTRILT: light sifted through dust */
+        {{1.f, 1.52f, 2.7f, 4.4f}, 0.7f, 0.9f, 3e-3f, 1e-4f, 0.4f, 0.95f}};     /* RECURSK: heard again before it ends, backwards */
     Voice *a = &vox[body.a], *b = &vox[body.b];
     int id = body.id - 1, on = live.bond == body.id;
     float xa = a->last, xb = b->last;
@@ -1492,11 +1502,22 @@ static float body_tick(void)
     body.pa = fmaxf(fabsf(xa), body.pa * 0.999f), body.pb = fmaxf(fabsf(xb), body.pb * 0.999f);
     body.sa = fmaxf(body.pa, body.sa * 0.99992f), body.sb = fmaxf(body.pb, body.sb * 0.99992f);
     xa /= body.pa + 0.004f, xb /= body.pb + 0.004f;
+    /* kept locked, it turns over: the two change places in it, and what was shut is open */
+    int tex = on ? live.perf >> NPERF : 0;
+    body.turn += ((float)(on && live.bond_turn) - body.turn) * 5e-5f;
+    float ia = t[id].ia + (t[id].ib - t[id].ia) * body.turn, ib = t[id].ib + (t[id].ia - t[id].ib) * body.turn;
+    body.n++;
+    if (tex >> TX_BEND & 1) { /* BEND: driven round, harder and softer; the note stays */
+        float w = 1.8f + 1.5f * sin_u32((uint32_t)(int64_t)(body.n * (0.7f / sr) * 4294967296.f));
+        ia *= w, ib *= w;
+    }
     float both = 0.7f * (body.sa + body.sb); /* as loud as the two are */
     float to = fminf(1.f, 5.f * sqrtf(body.sa * body.sb)) * fminf(1.f, both * both) * fminf(1.f, 1.5f * both) * body.depth;
     body.env += (to - body.env) * (to > body.env ? t[id].up : t[id].down);
+    if (live.bond && !on) /* another pair has locked: make way */
+        body.env *= 0.998f;
     if (!on && body.env < 2e-4f) {
-        memset(&body, 0, sizeof body);
+        memset(&body, 0, sizeof body), memset(body_buf, 0, sizeof body_buf);
         return 0.f;
     }
     if (body.seen != a->g_tick + b->g_tick)
@@ -1509,6 +1530,22 @@ static float body_tick(void)
         open = xa * xb > 0.f ? 1.f : 0.12f;
     else if (id == 5)
         open = 1.f - 0.9f * body.kick;
+    else if (id == 6)
+        open = 0.75f + 0.25f * sin_u32((uint32_t)(int64_t)(body.n * (1.3f / sr) * 4294967296.f));
+    else if (id == 7)
+        open = 0.25f + 0.75f * body.kick;
+    else if (id == 8)
+        open = b->g_env > 0.4f ? 1.f : 0.05f;
+    else if (id == 9) {
+        float z = fmodf(body.n * (27.f / sr), 1.f);
+        open = 1.f - 0.8f * z;
+    }
+    open += (1.05f - 0.8f * open - (id < 3 ? 0.6f * fabsf(xb) : 0.f) - open) * body.turn;
+    if (tex >> TX_DUST & 1) { /* DUST: in grains */
+        if (body.n % (int)(0.011f * sr) == 0)
+            body.chop = frand() < 0.5f;
+        open *= body.chop ? 0.04f : 1.3f;
+    }
     body.gate += (open - body.gate) * 0.02f;
     if (--body.cd <= 0) { /* how loud each partial is */
         body.cd = 32;
@@ -1517,18 +1554,30 @@ static float body_tick(void)
             float w = 1.f / (1.f + 0.6f * i), near_ = (float)i - 3.2f * body.form;
             if (id == 0)
                 w *= frand() < 0.02f ? 2.2f : 0.7f;
-            else if (id == 2)
+            else if (id == 10)
+                w *= frand() < 0.06f ? 2.4f : 0.5f;
+            else if (id == 2 || id == 8)
                 w = 0.15f + 0.9f * expf(-near_ * near_);
-            body.amp[i] += (w - body.amp[i]) * (id == 0 && w > body.amp[i] ? 0.5f : 0.05f);
+            body.amp[i] += (w - body.amp[i]) * ((id == 0 || id == 10) && w > body.amp[i] ? 0.5f : 0.05f);
         }
     }
-    float y = 0.f, bend = t[id].ia * xa + t[id].ib * xb;
+    float y = 0.f, bend = ia * xa + ib * xb;
     for (int i = 0; i < 4; i++) {
         uint32_t inc = (uint32_t)(body.hz * t[id].r[i] / sr * 4294967296.f);
         body.ph[i] += id == 5 && i & 1 ? 0u - inc : inc;
         y += body.amp[i] * sin_u32(body.ph[i] + pm_u32((bend + 0.25f * body.prev) * PM_SCALE));
     }
     body.prev = y *= 0.45f;
+    if (tex >> TX_HOLLOW & 1) { /* HOLLOW: its shell, rung */
+        body.lp += (y - body.lp) * 0.06f;
+        y = 1.8f * (y - body.lp) * sin_u32((uint32_t)(int64_t)(body.n * (body.hz * 2.76f / sr) * 4294967296.f));
+    }
+    if (id == 11) { /* the piece before, backwards */
+        int k = body.n % BODY_N, half = body.n / BODY_N & 1;
+        float e = sinf(3.14159265f * k / BODY_N), was = body_buf[(1 - half) * BODY_N + BODY_N - 1 - k];
+        body_buf[half * BODY_N + k] = y;
+        y = 0.45f * y + 0.9f * e * was;
+    }
     if (t[id].fold > 0.f)
         y = sinf(y * (1.f + t[id].fold * body.env) * 1.6f);
     return softclip(y) * body.env * body.gate * t[id].level;
@@ -1809,8 +1858,11 @@ static void fire_step(void)
         float vel = 1.f;
         if (song.st.seq[u] && flags & TRIG_HIT) { /* TrimUI: the step's locks */
             lk = &song.st.lock[u][cell_step_bit(u, ROW_HIT, at)];
-            if ((lk->cond && !cond_ok(u, at, lk->cond)) || (lk->skip && step_chance() < lk->skip))
-                continue;
+            if ((lk->cond && !cond_ok(u, at, lk->cond)) || (lk->skip && step_chance() < lk->skip)) {
+                int k = s - live.call_at;
+                if (!live.call_on || k < 0 || k > 15 || !(live.call_mask[k] >> v & 1))
+                    continue;
+            }
             if (lk->roll)
                 flags = lk->roll == LOCK_OFF ? flags & ~TRIG_STUT : flags | TRIG_STUT;
             vel = 1.f - lk->drop / 100.f;
@@ -1820,6 +1872,12 @@ static void fire_step(void)
             flags = perf_spill(v, s, flags);
             if (!own && flags & TRIG_HIT)
                 vel = 0.5f + 0.025f * (pf_age[PF_SPILL] < 16 ? pf_age[PF_SPILL] : 16);
+        }
+        if (live.call_on) { /* call and answer: the beat goes on, further back */
+            vel *= 0.3f;
+            int k = s - live.call_at;
+            if (k >= 0 && k < 16 && live.call_mask[k] >> v & 1)
+                flags = TRIG_HIT | (live.call_stut[k] >> v & 1 ? TRIG_STUT : 0), vel = 1.f, lk = NULL;
         }
         if (flags) {
             live.pin_vel[v] = 0.f; /* the roll's hit and the beat's are one */

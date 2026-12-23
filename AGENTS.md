@@ -32,14 +32,14 @@ Where the code comes from:
   `steppop_*` in `src/ui.c`) are TrimUI additions: all 0 is off, and the engine is then the Miyoo's sample for
   sample. The ready-made sounds have coined names for what they sound like, never a genre's or a drum machine's
   terms. Keep 0 the off value of any setting added to them, so older saves load as they were.
-- The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: one
-  sheet between a tide and a lotus, never quite either, in five sections, one a drum, each over its button, in the thumbs' order. Keep it simple and calm: what is done to a drum shows on
-  its section, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
+- The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
+  lotus on its water, each drum the petals over its button, in the thumbs' order, going between pools of colour and the drums' waveforms. Keep it simple and calm: what is done to a drum shows on
+  its petals, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
   buttons, the beat and the engine; `perf_step`, `perf_spill`, `perf_sound`, `tex_sound`, the timbres to collect
   (`live.worn`: `timb_sound` sets one up, `weave_grain`, `weave_ctl` and `weave_hat` are how its FM core and its grains drive
   each other, `weave_fx` the effect with it; none of them moves the note by steps), `linked_tick` (two drums held play
-  into each other, `live.link`), `body_tick` (a secret pair's third sound: `bond_of`, `live.bond`; found by `form_bond`) and `journey_tick` in `src/engine.c` are what is heard.
-  They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) `--play-pairs` (drums held two at a time) or `--play-bonds` (the secret pairs) writes
+  into each other, `live.link`), `body_tick` (a secret pair's third sound: `bond_of`, `live.bond`; found by `form_bond`; `live.bond_turn`), the phrase of call and answer (`live.call_*`; `call_*` in `src/ui.c`) and `journey_tick` in `src/engine.c` are what is heard.
+  They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) `--play-pairs` (drums held two at a time) or `--play-bonds` (the later secret pairs) or `--play-call` (call and answer) writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.
 - `src/visual.c`: what the screen shows of the sound, after RadioScan's PLAY page. It reads the audio thread's
