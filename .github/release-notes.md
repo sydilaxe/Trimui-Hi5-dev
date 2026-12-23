@@ -13,6 +13,21 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New: many more FM sounds**
+- Each FM voice has eight ready-made sounds: **R2 + A / R2 + B** on SYNTH step through them (REESE, GABBER, CLAP,
+  COWBELL, GAMELAN ...).
+- Six new settings on SYNTH: **ALGO** (eight ways to wire up to five operators), **RATIO2**, **C.WAVE** and
+  **M.WAVE** (eight waveforms each), **M.DEC** and **ATTACK**. As they start, every song sounds exactly as before.
+
+**New: a step sequencer, a voice at a time (as in Columbia Street)**
+- **B + START** on PATTERN switches a voice between EUCLID and STEPS, keeping its beat. Set steps one by one, tap
+  them in with R1, erase with L1 held, rows of 1 to 32 steps.
+- Each HIT step can have its own PITCH, LEVEL, CHANCE, ROLL and COND (SELECT picks which).
+
+**New: the screen moves with the sound (as in RadioScan)**
+- Each voice's rings wear its waveform, light on its stutters and burst on its glitches, with the mix's spectrum
+  behind them; SYNTH, MIX and SONG show the sound too.
+
 **New: the same buttons as the other sydilaxe apps (brickio's shared controls)**
 - On SYNTH and FX, **X / B** now change the selected setting up / down (B used to do nothing there and Y was
   down), held they keep going and speed up the longer you hold, at the same pace as the other apps.

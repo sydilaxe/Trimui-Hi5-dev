@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
+#include "aclock.h"
 #include "engine.h"
 #include "padnav.h"
 #include "gfx.h"
@@ -16,6 +18,7 @@
 #include "mcroute.h"
 #include "sync.h"
 #include "update.h"
+#include "visual.h"
 
 static const char *const sync_mode_names[NSYNCMODE] = {"OFF", "AUTO", "LEAD", "FOLLOW"};
 static const char *const midi_mode_names[NMIDIMODE] = {"AUTO", "SEND", "FOLLOW", "OFF"};
@@ -73,6 +76,22 @@ static int toast_ms;
 static int quit, changed;
 static float meter_disp[NV + 1], flash[NV];
 static uint32_t seen_trig[NV];
+/* TrimUI: a flash for each row played, and a ripple running out from its last hit (0 at the hit, 1 gone) */
+static float rflash[NV][NROW], ripple[NV] = {1.f, 1.f, 1.f, 1.f, 1.f}, spin[NV];
+static uint32_t seen_row[NV][NROW];
+/* the SEQUENCER pop-up (TrimUI, as Columbia Street's): up, its lane, its row (0 the sequencer, 1 + a cell), the step
+ * picked, and what X / Y change on the HIT row (SELECT goes round them) */
+static int sp_open, sp_v, sp_row, sp_k, sp_layer;
+enum { LY_LEN, LY_PITCH, LY_LEVEL, LY_CHANCE, LY_ROLL, LY_COND, NLAYER };
+static const char *const layer_names[NLAYER] = {"LENGTH", "PITCH", "LEVEL", "CHANCE", "ROLL", "COND"};
+static StepLock lclip; /* a HIT step's locks copied */
+static int lclip_ok;
+static struct { /* the lane as it was before B took a hit off it, given back when B turns out to be B + START */
+    int ok, v;
+    Cell cell[NROW];
+    StepLanes st;
+} b_was;
+static int syn_snd[NFM]; /* the ready-made sound last loaded into each voice */
 static int stick_slot = -1; /* the FX slot the Brick Pro's right stick plays, or -1 */
 static const UpdateStatus *upd;
 static void (*upd_install)(void);
@@ -97,6 +116,9 @@ void ui_init(void)
 {
     for (int v = 0; v < NV; v++)
         seen_trig[v] = live.trig_count[v];
+    for (int v = 0; v < NV; v++)
+        for (int r = 0; r < NROW; r++)
+            seen_row[v][r] = live.row_count[v][r];
 }
 
 void ui_set_update(const UpdateStatus *status, void (*install)(void))
@@ -110,7 +132,7 @@ int ui_quit_requested(void) { return quit; }
 void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void)) { aud_toggle = toggle, aud_is_open = is_open; }
 static void update_fx(void);
 int ui_page(void) { return page; }
-void ui_set_page(int p) { page = p; }
+void ui_set_page(int p) { page = p, sp_open = 0; }
 
 int ui_take_changed(void)
 {
@@ -212,6 +234,8 @@ void ui_randomize_sounds(void)
             int lo = param_def(v, p)->min, hi = param_max(v, p);
             *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
         }
+    for (int v = 0; v < NFM; v++) /* drums first: three in four without an ATTACK, the rest a short one */
+        song.fm_x[v][FX_ATTACK] = rand() % 4 ? 0 : rand() % 61;
     live.cur_kit = -1; /* the sounds are no longer the kit's */
     changed = 1;
     ui_unlock();
@@ -477,10 +501,207 @@ static void dice_fx(void)
     }
 }
 
+/* ------------------------------------------------ the step sequencer's pop-up (TrimUI) */
+
+/* the position heard now, in 16ths: the audio clock's (the output's latency taken off), or the engine's */
+static double heard(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    double pos, eng = engine_position();
+    if (aclock_position((uint64_t)t.tv_sec * 1000000ull + (uint64_t)t.tv_nsec / 1000, &pos) && fabs(pos - eng) < 16.0)
+        return pos;
+    return eng;
+}
+
+/* a step's lock as text ("" none); full: the words said on screen, else the few letters in its box */
+static void lock_text(const StepLock *L, int layer, char *s, int n, int full)
+{
+    static const char *const condb[NCOND] = {"", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4", "3:4", "4:4", "1S", "!1"};
+    s[0] = 0;
+    if (layer == LY_PITCH && L->pitch)
+        snprintf(s, (size_t)n, "%+d", L->pitch - LOCK_PITCH0);
+    else if (layer == LY_LEVEL && L->drop)
+        snprintf(s, (size_t)n, "%d%s", 100 - L->drop, full ? "%" : "");
+    else if (layer == LY_CHANCE && L->skip)
+        snprintf(s, (size_t)n, "%d%s", 100 - L->skip, full ? "%" : "");
+    else if (layer == LY_ROLL && L->roll == LOCK_OFF)
+        snprintf(s, (size_t)n, "%s", full ? "NONE" : "-");
+    else if (layer == LY_ROLL && L->roll)
+        snprintf(s, (size_t)n, "x%d", lock_rolls[L->roll - LOCK_OFF - 1]);
+    else if (layer == LY_COND && L->cond)
+        snprintf(s, (size_t)n, "%s", full ? cond_names[L->cond] : condb[L->cond]);
+}
+static int step_locked(const StepLock *L) { return L->pitch || L->drop || L->skip || L->roll || L->cond; }
+
+/* X / Y on the HIT row with a lock layer: the step picked set, and its lock changed */
+static void lock_adjust(int d)
+{
+    StepLock *L = &song.st.lock[sp_v][cell_step_set(sp_v, ROW_HIT, sp_k)];
+    switch (sp_layer) {
+    case LY_PITCH: {
+        int st = clampi((L->pitch ? L->pitch - LOCK_PITCH0 : 0) + d, -LOCK_PITCH_MAX, LOCK_PITCH_MAX);
+        L->pitch = (uint8_t)(st ? LOCK_PITCH0 + st : 0);
+        break;
+    }
+    case LY_LEVEL: L->drop = (uint8_t)clampi(L->drop - 5 * d, 0, 95); break;
+    case LY_CHANCE: L->skip = (uint8_t)clampi(L->skip - 5 * d, 0, 95); break;
+    case LY_ROLL: L->roll = (uint8_t)clampi(L->roll + d, 0, LOCK_OFF + NROLL_LOCK); break;
+    case LY_COND: L->cond = (uint8_t)clampi(L->cond + d, 0, NCOND - 1); break;
+    }
+    char t[16];
+    lock_text(L, sp_layer, t, sizeof t, 1);
+    say("%s STEP %d  %s %s", voice_names[sp_v], sp_k + 1, layer_names[sp_layer], t[0] ? t : "AS SET");
+}
+
+/* R1 while it plays: the step nearest what is heard set on the row picked (HIT from the top one), never cleared, so
+ * a rhythm can be played in as it goes round */
+static void step_tap(void)
+{
+    if (!live.playing) {
+        say("TAP IN STEPS WHILE IT PLAYS (START)");
+        return;
+    }
+    if (!sp_row)
+        sp_row = 1 + ROW_HIT;
+    int r = sp_row - 1, n = song.cell[sp_v][r].steps;
+    sp_k = wrap((int)floor(heard() + 0.5), n);
+    cell_step_set(sp_v, r, sp_k);
+    changed = 1;
+    say("%s %s  TAP STEP %d  %d/%d", voice_names[sp_v], row_names[r], sp_k + 1, song.cell[sp_v][r].hits, n);
+}
+
+/* L1 held while it plays: the steps under what is heard cleared, on the row picked or on every row from the top one */
+static void step_erase(void)
+{
+    int s = (int)floor(heard());
+    for (int r = 0; r < NROW; r++)
+        if ((!sp_row || r == sp_row - 1) && cell_hit(sp_v, r, s)) {
+            cell_step_flip(sp_v, r, s);
+            changed = 1;
+        }
+}
+
+static void steppop_open(int row)
+{
+    sp_open = 1, sp_v = pat_v, sp_row = row, sp_k = 0;
+}
+
+/* R2 + A, X or Y on the HIT row: the step's locks copied, pasted on the step picked, or on every step set */
+static int steppop_locks(int b)
+{
+    if (!sp_open || !song.st.seq[sp_v] || sp_row != 1 + ROW_HIT || (b != BTN_A && b != BTN_X && b != BTN_Y))
+        return 0;
+    StepLock *L = song.st.lock[sp_v];
+    int steps = song.cell[sp_v][ROW_HIT].steps, n = 0;
+    sp_k = clampi(sp_k, 0, steps - 1);
+    if (b == BTN_A) {
+        lclip = L[cell_step_bit(sp_v, ROW_HIT, sp_k)];
+        lclip_ok = 1;
+        say("STEP %d'S LOCKS COPIED", sp_k + 1);
+        return 1;
+    }
+    if (!lclip_ok) {
+        say("NOTHING COPIED: R2+A ON A STEP COPIES ITS LOCKS");
+        return 1;
+    }
+    changed = 1;
+    if (b == BTN_X) {
+        L[cell_step_set(sp_v, ROW_HIT, sp_k)] = lclip;
+        say("LOCKS PASTED ON STEP %d", sp_k + 1);
+        return 1;
+    }
+    for (int i = 0; i < steps; i++)
+        if (cell_hit(sp_v, ROW_HIT, i))
+            L[cell_step_bit(sp_v, ROW_HIT, i)] = lclip, n++;
+    say("LOCKS PASTED ON %d STEPS", n);
+    return 1;
+}
+
+static void steppop_button(int b)
+{
+    int v = sp_v, steps = song.st.seq[v];
+    switch (b) {
+    case BTN_B:
+    case BTN_MENU: sp_open = 0; return;
+    case BTN_START: engine_set_playing(!live.playing); return;
+    case BTN_L1:
+        if (steps && live.playing)
+            step_erase(); /* and on while it's held: ui_tick */
+        else if (steps)
+            say("HOLD L1 WHILE IT PLAYS TO ERASE STEPS");
+        return;
+    case BTN_R1:
+        if (steps)
+            step_tap();
+        return;
+    case BTN_SELECT:
+        if (steps) {
+            sp_layer = wrap(sp_layer + 1, NLAYER);
+            say("X/Y: %s%s", layer_names[sp_layer], sp_layer ? " OF THE HIT STEP PICKED" : "");
+        }
+        return;
+    case BTN_UP:
+    case BTN_DOWN:
+        if (steps)
+            sp_row = wrap(sp_row + (b == BTN_DOWN ? 1 : -1), NROW + 1);
+        return;
+    }
+    if (!sp_row) {
+        if (b == BTN_A || b == BTN_LEFT || b == BTN_RIGHT) {
+            lane_set_steps(v, !steps);
+            changed = 1;
+            say(steps ? "%s EUCLID: THE HITS SPREAD EVENLY" : "%s STEPS: THE SAME BEAT, STEP BY STEP", voice_names[v]);
+        }
+        return;
+    }
+    int r = sp_row - 1;
+    Cell *c = &song.cell[v][r];
+    sp_k = clampi(sp_k, 0, c->steps - 1);
+    switch (b) {
+    case BTN_LEFT:
+    case BTN_RIGHT: sp_k = wrap(sp_k + (b == BTN_RIGHT ? 1 : -1), c->steps); return;
+    case BTN_A: {
+        int on = cell_step_flip(v, r, sp_k);
+        say("%s %s  STEP %d %s  %d/%d", voice_names[v], row_names[r], sp_k + 1, on ? "ON" : "OFF", c->hits, c->steps);
+        break;
+    }
+    case BTN_X:
+    case BTN_Y:
+        if (r == ROW_HIT && sp_layer != LY_LEN)
+            lock_adjust(b == BTN_X ? 1 : -1);
+        else {
+            c->steps = (uint8_t)clampi(c->steps + (b == BTN_X ? 1 : -1), 1, MAX_STEPS);
+            c->rot %= c->steps;
+            cell_step_sync(v, r);
+            say("%s %s  %d STEPS", voice_names[v], row_names[r], c->steps);
+        }
+        break;
+    }
+    changed = 1;
+}
+
+/* R2 + A / B on SYNTH: the voice's next / previous ready-made sound */
+static void sound_step(int dir)
+{
+    if (syn_v == V_HAT) {
+        say("THE HAT'S SOUNDS ARE ITS SAMPLES");
+        return;
+    }
+    syn_snd[syn_v] = wrap(syn_snd[syn_v] + dir, NSOUND);
+    fm_sound_load(syn_v, syn_snd[syn_v]);
+    if (!live.playing)
+        engine_audition(syn_v);
+    changed = 1;
+    say("%s  %d/%d  %s", voice_names[syn_v], syn_snd[syn_v] + 1, NSOUND, fm_sound_name(syn_v, syn_snd[syn_v]));
+}
+
 static void action(int b, int repeats)
 {
     if (held[BTN_R2] && is_dpad(b))
         return; /* d-pad is a punch-in FX while R2 is held */
+    if (held[BTN_R2] && steppop_locks(b))
+        return;
     if (held[BTN_R2] && b == BTN_X) {
         tap_tempo(); /* global, on every page */
         changed = 1;
@@ -491,6 +712,25 @@ static void action(int b, int repeats)
             aud_toggle();
         else
             say("THE AUDIO POP-UP NEEDS BRICKIO");
+        return;
+    }
+    if (sp_open) {
+        steppop_button(b);
+        return;
+    }
+    if (b == BTN_START && held[BTN_B] && page == PAGE_PATTERN) { /* B + START: the lane's sequencer */
+        if (b_was.ok) {
+            memcpy(song.cell[b_was.v], b_was.cell, sizeof b_was.cell);
+            song.st = b_was.st;
+        }
+        b_was.ok = 0;
+        steppop_open(0);
+        return;
+    }
+    b_was.ok = 0;
+    if (page == PAGE_SYNTH && held[BTN_R2] && (b == BTN_A || b == BTN_B)) {
+        if (!repeats)
+            sound_step(b == BTN_A ? 1 : -1);
         return;
     }
 
@@ -517,21 +757,40 @@ static void action(int b, int repeats)
     changed = 1;
     if (page == PAGE_PATTERN) {
         Cell *c = &song.cell[pat_v][pat_r];
+        int steps = song.st.seq[pat_v]; /* a step lane: A opens its steps, the rest work on them */
+        if (b == BTN_B) {
+            b_was.ok = 1, b_was.v = pat_v, b_was.st = song.st;
+            memcpy(b_was.cell, song.cell[pat_v], sizeof b_was.cell);
+        }
         switch (b) {
         case BTN_UP: pat_r = wrap(pat_r - 1, NROW); break;
         case BTN_DOWN: pat_r = wrap(pat_r + 1, NROW); break;
         case BTN_LEFT: pat_v = wrap(pat_v - 1, NV); break;
         case BTN_RIGHT: pat_v = wrap(pat_v + 1, NV); break;
-        case BTN_A: c->on = !c->on; break;
+        case BTN_A:
+            if (steps)
+                steppop_open(1 + pat_r);
+            else
+                c->on = !c->on;
+            break;
         case BTN_B:
             c->hits = c->hits > 1 ? c->hits - 1 : c->steps;
+            if (steps)
+                cell_spread(pat_v, pat_r, c->hits);
             say("%s %s  %d/%d", voice_names[pat_v], row_names[pat_r], c->hits, c->steps);
             break;
         case BTN_Y:
             euclid_permute(c);
+            if (steps)
+                cell_spread(pat_v, pat_r, c->hits);
             say("%s %s  E(%d,%d) >%d", voice_names[pat_v], row_names[pat_r], c->hits, c->steps, c->rot);
             break;
         case BTN_X:
+            if (steps) {
+                cell_step_turn(pat_v, pat_r, 1);
+                say("%s %s  STEPS TURNED", voice_names[pat_v], row_names[pat_r]);
+                break;
+            }
             c->rot = (c->rot + 1) % c->steps;
             say("%s %s  >%d", voice_names[pat_v], row_names[pat_r], c->rot);
             break;
@@ -723,6 +982,8 @@ static int repeatable(int b)
         return !held[BTN_R2];
     if (b == BTN_X && held[BTN_R2])
         return 0; /* tap tempo never auto-repeats */
+    if (sp_open)
+        return !held[BTN_R2] && sp_row && (b == BTN_X || b == BTN_Y);
     return (page == PAGE_SYNTH || page == PAGE_FX) && (b == BTN_X || b == BTN_B);
 }
 
@@ -774,6 +1035,11 @@ void ui_tick(int ms)
             ui_unlock();
         }
     }
+    if (sp_open && held[BTN_L1] && live.playing && song.st.seq[sp_v] && !upd_open) {
+        ui_lock();
+        step_erase();
+        ui_unlock();
+    }
     float k = expf(-ms / 120.f);
     for (int v = 0; v <= NV; v++) {
         float m = live.meter[v];
@@ -788,6 +1054,19 @@ void ui_tick(int ms)
         }
         else
             flash[v] *= expf(-ms / 90.f);
+        for (int r = 0; r < NROW; r++) {
+            uint32_t c = live.row_count[v][r];
+            if (c != seen_row[v][r]) {
+                seen_row[v][r] = c;
+                rflash[v][r] = 1.f;
+                if (r == ROW_HIT)
+                    ripple[v] = 0.f;
+            }
+            else
+                rflash[v][r] *= expf(-ms / (r == ROW_GLITCH ? 220.f : 130.f));
+        }
+        ripple[v] = fminf(1.f, ripple[v] + ms / 350.f);
+        spin[v] = fmodf(spin[v] + ms * (0.0008f + 0.012f * rflash[v][ROW_GLITCH]), 6.2831853f);
     }
 }
 
@@ -796,6 +1075,15 @@ void ui_tick(int ms)
 static void text_c(int cx, int y, const char *s, uint32_t c, int font)
 {
     gfx_text(cx - gfx_text_w(s, font) / 2, y, s, c, font);
+}
+
+/* the same over a drawing: a dark edge keeps it readable */
+static void text_halo(int cx, int y, const char *s, uint32_t c, uint32_t edge)
+{
+    static const signed char at[4][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}};
+    for (int i = 0; i < 4; i++)
+        text_c(cx + at[i][0], y + at[i][1], s, edge, FONT_SMALL);
+    text_c(cx, y, s, c, FONT_SMALL);
 }
 
 static void play_icon(int x, int y, int h, uint32_t c)
@@ -874,17 +1162,24 @@ static void draw_header(void)
 static void draw_footer(void)
 {
     static const char *const hints[PAGE_COUNT] = {
-        "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP",
+        "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP B+START:STEPS",
         "<>:VOICE ^v:ADJUST A:NEXT ROW Y:MUTE X:SOLO",
 #ifdef HI5_BRICKPRO
-        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION HOME:RANDOM",
+        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION R2+A/B:SOUND HOME:RANDOM",
 #else
-        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION SWITCH:RANDOM",
+        "DPAD:SELECT B:- X:+ Y:DICE A:AUDITION R2+A/B:SOUND SWITCH:RANDOM",
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
     };
     const char *hint = hints[page];
+    if (page == PAGE_PATTERN && song.st.seq[pat_v])
+        hint = "A:STEPS B:FEWER Y:NEW X:TURN R2+X:TAP B+START:EUCLID";
+    if (sp_open)
+        hint = !song.st.seq[sp_v]                           ? "A OR <>: EUCLID / STEPS  B:CLOSE"
+               : sp_row == 1 + ROW_HIT && held[BTN_R2] ? "R2+  A:COPY THE LOCKS  X:PASTE  Y:PASTE ON EVERY STEP"
+               : sp_row ? "<>:STEP A:SET X/Y:CHANGE SELECT:WHAT R1:TAP L1:ERASE B:CLOSE"
+                        : "A OR <>: EUCLID / STEPS  ^v:ROW  R1:TAP L1:ERASE B:CLOSE";
     if (page == PAGE_SONG)
         hint = sg_cur == SG_SYNC    ? "^v:OFF/AUTO/LEAD/FOLLOW  (WIFI MUST BE ON)"
                : sg_cur == SG_MIDI  ? "^v:MIDI CLOCK AUTO/SEND/FOLLOW/OFF  (USB)"
@@ -948,53 +1243,152 @@ static void draw_voice_headers(int sel)
         gfx_fill(x, BODY_Y, 122, 22, bg);
         if (v == sel)
             gfx_fill(x, BODY_Y + 20, 122, 2, vcol[v]);
-        text_c(x + 61, BODY_Y + 1, voice_names[v], voice_active(v) ? vcol[v] : C_DIM, FONT_SMALL);
+        if (vis_level(v) > 0.f)
+            vis_scope(v, x + 1, BODY_Y, 120, 20, gfx_mix(bg, vcol[v], 0.55f));
+        text_halo(x + 61, BODY_Y + 1, voice_names[v], voice_active(v) ? vcol[v] : C_DIM, bg);
     }
 }
 
+/* the rings react to the voice as it is heard, as RadioScan's do: HIT wears its waveform, with a ripple running out
+ * from each hit; STUT's pulses are joined into a shape that lights on every ratchet; GLCH's petals burst open on a
+ * glitch. A Euclidean lane's hits are round, a step lane's square. Behind them, the mix's spectrum */
 static void draw_pattern(void)
 {
+    vis_spectrum(BODY_Y + 24, FOOTER_Y - 4, C_BG);
     draw_voice_headers(pat_v);
     const int y0 = BODY_Y + 24, rh = (FOOTER_Y - 2 - y0) / NROW;
     for (int v = 0; v < NV; v++)
         for (int r = 0; r < NROW; r++) {
             const Cell *c = &song.cell[v][r];
             int x = v * 128 + 3, y = y0 + r * rh, w = 122, h = rh - 4;
-            int sel = v == pat_v && r == pat_r;
+            int sel = v == pat_v && r == pat_r, steps = song.st.seq[v];
+            float fl = c->on || r == ROW_HIT ? rflash[v][r] : 0.f, lv = vis_level(v);
             uint32_t col = c->on ? vcol[v] : gfx_mix(C_DIM, vcol[v], 0.25f);
-            gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.12f) : (c->on ? C_PANEL2 : C_PANEL));
+            uint32_t bg = gfx_mix(c->on ? C_PANEL2 : C_PANEL, vcol[v], (sel ? 0.12f : 0.f) + 0.14f * fl);
+            gfx_fill_a(x, y, w, h, bg, c->on || sel ? 205 : 170);
             if (sel)
                 gfx_rect(x, y, w, h, 3, vcol[v]);
             else
-                gfx_rect(x, y, w, h, 1, C_LINE);
+                gfx_rect(x, y, w, h, 1, gfx_mix(C_LINE, vcol[v], 0.8f * fl));
 
             gfx_text(x + 7, y + 3, row_names[r], c->on ? col : C_DIM, FONT_SMALL);
             char s[16];
-            snprintf(s, sizeof s, ">%d", c->rot);
-            gfx_text(x + w - 7 - gfx_text_w(s, FONT_SMALL), y + 3, s, C_DIM, FONT_SMALL);
+            snprintf(s, sizeof s, steps ? "STEP" : ">%d", c->rot);
+            gfx_text(x + w - 7 - gfx_text_w(s, FONT_SMALL), y + 3, s, steps ? gfx_mix(C_DIM, vcol[v], 0.6f) : C_DIM,
+                     FONT_SMALL);
 
             float cx = x + w / 2.f, cy = y + 24 + (h - 24) / 2.f, rad = (h - 24) / 2.f - 9.f;
-            gfx_ring(cx, cy, rad, 1.5f, C_LINE);
             int n = c->steps, ph = live.step % n;
+            float dot = fminf(6.f, 2.7f * rad / n); /* a long row's dots are smaller */
+            gfx_ring(cx, cy, rad, 1.5f, C_LINE);
+            if (r == ROW_HIT) {
+                if (ripple[v] < 1.f)
+                    gfx_ring(cx, cy, rad * (0.3f + 0.65f * ripple[v]), 1.5f, gfx_mix(vcol[v], bg, ripple[v]));
+                vis_ring(v, cx, cy, rad * 0.55f, rad * 0.36f, gfx_mix(bg, vcol[v], 0.35f + 0.5f * lv), lv > 0.5f ? 1.6f : 1.f);
+            }
+            else if (r == ROW_GLITCH && c->on)
+                vis_petals(cx, cy, rad * 0.45f, rad * 0.95f, 5 + v, 0.12f + 0.2f * lv + 0.68f * fl, spin[v],
+                           gfx_mix(bg, vcol[v], 0.3f + 0.6f * fl));
+            float px[MAX_STEPS], py[MAX_STEPS];
+            int hit[MAX_STEPS], first = -1, last = -1;
             for (int i = 0; i < n; i++) {
                 float a = -1.5707963f + 6.2831853f * i / n;
-                float px = cx + rad * cosf(a), py = cy + rad * sinf(a);
-                if (euclid_hit(c, i))
-                    gfx_disc(px, py, 6.f, col);
-                else
-                    gfx_disc(px, py, 2.5f, C_DIM);
-                if (i == ph && (live.playing || live.step > 0)) {
-                    gfx_ring(px, py, 9.5f, 2.f, C_TEXT);
-                    if (c->on && euclid_hit(c, i) && flash[v] > 0.3f)
-                        gfx_disc(px, py, 6.f, 0xffffff);
+                px[i] = cx + rad * cosf(a), py[i] = cy + rad * sinf(a);
+                hit[i] = cell_hit(v, r, i);
+                if (!hit[i])
+                    continue;
+                if (r == ROW_STUT) { /* the pulses' shape; one alone points from the centre */
+                    if (last >= 0)
+                        gfx_line(px[last], py[last], px[i], py[i], 1.f + 1.5f * fl, gfx_mix(gfx_mix(bg, col, 0.45f), 0xffffff, fl));
+                    if (first < 0)
+                        first = i;
                 }
+                last = i;
+            }
+            if (r == ROW_STUT && first >= 0)
+                gfx_line(px[last], py[last], first == last ? cx : px[first], first == last ? cy : py[first], 1.f + 1.5f * fl,
+                         gfx_mix(gfx_mix(bg, col, 0.45f), 0xffffff, fl));
+            for (int i = 0; i < n; i++) {
+                int now = i == ph && (live.playing || live.step > 0);
+                float d = hit[i] ? dot + (now && c->on ? 2.5f * fl : 0.f) : fminf(2.5f, dot * 0.6f);
+                uint32_t dc = !hit[i] ? C_DIM : now && c->on ? gfx_mix(col, 0xffffff, fl) : col;
+                if (steps && hit[i])
+                    gfx_fill((int)(px[i] - d * 0.9f + .5f), (int)(py[i] - d * 0.9f + .5f), (int)(d * 1.8f + .5f),
+                             (int)(d * 1.8f + .5f), dc);
+                else
+                    gfx_disc(px[i], py[i], d, dc);
+                if (now)
+                    gfx_ring(px[i], py[i], dot + 3.5f, 2.f, C_TEXT);
             }
             if (c->on)
                 snprintf(s, sizeof s, "%d/%d", c->hits, n);
             else
                 snprintf(s, sizeof s, "OFF");
-            text_c((int)cx, (int)cy - gfx_font_h(FONT_SMALL) / 2, s, c->on ? C_TEXT : C_DIM, FONT_SMALL);
+            text_halo((int)cx, (int)cy - gfx_font_h(FONT_SMALL) / 2, s, c->on ? C_TEXT : C_DIM, bg);
         }
+}
+
+static void draw_steppop(void)
+{
+    if (!sp_open)
+        return;
+    int v = sp_v, steps = song.st.seq[v], x = 14, y = BODY_Y + 2, w = SCREEN_W - 28, h = FOOTER_Y - 6 - y, rh = 82;
+    uint32_t col = vcol[v];
+    float lv = vis_level(v);
+    gfx_fill(x, y, w, h, C_PANEL);
+    gfx_rect(x, y, w, h, 2, gfx_mix(col, 0xffffff, 0.5f * flash[v]));
+    char s[48];
+    snprintf(s, sizeof s, "%s SEQUENCER", voice_names[v]);
+    gfx_text(x + 14, y + 10, s, C_TEXT, FONT_SMALL);
+    if (steps) {
+        snprintf(s, sizeof s, "X/Y: %s", sp_row == 1 + ROW_HIT || !sp_layer ? layer_names[sp_layer] : "LENGTH");
+        gfx_text(x + w - 14 - gfx_text_w(s, FONT_SMALL), y + 10, s, sp_layer && sp_row <= 1 ? C_SOLO : C_DIM, FONT_SMALL);
+    }
+    /* the sequencer, either: the one in use lit */
+    int fy = y + 38;
+    gfx_fill(x + 12, fy, w - 24, 32, sp_row ? C_PANEL2 : gfx_mix(C_PANEL2, col, 0.18f));
+    if (!sp_row)
+        gfx_rect(x + 12, fy, w - 24, 32, 2, col);
+    for (int k = 0; k < 2; k++) {
+        int bx = x + w / 2 - 130 + k * 134, on = !steps == !k;
+        if (on)
+            gfx_fill(bx, fy + 5, 126, 22, col);
+        text_c(bx + 63, fy + 5, k ? "STEPS" : "EUCLID", on ? 0x000000 : C_DIM, FONT_SMALL);
+    }
+    /* the voice, as it is heard */
+    gfx_fill(x + 12, y + 78, w - 24, 44, gfx_mix(C_PANEL, col, 0.05f + 0.12f * lv));
+    vis_scope(v, x + 12, y + 78, w - 24, 44, gfx_mix(C_LINE, col, 0.3f + 0.7f * lv));
+    for (int r = 0; r < NROW; r++) {
+        const Cell *c = &song.cell[v][r];
+        int ry = y + 132 + r * rh, rs = sp_row == r + 1, n = c->steps;
+        gfx_text(x + 14, ry + 10, row_names[r], rs ? C_TEXT : C_DIM, FONT_SMALL);
+        snprintf(s, sizeof s, "%d/%d", c->hits, n);
+        gfx_text(x + 14, ry + 34, s, c->on ? gfx_mix(C_DIM, col, rflash[v][r]) : C_LINE, FONT_SMALL);
+        int gx = x + 74, gw = w - 86, gy = ry + 4, gh = rh - 16;
+        int cur = live.playing ? live.step % n : -1, k = rs && steps ? clampi(sp_k, 0, n - 1) : -1;
+        for (int i = 0; i < n; i++) {
+            int x0 = gx + gw * i / n, x1 = gx + gw * (i + 1) / n - 2, hit = c->on && cell_hit(v, r, i);
+            uint32_t fc = hit ? (steps ? col : gfx_mix(C_PANEL2, col, 0.45f)) : i % 4 ? C_PANEL2 : C_LINE;
+            gfx_fill(x0, gy, x1 - x0, gh, fc);
+            if (i == cur) { /* the step playing fills with the voice's level */
+                gfx_fill(x0, gy, x1 - x0, gh, hit ? gfx_mix(fc, 0xffffff, 0.4f + 0.6f * rflash[v][r]) : C_DIM);
+                int f = (int)(gh * lv);
+                if (!hit)
+                    gfx_fill(x0, gy + gh - f, x1 - x0, f, gfx_mix(C_DIM, col, 0.5f));
+            }
+            if (steps && r == ROW_HIT && hit) { /* its locks: the layer's value, or a mark for any */
+                const StepLock *L = &song.st.lock[v][cell_step_bit(v, r, i)];
+                char t[16];
+                lock_text(L, sp_layer, t, sizeof t, 0);
+                if (t[0] && gfx_text_w(t, FONT_SMALL) <= x1 - x0)
+                    text_c((x0 + x1) / 2, gy + gh / 2 - 11, t, 0x000000, FONT_SMALL);
+                else if (t[0] || (sp_layer == LY_LEN && step_locked(L)))
+                    gfx_fill(x0 + 3, gy + 3, 6, 6, 0x000000);
+            }
+            if (i == k)
+                gfx_rect(x0 - 2, gy - 3, x1 - x0 + 4, gh + 6, 2, C_TEXT);
+        }
+    }
 }
 
 static void draw_mix(void)
@@ -1014,6 +1408,8 @@ static void draw_mix(void)
             gfx_fill(x, BODY_Y, w, FOOTER_Y - 4 - BODY_Y, C_PANEL);
         text_c(x + w / 2, BODY_Y + 8, is_master ? "MASTER" : voice_names[i], on ? col : C_DIM, FONT_SMALL);
 
+        if (vis_level(i) > 0.f) /* what it plays (after the fader), under its name */
+            vis_scope(i, x + 6, BODY_Y + 29, w - 12, 15, gfx_mix(C_PANEL2, col, 0.4f + 0.6f * vis_level(i)));
         int fx = x + w / 2 - 16;
         int lvl_sel = i == mix_v && mix_p == MIX_LEVEL;
         gfx_fill(fx, ty, 14, th, C_LINE);
@@ -1100,21 +1496,22 @@ static void draw_synth(void)
             gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.15f) : C_PANEL);
             if (sel)
                 gfx_rect(x, y, w, h, 2, vcol[v]);
-            gfx_text(x + 5, y + 1, d->name, sel ? vcol[v] : C_DIM, FONT_SMALL);
+            int ty = np > NPARAM + NHATX ? y - 2 : y + 1; /* the FM voices' 15 rows sit closer */
+            gfx_text(x + 5, ty, d->name, sel ? vcol[v] : C_DIM, FONT_SMALL);
             char s[16];
             param_format(v, p, s, sizeof s);
-            gfx_text(x + w - 5 - gfx_text_w(s, FONT_SMALL), y + 1, s, C_TEXT, FONT_SMALL);
+            gfx_text(x + w - 5 - gfx_text_w(s, FONT_SMALL), ty, s, C_TEXT, FONT_SMALL);
 
-            int bx = x + 5, bw = w - 10, by = y + h - 9;
-            gfx_fill(bx, by, bw, 5, C_LINE);
+            int bh = ty < y ? 2 : 5, bx = x + 5, bw = w - 10, by = ty < y ? y + h - 4 : y + h - 9;
+            gfx_fill(bx, by, bw, bh, C_LINE);
             int hi = param_max(v, p), lo = d->min, val = *param_ptr(v, p);
             float t = hi > lo ? (float)(val - lo) / (hi - lo) : 0.f;
             if (lo < 0) {
                 int mid = bx + bw / 2, end = bx + (int)(bw * t);
-                gfx_fill(end < mid ? end : mid, by, abs(end - mid) + 1, 5, vcol[v]);
+                gfx_fill(end < mid ? end : mid, by, abs(end - mid) + 1, bh, vcol[v]);
             }
             else
-                gfx_fill(bx, by, (int)(bw * t), 5, vcol[v]);
+                gfx_fill(bx, by, (int)(bw * t), bh, vcol[v]);
         }
     }
 }
@@ -1164,6 +1561,7 @@ static void draw_song(void)
 
     const float cx = 466.f, cy = BODY_Y + 200.f, R = 136.f;
     int n = chain_len();
+    vis_ring(VIS_MIX, cx, cy, R * 0.68f, R * 0.17f, gfx_mix(C_BG, C_ACCENT, 0.25f + 0.55f * vis_level(VIS_MIX)), 1.5f);
     gfx_ring(cx, cy, R, 1.5f, C_LINE);
     for (int i = 0; i < NCHAIN; i++) {
         float a = -1.5707963f + 6.2831853f * i / NCHAIN;
@@ -1374,6 +1772,7 @@ void ui_draw(uint32_t *fb)
 {
     gfx_target(fb);
     gfx_clear(C_BG);
+    vis_update();
     draw_header();
     if (page == PAGE_PATTERN)
         draw_pattern();
@@ -1385,6 +1784,7 @@ void ui_draw(uint32_t *fb)
         draw_synth();
     else
         draw_fx();
+    draw_steppop();
     draw_footer();
     draw_update();
     draw_toast();
@@ -1405,7 +1805,8 @@ void ui_draw_loading(uint32_t *fb, const char *msg)
  * on one channel (any channel is heard). The voice settings act on the voice
  * CC 2 chooses (SUB, KICK, SNARE, PERC, HAT). The numbers are ones MIDI
  * leaves free, in blocks: 14-24 the voice's params (in the order of its page;
- * the last two only for the hat), 25-30 its mixer strip, 85-90 the tempo and
+ * the last two the hat's RESO and SHINE or an FM voice's ALGO and RATIO2; 31, 118, 119
+ * and 3 its other FM extras), 25-30 its mixer strip, 85-90 the tempo and
  * bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
  * the kit. A CC's 0-127 spans the setting's range; an on / off is on from 64. */
 enum { CCK_VOICE, CCK_PARAM, CCK_LEVEL, CCK_PAN, CCK_DRIVE, CCK_SEND, CCK_MUTE, CCK_SOLO, CCK_BPM, CCK_MASTER,
@@ -1418,6 +1819,7 @@ static const CcMap cc_map[] = {
     {14, CCK_PARAM, 0, 0},  {15, CCK_PARAM, 1, 0},  {16, CCK_PARAM, 2, 0},  {17, CCK_PARAM, 3, 0},
     {18, CCK_PARAM, 4, 0},  {19, CCK_PARAM, 5, 0},  {20, CCK_PARAM, 6, 0},  {21, CCK_PARAM, 7, 0},
     {22, CCK_PARAM, 8, 0},  {23, CCK_PARAM, 9, 0},  {24, CCK_PARAM, 10, 0},
+    {31, CCK_PARAM, 11, 0}, {118, CCK_PARAM, 12, 0}, {119, CCK_PARAM, 13, 0}, {3, CCK_PARAM, 14, 0}, /* FM only */
     {25, CCK_LEVEL, 0, 0},  {26, CCK_PAN, 0, 0},    {27, CCK_DRIVE, 0, 0},  {28, CCK_SEND, 0, 0},
     {29, CCK_MUTE, 0, 0},   {30, CCK_SOLO, 0, 0},
     {85, CCK_BPM, 0, 0},    {86, CCK_MASTER, 0, 0}, {87, CCK_MDRIVE, 0, 0}, {88, CCK_VTYPE, 0, 0},
@@ -1478,13 +1880,17 @@ int ui_midi_cc(int ch, int cc, int v)
         Cell *c = &song.cell[cc_v][m->a];
         switch (m->b) {
         case 0: c->on = (uint8_t)on; break;
-        case 1: c->steps = (uint8_t)cc_scale(v, 1, MAX_STEPS); break;
+        case 1: c->steps = (uint8_t)cc_scale(v, 1, EUCLID_STEPS); break;
         case 2: c->hits = (uint8_t)cc_scale(v, 0, c->steps); break;
         case 3: c->rot = (uint8_t)cc_scale(v, 0, c->steps - 1); break;
         }
         if (c->hits > c->steps)
             c->hits = c->steps;
         c->rot %= c->steps;
+        if (song.st.seq[cc_v] && m->b == 2) /* a step lane: HITS spreads them, STEPS keeps what's set */
+            cell_spread(cc_v, m->a, c->hits);
+        else if (song.st.seq[cc_v] && m->b == 1)
+            cell_step_sync(cc_v, m->a);
         break;
     }
     case CCK_SLOT: { /* a turn of the knob loads each slot it passes once */

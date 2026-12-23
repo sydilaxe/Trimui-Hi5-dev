@@ -21,6 +21,7 @@
 #include "sync.h"
 #include "ui.h"
 #include "update.h"
+#include "visual.h"
 
 #define LED_PREFIX "HI5"
 
@@ -801,6 +802,327 @@ static void test_audio_input(const char *out, uint32_t *fb)
     printf("audio input, all: %d\n", all_ok);
 }
 
+/* ---- the FM extras: ALGO, RATIO2, the waveforms, M.DEC, ATTACK; the ready-made sounds */
+static void hit_of(int v, float *o, int n)
+{
+    static float quiet[2 * RATE];
+    engine_set_playing(0);
+    for (int i = 0; i < 6; i++)
+        engine_render_io(NULL, quiet, RATE);
+    engine_audition(v);
+    engine_render_io(NULL, o, n);
+}
+
+static void test_fm(const char *out)
+{
+    enum { N = RATE / 2 };
+    static float snd[NFM][NSOUND][2 * N], a[2 * N], b[2 * N];
+    int heard = 1, differ = 1, first = 1, sane = 1, shapes = 1;
+    song_default();
+    Song d = song;
+    for (int v = 0; v < NFM; v++) {
+        song = d;
+        fm_sound_load(v, 0);
+        first &= !memcmp(song.param, d.param, sizeof d.param) && !memcmp(song.fm_x, d.fm_x, sizeof d.fm_x);
+        for (int i = 0; i < NSOUND; i++) {
+            song = d;
+            song.pan[v] = 0;
+            fm_sound_load(v, i);
+            for (int p = 0; p < nparam(v); p++)
+                sane &= *param_ptr(v, p) >= param_def(v, p)->min && *param_ptr(v, p) <= param_max(v, p);
+            hit_of(v, snd[v][i], N);
+            float pk = 0.f;
+            for (int k = 0; k < 2 * N; k++)
+                pk = fmaxf(pk, fabsf(snd[v][i][k]));
+            if (!(pk > 0.1f && pk < 1.01f))
+                printf("  %s %s: peak %.2f\n", voice_names[v], fm_sound_name(v, i), pk), heard = 0;
+            for (int j = 0; j < i; j++)
+                if (rms_diff(snd[v][i], snd[v][j], N) < 0.01)
+                    printf("  %s %s is close to %s\n", voice_names[v], fm_sound_name(v, i), fm_sound_name(v, j)), differ = 0;
+        }
+    }
+    /* every ALGO with every pair of waveforms at the ends of the settings: finite, in range, and it dies away */
+    for (int g = 0; g < NALGO; g++)
+        for (int w = 0; w < NWAVE * NWAVE; w++) {
+            song = d;
+            int *P = song.param[V_PERC], *X = song.fm_x[V_PERC];
+            P[P_INDEX] = P[P_FEEDBK] = 100, P[P_RATIO] = 12, P[P_DECAY] = 20;
+            X[FX_ALGO] = g, X[FX_CWAVE] = w % NWAVE, X[FX_MWAVE] = w / NWAVE, X[FX_RATIO2] = 21, X[FX_MDEC] = 50;
+            hit_of(V_PERC, a, N);
+            for (int k = 0; k < 2 * N; k++)
+                sane &= fabsf(a[k]) < 1.01f; /* (false for a NaN) */
+            sane &= fabsf(a[2 * N - 2]) < 1e-3f;
+        }
+    /* each ALGO, waveform, M.DEC and ATTACK changes the sound; ATTACK's first 5 ms are quieter */
+    song = d;
+    hit_of(V_KICK, a, N);
+    static const int set[][2] = {{FX_ALGO, 1}, {FX_ALGO, 2}, {FX_ALGO, 3}, {FX_ALGO, 4}, {FX_ALGO, 5}, {FX_ALGO, 6}, {FX_ALGO, 7},
+                                 {FX_CWAVE, 1}, {FX_CWAVE, 7}, {FX_MWAVE, 6}, {FX_MDEC, -50}, {FX_MDEC, 50}, {FX_ATTACK, 60}};
+    for (size_t k = 0; k < sizeof set / sizeof *set; k++) {
+        song = d;
+        song.fm_x[V_KICK][FX_RATIO2] = 12;
+        song.fm_x[V_KICK][set[k][0]] = set[k][1];
+        hit_of(V_KICK, b, N);
+        shapes &= rms_diff(a, b, N) > 0.003;
+        if (set[k][0] == FX_ATTACK) {
+            float p0 = 0.f, p1 = 0.f;
+            for (int i = 0; i < 2 * RATE / 200; i++)
+                p0 = fmaxf(p0, fabsf(a[i])), p1 = fmaxf(p1, fabsf(b[i]));
+            shapes &= p1 < 0.5f * p0;
+        }
+    }
+    /* a kit keeps them */
+    song = d;
+    song.fm_x[V_SNARE][FX_ALGO] = ALG_METAL;
+    kit_save(3);
+    song.fm_x[V_SNARE][FX_ALGO] = 0;
+    kit_load(3);
+    int kit = song.fm_x[V_SNARE][FX_ALGO] == ALG_METAL;
+    printf("fm sounds: %d a voice, the first HI5's own %d, all heard %d, all different %d; every ALGO and waveform stays "
+           "sane %d, each changes the sound %d, kits keep them %d (want 1: %d)\n",
+           NSOUND, first, heard, differ, sane, shapes, kit, first && heard && differ && sane && shapes && kit);
+
+    /* to listen to: every sound, one after the other */
+    int gap = N, n = NFM * NSOUND * gap;
+    int16_t *pcm = malloc(sizeof(int16_t) * 2 * (size_t)n);
+    for (int v = 0; v < NFM; v++)
+        for (int i = 0; i < NSOUND; i++)
+            for (int k = 0; k < 2 * gap; k++)
+                pcm[2 * gap * (v * NSOUND + i) + k] = (int16_t)(32767.f * fmaxf(-1.f, fminf(1.f, snd[v][i][k])));
+    char path[512];
+    snprintf(path, sizeof path, "%s/fm_sounds.wav", out);
+    write_wav(path, pcm, n);
+    free(pcm);
+    song_default();
+}
+
+/* ---- the step sequencer: a lane switched, edited in the pop-up, its locks, the slots and the saves */
+/* n steps played from the top, voice v's hits (bits) in *m, its rows' counts in cnt */
+static void play_steps(int v, int n, uint64_t *m, uint32_t *cnt)
+{
+    static float o[2 * RATE];
+    int sp = (int)(RATE * 15.f / song.bpm); /* 120 BPM: 6000 */
+    uint32_t was[NROW], c0[NROW];
+    for (int r = 0; r < NROW; r++)
+        was[r] = c0[r] = live.row_count[v][r];
+    *m = 0;
+    engine_set_playing(0);
+    engine_set_playing(1);
+    for (int i = 0; i < n; i++) {
+        engine_render_io(NULL, o, i ? sp : sp - 100); /* (each step begins 100 frames into its block) */
+        if (live.row_count[v][ROW_HIT] != was[ROW_HIT] && i < 64)
+            *m |= 1ull << i;
+        was[ROW_HIT] = live.row_count[v][ROW_HIT];
+    }
+    engine_set_playing(0);
+    for (int r = 0; r < NROW && cnt; r++)
+        cnt[r] = live.row_count[v][r] - c0[r];
+}
+
+static void steps_default(void)
+{
+    song_default();
+    song.bpm = 120.f;
+    for (int v = 0; v < NV; v++)
+        song.param[v][P_GLITCH] = 0; /* (a glitch's own ratchets are by chance) */
+    ui_set_page(PAGE_PATTERN);
+}
+
+static void test_steps(const char *out, uint32_t *fb)
+{
+    char path[512];
+    uint64_t m, e;
+    uint32_t ce[NROW], cs[NROW];
+    /* every voice switched: the same hits, stutters and glitches; back, as many hits */
+    int same = 1, back = 1;
+    for (int v = 0; v < NV; v++) {
+        steps_default();
+        song.cell[v][ROW_HIT].rot = 3, song.cell[v][ROW_STUT].rot = 2;
+        Cell was[NROW];
+        memcpy(was, song.cell[v], sizeof was);
+        play_steps(v, 64, &e, ce);
+        lane_set_steps(v, 1);
+        play_steps(v, 64, &m, cs);
+        same &= m == e && !memcmp(ce, cs, sizeof ce) && m;
+        lane_set_steps(v, 0);
+        for (int r = 0; r < NROW; r++)
+            back &= !was[r].on || (song.cell[v][r].on && song.cell[v][r].hits == was[r].hits);
+    }
+    /* the pop-up: B + START opens it, the hit B took given back; A switches; the steps set, the length, B closes */
+    steps_default();
+    Song was = song;
+    ui_button(BTN_B, 1), press(BTN_START), ui_button(BTN_B, 0);
+    int pop = !memcmp(&was, &song, sizeof song) && !live.playing;
+    /* the lane is the PATTERN page's cursor's: whichever one it is, it's the one switched */
+    press(BTN_A);
+    int v = 0;
+    while (v < NV - 1 && !song.st.seq[v])
+        v++;
+    pop &= song.st.seq[v];
+    press(BTN_DOWN); /* HIT */
+    uint32_t m0 = song.st.mask[v][ROW_HIT];
+    int len = song.cell[v][ROW_HIT].steps;
+    press(BTN_RIGHT), press(BTN_A);
+    int edit = song.st.mask[v][ROW_HIT] == (m0 ^ 2u);
+    press(BTN_X);
+    edit &= song.cell[v][ROW_HIT].steps == len + 1;
+    press(BTN_Y);
+    edit &= song.cell[v][ROW_HIT].steps == len;
+    press(BTN_LEFT), press(BTN_A), press(BTN_A); /* step 1 off and on */
+    edit &= song.st.mask[v][ROW_HIT] == (m0 ^ 2u);
+
+    /* locks through the pop-up: PITCH +2 on step 1, copied onto step 3 */
+    song.st.mask[v][ROW_HIT] |= 1u, cell_step_sync(v, ROW_HIT);
+    press(BTN_SELECT), press(BTN_X), press(BTN_X);
+    int locks = song.st.lock[v][0].pitch == LOCK_PITCH0 + 2;
+    float bpm = song.bpm;
+    ui_button(BTN_R2, 1);
+    press(BTN_A), press(BTN_RIGHT), ui_button(BTN_R2, 0), press(BTN_RIGHT), press(BTN_RIGHT);
+    ui_button(BTN_R2, 1), press(BTN_X), ui_button(BTN_R2, 0);
+    locks &= song.st.lock[v][2].pitch == LOCK_PITCH0 + 2 && song.st.mask[v][ROW_HIT] & 4u && song.bpm == bpm;
+    press(BTN_A); /* cleared: its locks too */
+    locks &= !song.st.lock[v][2].pitch && !(song.st.mask[v][ROW_HIT] & 4u);
+
+    /* tapped in and erased as it plays */
+    static float o[2 * RATE];
+    song.st.mask[v][ROW_HIT] = 0, song.cell[v][ROW_HIT].steps = 16, cell_step_sync(v, ROW_HIT);
+    press(BTN_START);
+    engine_render_io(NULL, o, 6000 * 5 + 600); /* just into step 6 */
+    press(BTN_R1);
+    int tap = live.playing && song.st.mask[v][ROW_HIT] == 1u << 5;
+    song.st.mask[v][ROW_HIT] = 0xffff, cell_step_sync(v, ROW_HIT);
+    ui_button(BTN_L1, 1);
+    for (int i = 0; i < 40; i++)
+        engine_render_io(NULL, o, 600), ui_tick(12); /* four steps' worth */
+    ui_button(BTN_L1, 0);
+    int gone = 0;
+    for (int i = 0; i < 16; i++)
+        gone += !(song.st.mask[v][ROW_HIT] >> i & 1u);
+    tap &= gone >= 4 && gone <= 5;
+    press(BTN_START), press(BTN_B); /* stopped, closed */
+    Song shut = song;
+    press(BTN_RIGHT), press(BTN_LEFT); /* the page has the buttons again: only its cursor moved */
+    pop &= !memcmp(&shut, &song, sizeof song);
+
+    /* what the locks do to what plays: a row of 4 steps, all set, no STUT */
+    steps_default();
+    v = V_KICK;
+    lane_set_steps(v, 1);
+    song.cell[v][ROW_HIT].steps = 4, song.st.mask[v][ROW_HIT] = 0xf, cell_step_sync(v, ROW_HIT);
+    song.st.mask[v][ROW_STUT] = 0, cell_step_sync(v, ROW_STUT);
+    StepLock *L = song.st.lock[v];
+    L[0].cond = COND_2OF2, L[1].cond = COND_FIRST, L[2].cond = COND_NOTFIRST, L[3].cond = COND_3OF4;
+    play_steps(v, 16, &m, NULL);
+    /* passes 1-4: step 1 on 2 and 4, step 2 on 1, step 3 on 2 to 4, step 4 on 3 */
+    int cond = m == ((1u << 4 | 1u << 12) | 1u << 1 | (1u << 6 | 1u << 10 | 1u << 14) | 1u << 11);
+    memset(L, 0, sizeof *L * MAX_STEPS);
+    L[0].roll = LOCK_OFF + 2; /* x3 */
+    play_steps(v, 16, &m, cs);
+    int roll = cs[ROW_STUT] == 12 && m == 0xffff;
+    memset(L, 0, sizeof *L * MAX_STEPS);
+    for (int i = 0; i < 4; i++)
+        L[i].skip = 50;
+    int got = 0;
+    for (int i = 0; i < 8; i++) {
+        play_steps(v, 64, &m, NULL);
+        for (int k = 0; k < 64; k++)
+            got += (int)(m >> k & 1u);
+    }
+    int chance = got > 180 && got < 332; /* about 256 of 512 */
+    memset(L, 0, sizeof *L * MAX_STEPS);
+    song.st.mask[v][ROW_HIT] = 1, song.cell[v][ROW_HIT].steps = 32, cell_step_sync(v, ROW_HIT);
+    for (int u = 0; u < NV; u++)
+        song.mute[u] = u != v;
+    static float ref[2 * 12000], got2[2 * 12000], q[2 * RATE];
+    double d[3], rms[2] = {0, 0};
+    for (int k = 0; k < 3; k++) {
+        song.st.lock[v][0].pitch = k == 1 ? LOCK_PITCH0 + 7 : 0;
+        song.st.lock[v][0].drop = k == 2 ? 50 : 0;
+        for (int i = 0; i < 6; i++)
+            engine_render_io(NULL, q, RATE);
+        song.param[v][P_NOISE] = 0;
+        engine_set_playing(1);
+        engine_render_io(NULL, k ? got2 : ref, 12000);
+        engine_set_playing(0);
+        d[k] = rms_diff(k ? got2 : ref, ref, 12000);
+        if (k != 1)
+            for (int i = 0; i < 2 * 12000; i++)
+                rms[k / 2] += (double)(k ? got2 : ref)[i] * (k ? got2 : ref)[i];
+    }
+    int tone = d[1] > 0.01 && rms[1] < 0.5 * rms[0] && rms[1] > 0.05 * rms[0];
+
+    /* a slot and a saved song keep the steps; a v0.0.13 save loads Euclidean, its FM extras off */
+    steps_default();
+    lane_set_steps(V_HAT, 1);
+    song.cell[V_HAT][ROW_HIT].steps = 32, song.st.mask[V_HAT][ROW_HIT] = 0x80000001u, cell_step_sync(V_HAT, ROW_HIT);
+    song.st.lock[V_HAT][31].skip = 25;
+    song.fm_x[V_SUB][FX_ALGO] = ALG_RING, song.fm_x[V_SUB][FX_MDEC] = -20;
+    slot_save(2);
+    lane_set_steps(V_HAT, 0);
+    slot_load(2);
+    int kept = song.st.seq[V_HAT] && song.st.mask[V_HAT][ROW_HIT] == 0x80000001u;
+    snprintf(path, sizeof path, "%s/steps.sav", out);
+    song_save(path);
+    song_default();
+    kept &= song_load(path) && song.st.seq[V_HAT] && song.cell[V_HAT][ROW_HIT].steps == 32 && song.cell[V_HAT][ROW_HIT].hits == 2 &&
+            song.st.lock[V_HAT][31].skip == 25 && song.slot_st[2].seq[V_HAT] && song.fm_x[V_SUB][FX_ALGO] == ALG_RING &&
+            song.fm_x[V_SUB][FX_MDEC] == -20;
+    song.magic = 0x4849350cu;
+    snprintf(path, sizeof path, "%s/v13.sav", out);
+    FILE *sf = fopen(path, "wb");
+    fwrite(&song, SONG_V12_SIZE, 1, sf);
+    fclose(sf);
+    int old = song_load(path) && !song.st.seq[V_HAT] && !song.fm_x[V_SUB][FX_ALGO] && !song.kit_fm_x[0][0][FX_MDEC];
+    printf("step lanes: the same beat switched %d, back as many hits %d; pop-up %d, edits %d, locks %d, tapped in and erased "
+           "%d; COND %d, ROLL %d, CHANCE %d (%d of 512), PITCH and LEVEL %d; kept %d, a v0.0.13 save Euclidean %d (want 1: %d)\n",
+           same, back, pop, edit, locks, tap, cond, roll, chance, got, tone, kept, old,
+           same && back && pop && edit && locks && tap && cond && roll && chance && tone && kept && old);
+
+    /* the screens, drawn 30 times a second as on the device: a step lane beside the Euclidean ones, then the pop-up */
+    song_default();
+    ui_set_page(PAGE_PATTERN);
+    fm_sound_load(V_PERC, 2), fm_sound_load(V_SNARE, 1);
+    lane_set_steps(V_SNARE, 1);
+    engine_set_playing(0);
+    for (int i = 0; i < 6; i++)
+        engine_render_io(NULL, q, RATE);
+    ui_draw(fb);
+    int still = vis_level(V_KICK) == 0.f && vis_level(VIS_MIX) == 0.f, moves = 0;
+    engine_set_playing(1);
+    for (int i = 0; i < 90; i++) {
+        engine_render_io(NULL, q, RATE / 30);
+        ui_tick(33);
+        ui_draw(fb);
+        moves |= vis_level(V_KICK) > 0.5f;
+        if (i == 72)
+            snprintf(path, sizeof path, "%s/reactive.ppm", out), write_ppm(path, fb);
+    }
+    song.mute[V_KICK] = 1; /* its rings go still: what isn't heard isn't shown */
+    engine_render_io(NULL, q, RATE / 10), engine_render_io(NULL, q, RATE / 10);
+    ui_draw(fb);
+    int mute = vis_level(V_KICK) == 0.f;
+    printf("visuals: still in silence %d, moving with the sound %d, still when muted %d (want 1: %d)\n", still, moves, mute,
+           still && moves && mute);
+    song.mute[V_KICK] = 0;
+    ui_button(BTN_B, 1), press(BTN_START), ui_button(BTN_B, 0);
+    press(BTN_A), press(BTN_DOWN);
+    for (int k = 0; k < NV; k++)
+        if (song.st.seq[k] && k != V_SNARE) {
+            song.cell[k][ROW_HIT].steps = 16, song.st.mask[k][ROW_HIT] = 0x9249, cell_step_sync(k, ROW_HIT);
+            song.st.lock[k][0].pitch = LOCK_PITCH0 + 5, song.st.lock[k][3].pitch = LOCK_PITCH0 - 7;
+        }
+    engine_set_playing(1);
+    for (int i = 0; i < 150; i++) {
+        engine_render_io(NULL, q, RATE / 30), ui_tick(33), ui_draw(fb);
+    }
+    snprintf(path, sizeof path, "%s/steps.ppm", out);
+    write_ppm(path, fb);
+    press(BTN_B);
+    engine_set_playing(0);
+    ui_set_page(PAGE_PATTERN);
+    song_default();
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--midi-chart")) { /* the CC table of docs/MIDI.md */
@@ -1277,7 +1599,7 @@ int main(int argc, char **argv)
             while (midi_take_cc(&mch, &mcc, &mv))
                 n += ui_midi_cc(mch, mcc, mv);
             int ok = n == 5 && song.param[V_HAT][0] == param_def(V_HAT, 0)->min &&
-                     song.cell[V_HAT][ROW_HIT].steps == MAX_STEPS && song.bpm == 250.f && song.mute[V_HAT] &&
+                     song.cell[V_HAT][ROW_HIT].steps == EUCLID_STEPS && song.bpm == 250.f && song.mute[V_HAT] &&
                      !song.mute[V_SUB];
             printf("midi cc: hat chosen, its first param at the bottom, HIT 16 steps, BPM 250, muted, CC7 not ours: %d\n", ok);
             song_default();
@@ -1677,6 +1999,10 @@ int main(int argc, char **argv)
         song = was;
     }
 
+    test_fm(out);
+    test_steps(out, fb);
+    live.cur_kit = live.cur_slot = -1;
+
     /* DSP benchmark: 60 s of the default song with every glitch row on */
     song_default();
     for (int v = 0; v < NV; v++)
@@ -1689,6 +2015,14 @@ int main(int argc, char **argv)
         engine_render(pcm, 1024);
     double secs = (double)(clock() - c0) / CLOCKS_PER_SEC;
     printf("dsp: 60 s of audio rendered in %.3f s (%.2f%% of one host core)\n", secs, secs / 60 * 100);
+
+    for (int v = 0; v < NFM; v++) /* the heaviest ALGO on every FM voice */
+        song.fm_x[v][FX_ALGO] = ALG_METAL, song.fm_x[v][FX_CWAVE] = WAVE_SAW;
+    c0 = clock();
+    for (int i = 0; i < 60 * RATE / 1024; i++)
+        engine_render(pcm, 1024);
+    secs = (double)(clock() - c0) / CLOCKS_PER_SEC;
+    printf("dsp, four METAL voices: %.2f%% of one host core\n", secs / 60 * 100);
 
     c0 = clock();
     for (int i = 0; i < 300; i++)

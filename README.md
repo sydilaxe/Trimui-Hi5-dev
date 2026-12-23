@@ -5,12 +5,14 @@ A 5-voice FM glitch beat generator for the TrimUI Brick, Brick Hammer and Brick 
 
 It has four FM percussion voices (SUB, KICK, SNARE, PERC) and a HAT voice, which is a
 micro-loop sampler. Each voice is sequenced by three polymetric Euclidean cells: HIT, STUT
-(ratchets) and GLCH (variations). On top of that are punch-in performance FX, a tempo-synced
+(ratchets) and GLCH (variations), or, a voice at a time, as a step sequencer. The rings and
+the rest of the screen move with the sound. On top of that are punch-in performance FX, a tempo-synced
 resonant filter sweep, a reverb bus, pattern and kit memory, a song chain, a mono + clock-pulse
 output for syncing other gear, Wi-Fi tempo sync between units, and USB MIDI clock in and out.
 
-The engine is the Miyoo version's, unchanged: the same song sounds the same, sample for sample,
-and a `hi5.sav` saved on the Miyoo loads as it is.
+The engine is the Miyoo version's with additions that start switched off (more FM algorithms and
+waveforms, the step sequencer): a song from the Miyoo sounds the same, sample for sample, and its
+`hi5.sav` loads as it is.
 
 **Latest release:** [v0.8.0](../../releases/tag/v0.8.0) · [all releases](../../releases)
 
@@ -115,15 +117,39 @@ The pages are PATTERN, MIX, SYNTH, FX and SONG. The footer of each page shows it
 
 - **PATTERN** shows a 5 × 3 grid of cells. Each voice has a HIT, STUT and GLCH cell.
   Use the d-pad to select a cell, A to toggle it, B for fewer hits, Y to re-permute the
-  Euclidean rhythm and X to rotate it.
+  Euclidean rhythm and X to rotate it. The cells react to what you hear: HIT wears the voice's
+  waveform, with a ripple from each hit; STUT's pulses are joined into a shape that lights on every
+  ratchet; GLCH's petals burst open on a glitch; the mix's spectrum runs behind them. A muted voice
+  is still.
+  - **Step sequencer** (as in Columbia Street): each voice (lane) is either Euclidean (the default) or a
+    step sequencer. **B + START** opens the lane's **SEQUENCER** pop-up: its top row picks EUCLID or STEPS
+    (A or left / right). Switched to steps, the lane plays the same beat as before, now as steps to
+    set one by one. Down to a row (HIT, STUT, GLCH), left / right pick a step, A sets or clears it, X / Y
+    change the row's length (1-32 steps, still polymetric). **R1 taps steps in** while the beat
+    plays: each tap sets the step nearest what you hear on the row picked (HIT from the top row).
+    **Hold L1** while it plays to erase the steps as they pass (on the row picked, or every row from the
+    top one). B or MENU closes it; START still plays and stops, and L2 and R2 + d-pad still play.
+  - **Step locks**: SELECT in the pop-up picks what X / Y change on the HIT row: LENGTH, or the HIT step
+    picked's own **PITCH** (-24 to +24 semitones), **LEVEL** (100% down to 5%), **CHANCE** (100% down to 5%),
+    **ROLL** (as set, none, or a stutter of x2 to x8 whatever the STUT row does) or **COND**, when it
+    plays: 1:2 and 2:2 (every other time round the row, the first or the second), 1:3 to 3:3, 1:4 to
+    4:4, the **FIRST** time round since START or not. Locking a step sets it; clearing it clears its
+    locks. The HIT row shows the values (a mark on a locked step with LENGTH picked). On the HIT row,
+    **R2 + A** copies the step's locks, **R2 + X** pastes them on the step picked (tap tempo waits
+    there) and **R2 + Y** on every HIT step set.
+  - On a step lane's cell (square dots, marked STEP), A opens the pop-up on that row, B spreads one hit
+    fewer evenly, Y rolls a new rhythm and X turns the steps round. Back to EUCLID, each cell keeps its
+    number of hits, spread evenly again. The pattern slots keep each lane's sequencer, steps and locks.
 - **MIX** has a column per voice plus a master column. Left / right picks the column,
   A picks the row and up / down edits it. A voice column has LEVEL, PAN, DRIVE and SEND
   (reverb). The master column has LEVEL, DRIVE, VERB (DIGITAL / SPRING), TIME and TONE.
   Y mutes the voice and X solos it.
 - **SYNTH** edits each voice's parameters. Use the d-pad to select, X / B for + / - (hold
   them to keep going, faster the longer you hold), Y to roll the dice on the selected
-  parameter, and A to audition. The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
-  (DRIVE on SUB), STUTTR and GLITCH. The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT,
+  parameter, and A to audition. **R2 + A / R2 + B** load the voice's next / previous ready-made
+  sound (eight for each FM voice; the first is the one HI5 starts with). The FM voices have TUNE,
+  RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE (DRIVE on SUB), STUTTR and GLITCH, then ALGO, RATIO2,
+  C.WAVE, M.WAVE, M.DEC and ATTACK (see [The FM voices](#the-fm-voices)). The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT,
   RESO and SHINE.
 - **FX** sets up the four R2 slots. Each slot has a type, two parameters and a mix. The
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
@@ -137,6 +163,21 @@ The pages are PATTERN, MIX, SYNTH, FX and SONG. The footer of each page shows it
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
   - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
+
+### The FM voices
+
+Each FM voice starts as two operators, a modulator into a carrier. Six more settings widen it, and with all of
+them as they start the voice is exactly the original:
+
+| Setting | Does |
+| --- | --- |
+| ALGO | How the operators are wired: **2-OP** (the original); **STACK** a second modulator into the first; **TWIN** two modulators side by side; **PAIR** one modulator into two carriers (cowbells, detuned basses); **RING** ring modulation; **LOOP** three operators feeding each other round (growls); **METAL** four carriers spread apart (gongs, tins); **S+H** a random value, held, as a modulator (claps, brushes, grit) |
+| RATIO2 | The second modulator's or carrier's ratio, 0.25 to 14.2 (how fast S+H changes). 2-OP doesn't use it |
+| C.WAVE, M.WAVE | The carriers' and the modulators' waveform: SINE, HALF, RECT, PULSE, DOUBL, TRI, SAW, SQUAR |
+| M.DEC | How long the brightness lasts against the voice: -50 a click, +50 bright to the end |
+| ATTACK | The hit fades in, up to 300 ms; the decay waits for it |
+
+The kits keep them, and random sounds roll them too.
 
 ## Brick Pro: the sticks
 
@@ -221,7 +262,7 @@ clock times the clock both ways and the link between Bricks.
   and its phase is held by trimming the playback speed, as Wi-Fi sync does. START plays from the
   first step, CONTINUE and song position pick up where they say, STOP stops.
 - **Settings by MIDI CC:** the important voice, mixer, pattern and play settings each have a CC, on
-  any channel: CC 2 chooses the voice, 14-24 its params, 25-30 its level, pan, drive, send, mute and
+  any channel: CC 2 chooses the voice, 14-24 its params (31, 118, 119 and 3 the FM voices' last four), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
   the kit, 116-117 the audio input's ROUTE and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40
@@ -424,6 +465,7 @@ in statically.
 | --- | --- |
 | `src/engine.c` | Voices, sequencer, FX, reverb, save / load (the Miyoo version's) |
 | `src/ui.c` | Pages, input, drawing |
+| `src/visual.c` | The sound on the screen: the waveforms, the petals and the spectrum |
 | `src/gfx.c`, `src/font_data.h` | Framebuffer drawing and the font |
 | `src/sync.c` | Wi-Fi sync (Columbia Street's) |
 | `lib/brickio/aclock.c` | Audio clock: where the music is at the speaker, for Wi-Fi sync (brickio's, as in the sibling apps) |
