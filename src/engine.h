@@ -219,6 +219,9 @@ int tex_need(int tex); /* the level it opens at */
 /* the timbres to collect there: each changes the drum that wears it in its own way, more at rank 2 and 3 */
 #define NTIMB 12
 const char *timb_name(int id);
+#define NBOND 6 /* the secret pairs: every timbre is in one */
+extern const signed char bond_of[NBOND][2];
+const char *bond_name(int id);
 const char *tex_name(int tex); /* what the textures held (a bit each) make; "" for none */
 
 /* Shared between UI and audio thread. The UI writes these only while holding
@@ -236,6 +239,7 @@ typedef struct {
                                  * 12 bit memory's steps */
     int link[NV];               /* two drums held: the one that plays into this one, + 1; 0 none */
     float link_d;               /* how deep, 0..1 */
+    int bond, bond_a, bond_b;   /* a secret pair locked: which (from 1, 0 none), and its two drums, a < b */
     int worn[NV];               /* the timbre each drum wears: 0 none, or its number from 1, + 256 x its rank (1 to 3) */
     int play_level;             /* the fusions open (tex_need) */
     int fx_src;           /* slot driving the buffer effect, or -1 */

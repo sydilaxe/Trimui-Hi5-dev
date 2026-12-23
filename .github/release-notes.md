@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 - Each drum is a section of one sheet of light, between a tide and a lotus, joined to its own button. Tap to play it, hold to roll it, and add BEND, DUST or HOLLOW to
   change what you hold, or the whole beat. Play in time and drums open into new timbres, twelve to find: in each the FM
   and its grains work on one another, and the button takes its shape. Hold two drums and
-  they play into each other. MIDI pads and
+  they play into each other. Hold a drum and L1/R1 choose its timbre; six secret pairs lock into a third sound. MIDI pads and
   the Brick Pro's sticks play it too.
 
 **New: a simpler SYNTH page**

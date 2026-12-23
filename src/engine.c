@@ -987,6 +987,7 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     const int *P = song.param[v], *X = v == V_HAT ? NULL : song.fm_x[v];
     int pp[NPARAM], px[NFMX];
     o->journey = live.journey[v];
+    o->g_tick++;
     int weave = live.worn[v] & 255;
     if (weave != o->weave)
         memset(weave_buf[v], 0, sizeof weave_buf[v]), o->weave = weave;
@@ -1112,7 +1113,7 @@ static float fm_ext(Voice *o, const InMod *im)
     case ALG_GLASS: { /* the envelope is squared and more for the higher partials, so they ring out first */
         o->prevm = m = wave_u32(mw, pm + fb);
         uint32_t p = pm_u32(ix * 0.6f * m) + im->pm_c;
-        float e = o->weave == 1 ? o->g_env : o->env, e2 = e * e; /* (GLIMM: each grain strikes the bar again) */
+        float e = o->weave == 1 ? fmaxf(o->g_env, 0.7f * o->env * o->env) : o->env, e2 = e * e; /* (GLIMM: each grain strikes the bar again) */
         c = 0.5f * wave_u32(cw, o->phc + p) + 0.42f * e * wave_u32(cw, o->ph2 + p) +
             0.3f * e2 * wave_u32(cw, o->ph3 + p) + 0.22f * e2 * e * wave_u32(cw, o->ph4 + p);
         break;
@@ -1281,7 +1282,9 @@ static inline float weave_fx(Voice *o, int v, float y)
         return 0.5f * (y + w);
     /* as loud as the plain drum, about */
     static const float up[2][NTIMB] = {{1.9f, 1.05f, 0.95f, 1.3f, 1.65f, 1.2f, 2.1f, 1.45f, 1.55f, 2.4f, 1.9f, 1.4f},
-        {1.2f, 0.7f, 1.2f, 1.1f, 2.7f, 2.f, 1.25f, 1.4f, 1.2f, 1.2f, 1.25f, 0.9f}};
+        {1.2f, 0.7f, 1.2f, 1.1f, 2.7f, 1.6f, 1.25f, 1.4f, 1.2f, 1.2f, 1.25f, 0.9f}};
+    if (v == V_KICK) /* long grains cut most from a low note */
+        w *= 1.f + 1.1f * (1.f - d);
     return softclip(w * up[v == V_HAT][(o->weave - 1) % NTIMB]);
 }
 
@@ -1398,7 +1401,14 @@ static inline float fm_tick(Voice *o, const InMod *im)
     if (o->micro) {
         o->g_c = c;
         if (!o->whole)
-            y *= o->weave ? weave_env(o) : o->g_env;
+        {
+            float g = o->g_env;
+            if (o->weave) { /* a hit begins whole, then breaks up */
+                float b = o->env * o->env;
+                g = weave_env(o), g += (1.f - g) * 0.7f * b * b;
+            }
+            y *= g;
+        }
     }
     if (o->drive > 0.f)
         y = softclip(y * (1.f + o->drive)) * o->drive_norm;
@@ -1450,6 +1460,78 @@ static float linked_tick(Voice *o, int v, const InMod *mod)
     }
     float y = fm_tick(o, &im);
     return o->whole ? y : y * (1.f - 0.45f * d * (1.f - e));
+}
+
+/* The secret pairs. Two timbres that belong together, held on two drums, lock: a third sound, one body between the two
+ * drums that neither has alone. Its note is the lower drum's as it locks, and stays; both drums bend it, their grains open
+ * and shut it, and it only sounds while they both do */
+const signed char bond_of[NBOND][2] = {{0, 6}, {1, 4}, {2, 11}, {3, 10}, {5, 9}, {7, 8}};
+const char *bond_name(int id)
+{
+    static const char *const names[NBOND] = {"VITRIME", "OREBLOOM", "SELOUNE", "TACTYLE", "ARCVOID", "KALEIDOW"};
+    return names[id < 0 || id >= NBOND ? 0 : id];
+}
+static struct {
+    int id, a, b, seen, cd;
+    float hz, depth, env, pa, pb, sa, sb, gate, kick, prev, form, amp[4];
+    uint32_t ph[4];
+} body;
+static float body_tick(void)
+{
+    static const struct { float r[4], ia, ib, up, down, fold, level; } t[NBOND] = {
+        {{2.f, 5.52f, 10.8f, 17.9f}, 0.15f, 0.10f, 3e-3f, 5e-5f, 0.f, 0.95f},   /* VITRIME: glass, frozen, glinting */
+        {{0.5f, 1.f, 1.41f, 2.73f}, 1.2f, 0.8f, 4e-3f, 1.5e-4f, 1.4f, 0.62f},   /* OREBLOOM: iron from below, folded */
+        {{1.f, 2.f, 3.01f, 4.98f}, 0.3f, 0.3f, 4e-4f, 8e-5f, 0.f, 1.1f},        /* SELOUNE: a voice, nearly */
+        {{4.2f, 6.7f, 9.4f, 13.1f}, 0.8f, 1.6f, 6e-3f, 2e-4f, 0.f, 2.4f},       /* TACTYLE: keys of wire */
+        {{0.75f, 1.5f, 3.1f, 6.3f}, 2.2f, 0.4f, 6e-3f, 2e-4f, 0.9f, 0.85f},     /* ARCVOID: a spark with holes in it */
+        {{1.f, 2.1f, 3.3f, 5.2f}, 0.9f, 0.5f, 3e-3f, 1e-4f, 0.f, 0.95f}};       /* KALEIDOW: everything drawn backwards */
+    Voice *a = &vox[body.a], *b = &vox[body.b];
+    int id = body.id - 1, on = live.bond == body.id;
+    float xa = a->last, xb = b->last;
+    body.depth += ((float)on - body.depth) * 3e-4f;
+    body.pa = fmaxf(fabsf(xa), body.pa * 0.999f), body.pb = fmaxf(fabsf(xb), body.pb * 0.999f);
+    body.sa = fmaxf(body.pa, body.sa * 0.99992f), body.sb = fmaxf(body.pb, body.sb * 0.99992f);
+    xa /= body.pa + 0.004f, xb /= body.pb + 0.004f;
+    float both = 0.7f * (body.sa + body.sb); /* as loud as the two are */
+    float to = fminf(1.f, 5.f * sqrtf(body.sa * body.sb)) * fminf(1.f, both * both) * fminf(1.f, 1.5f * both) * body.depth;
+    body.env += (to - body.env) * (to > body.env ? t[id].up : t[id].down);
+    if (!on && body.env < 2e-4f) {
+        memset(&body, 0, sizeof body);
+        return 0.f;
+    }
+    if (body.seen != a->g_tick + b->g_tick)
+        body.seen = a->g_tick + b->g_tick, body.kick = 1.f;
+    body.kick *= id == 5 ? 0.9994f : 0.9985f;
+    float open = 1.f;
+    if (id == 3)
+        open = 0.15f + 0.85f * body.kick;
+    else if (id == 4)
+        open = xa * xb > 0.f ? 1.f : 0.12f;
+    else if (id == 5)
+        open = 1.f - 0.9f * body.kick;
+    body.gate += (open - body.gate) * 0.02f;
+    if (--body.cd <= 0) { /* how loud each partial is */
+        body.cd = 32;
+        body.form += (0.5f * (a->g_env + b->g_env) - body.form) * 0.02f;
+        for (int i = 0; i < 4; i++) {
+            float w = 1.f / (1.f + 0.6f * i), near_ = (float)i - 3.2f * body.form;
+            if (id == 0)
+                w *= frand() < 0.02f ? 2.2f : 0.7f;
+            else if (id == 2)
+                w = 0.15f + 0.9f * expf(-near_ * near_);
+            body.amp[i] += (w - body.amp[i]) * (id == 0 && w > body.amp[i] ? 0.5f : 0.05f);
+        }
+    }
+    float y = 0.f, bend = t[id].ia * xa + t[id].ib * xb;
+    for (int i = 0; i < 4; i++) {
+        uint32_t inc = (uint32_t)(body.hz * t[id].r[i] / sr * 4294967296.f);
+        body.ph[i] += id == 5 && i & 1 ? 0u - inc : inc;
+        y += body.amp[i] * sin_u32(body.ph[i] + pm_u32((bend + 0.25f * body.prev) * PM_SCALE));
+    }
+    body.prev = y *= 0.45f;
+    if (t[id].fold > 0.f)
+        y = sinf(y * (1.f + t[id].fold * body.env) * 1.6f);
+    return softclip(y) * body.env * body.gate * t[id].level;
 }
 
 /* a drum on the way in: a valve driven a little off its centre, then a 12 bit memory read at 24 and at 12 kHz */
@@ -2244,13 +2326,22 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
                 if (to == 0.f && o->ld < 1e-3f)
                     o->ld = 0.f;
             }
-            if (!o->active)
+            if (live.bond && !body.id && v == 0) {
+                body.id = live.bond, body.a = live.bond_a, body.b = live.bond_b;
+                body.hz = fmaxf(20.f, vox[body.a].basef);
+                while (body.hz < 110.f)
+                    body.hz *= 2.f;
+                while (body.hz >= 220.f)
+                    body.hz *= 0.5f;
+            }
+            int bodied = body.id && v == body.b;
+            if (!o->active && !bodied)
                 continue;
             const InMod *imv = vin ? &imx[v] : in_route == IN_ALL || in_route - IN_SUB == v ? &im : &in_none;
-            float y = o->ld > 0.f ? linked_tick(o, v, imv) : v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
-            if (o->weave)
+            float y = !o->active ? 0.f : o->ld > 0.f ? linked_tick(o, v, imv) : v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
+            if (o->weave && o->active)
                 y = weave_fx(o, v, v == V_HAT ? weave_hat(o, y) : y);
-            if (o->journey)
+            if (o->journey && o->active)
                 y = journey_tick(o, y);
             y = y * o->vel * voice_level[v]; /* (in this order: it rounds as the Miyoo version does) */
             if (o->dc_g > 0.f) {
@@ -2258,6 +2349,8 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
                 o->dc_g -= dc_step;
             }
             o->last = o->active ? y : 0.f;
+            if (bodied)
+                y += body_tick();
             if (vdrive[v] > 0.f)
                 y = softclip(y * (1.f + vdrive[v])) * vnorm[v];
             y *= gain_cur[v];

@@ -17,6 +17,10 @@ typedef struct {
     double last[NV];  /* when it grew last, in steps */
     int rank[NTIMB];  /* the timbres: 0 not found yet */
     int on[NV];       /* what each drum wears, from 1; 0 nothing */
+    int set[NV];      /* chosen by hand: what is found goes to the others, and to the collection */
+    int pair[NBOND];  /* the secret pairs found */
+    int got;          /* the timbre found last, from 1 */
+    int linked;       /* two drums or more are held: neither changes its timbre under the hands */
     int plain;        /* the timbres off for now */
 } Form;
 extern Form form;
@@ -24,6 +28,11 @@ extern Form form;
 void form_new(int level);            /* the level, nothing found */
 int form_play(int v, double now, float much); /* played at now (steps): 1 if it opened */
 int form_found(void);
+int form_pairs(void);                /* how many secret pairs are found */
+void form_choose(int v, int dir);    /* the next timbre found, or none, for a drum */
+int form_mate(int v);                /* the other drum that wears what belongs with v's timbre, or -1 */
+/* two drums held long enough that belong together: the pair, from 1, and which they are; 0 none */
+int form_bond(int held, const float open[NV], int *a, int *b);
 int form_worn(int v);                /* live.worn for a drum */
 /* t in steps; flash, rows as ui.c has them; tex[v] the textures on each drum (TX_* bits), held a bit a drum, open[v] how
  * long it has been held, 0..1 */
