@@ -171,8 +171,8 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   into a shape.
   - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
     to a 12 bit memory's steps the longer you hold. Hold two and a current runs between them.
-  - **Up** BEND, **right** DUST and **X** HOLLOW change what you are holding, and only that: a climb, grains, a ring
-    modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
+  - **Up** BEND, **right** DUST and **X** HOLLOW change what you are holding, and only that: a tone that warps while the
+    note stays put, grains, a ring modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
     in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own: QUICKSILVER
     (BEND + DUST, level 3), GLASS RAIN (DUST + HOLLOW, 2), UNDERTOW (BEND + HOLLOW, 5), GRAVITY WELL (all three, 7).
   - **Level up**: a drum played in time fills with light, and full, it opens. It takes on one of twelve timbres, GLIMM,

@@ -865,6 +865,7 @@ static void tex_sound(int v, int tex, int *P, int *X)
     for (int i = 0; i < NTEX; i++)
         if (tex >> i & 1 && pf_age[NPERF + i] < age)
             age = pf_age[NPERF + i]; /* the steps they have been together */
+    int swing = age % 16 < 8 ? age % 16 : 15 - age % 16; /* 0 to 7 and back. BEND moves the tone by it, never the note */
     if (tex_need(tex) > live.play_level) { /* not open yet: one after another */
         for (int i = 0; i < NTEX; i++)
             if (tex >> i & 1)
@@ -873,7 +874,8 @@ static void tex_sound(int v, int tex, int *P, int *X)
     }
     if (v == V_HAT) {
         P[H_LOOP] = tex & D ? 3 + age % 16 : P[H_LOOP];
-        P[H_PITCH] += (tex & S ? 7 : 0) - (tex & B ? age % 12 : 0) + (tex & H ? 12 : 0);
+        P[H_PITCH] += (tex & S ? 7 : 0) - (tex & B ? 5 : 0) + (tex & H ? 12 : 0);
+        P[H_DRIFT] += tex & B ? 20 + 5 * swing : 0;
         P[H_TONE] += tex & H ? 25 : 0;
         P[P_DECAY] += tex & (B | H) ? 25 : 0;
         return;
@@ -881,39 +883,39 @@ static void tex_sound(int v, int tex, int *P, int *X)
     switch (tex) {
     case D: X[FX_MICRO] = low ? 5 : 8; break;
     case S: X[FX_CLICK] = 100, X[FX_MDEC] = -45, P[P_INDEX] += 30; break;
-    case B: P[P_TUNE] += age < 8 ? age : 15 - age % 16, P[P_FEEDBK] += 25; break;
+    case B: P[P_FEEDBK] += 20 + 8 * swing, P[P_INDEX] += 10 + 5 * swing, X[FX_MDEC] = 45 - 10 * swing, P[P_SWEEP] += 18; break;
     case H: X[FX_ALGO] = ALG_RING, X[FX_RATIO2] = 9, X[FX_CWAVE] = WAVE_TRI; break;
     case D | S: /* STATIC STORM: held noise in finer and finer grains */
         X[FX_ALGO] = ALG_SH, X[FX_RATIO2] = 12 + age % 8, X[FX_CLICK] = 100, P[P_INDEX] += 35;
         X[FX_MICRO] = 4 + (age < 16 ? age / 2 : 8), P[P_GLITCH] = 70, P[P_DECAY] += 8;
         break;
-    case D | B: /* QUICKSILVER: a resonance that climbs and falls through the grains */
-        X[FX_ALGO] = ALG_RESO, X[FX_RATIO2] = 8 + (age % 24 < 12 ? age % 24 : 23 - age % 24), X[FX_MICRO] = 6;
-        X[FX_MDEC] = 30, P[P_DECAY] += 20, P[P_INDEX] = 40;
+    case D | B: /* QUICKSILVER: one resonance, wet and dry, in grains that gather and part */
+        X[FX_ALGO] = ALG_RESO, X[FX_RATIO2] = 12, X[FX_MICRO] = 4 + swing / 2;
+        X[FX_MDEC] = 40 - 10 * swing, P[P_DECAY] += 20, P[P_INDEX] = 24 + 6 * swing, P[P_FEEDBK] += 6 * swing;
         break;
     case D | H: /* GLASS RAIN: glass drops, higher and further apart */
         X[FX_ALGO] = ALG_GLASS, X[FX_RATIO2] = 12, X[FX_MICRO] = 7 - (age < 16 ? age / 4 : 4), P[P_GLITCH] = 90;
         P[P_TUNE] += low ? 0 : 12, P[P_DECAY] += 18, P[P_NOISE] = 0;
         break;
     case S | B: /* VOLTAGE: the operators in a loop, opened up */
-        X[FX_ALGO] = ALG_LOOP, X[FX_RATIO2] = 6 + age % 12, X[FX_CWAVE] = WAVE_SQUARE, X[FX_CLICK] = 60;
+        X[FX_ALGO] = ALG_LOOP, X[FX_RATIO2] = 9, X[FX_CWAVE] = WAVE_SQUARE, X[FX_CLICK] = 60;
         P[P_FEEDBK] = 40 + (age < 24 ? age * 2 : 48), P[P_INDEX] += 25, P[P_DECAY] += 6;
         break;
     case S | H: /* BELLWIRE: struck bells that find a tune */
         X[FX_ALGO] = ALG_PAIR, X[FX_RATIO2] = 4, X[FX_CWAVE] = X[FX_MWAVE] = 0, X[FX_CLICK] = 50, X[FX_MDEC] = -10;
         P[P_TUNE] = (low ? 0 : 5) + scale[(age + v * 3) % 8] / (low ? 2 : 1), P[P_DECAY] += 24, P[P_NOISE] = 0, P[P_INDEX] = 28;
         break;
-    case B | H: /* UNDERTOW: dense metal sinking */
+    case B | H: /* UNDERTOW: dense metal, low, opening and closing */
         X[FX_ALGO] = ALG_METAL, X[FX_RATIO2] = 14, X[FX_MDEC] = 50, P[P_DECAY] += 26;
-        P[P_TUNE] -= 5 + (age < (low ? 7 : 19) ? age : low ? 7 : 19);
+        P[P_TUNE] -= low ? 5 : 12, P[P_INDEX] += 6 * swing, P[P_FEEDBK] += 8 * swing;
         break;
     case D | S | H: /* ION CHOIR: voices of resonance over ringing grains, in tune */
         X[FX_ALGO] = ALG_RESO, X[FX_RATIO2] = 11 + age / 2 % 6, X[FX_CWAVE] = WAVE_HALF, X[FX_MICRO] = 3, X[FX_CLICK] = 20;
         P[P_TUNE] = scale[(age / 2 + v) % 8] / (low ? 2 : 1), P[P_DECAY] += 30, P[P_NOISE] = 0, P[P_INDEX] = 34, X[FX_MDEC] = 40;
         break;
-    case D | B | H: /* GRAVITY WELL: grains that slow as they fall */
+    case D | B | H: /* GRAVITY WELL: grains that slow, each one falling */
         X[FX_ALGO] = ALG_GLASS, X[FX_RATIO2] = 9, X[FX_MICRO] = age < 24 ? 10 - age / 3 : 2, X[FX_MDEC] = 20;
-        P[P_TUNE] -= age < (low ? 9 : 30) ? age : low ? 9 : 30, P[P_DECAY] += 28, P[P_SWEEP] += 30;
+        P[P_TUNE] -= low ? 5 : 12, P[P_DECAY] += 28, P[P_INDEX] += 5 * swing, P[P_SWEEP] += 30;
         break;
     case S | B | H: /* ARC FURNACE: ring modulated metal at full current */
         X[FX_ALGO] = age & 4 ? ALG_RING : ALG_METAL, X[FX_RATIO2] = 13 + age % 9, X[FX_MWAVE] = WAVE_SAW, X[FX_CLICK] = 70;
