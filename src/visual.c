@@ -107,6 +107,7 @@ void vis_update(void)
     }
 }
 
+float vis_at(int tap, float u) { return wave[tap][(int)((u - floorf(u)) * PTS) % PTS]; }
 float vis_level(int tap) { return raw[tap] <= 0.f ? 0.f : level[tap]; }
 
 void vis_ring(int tap, float cx, float cy, float base, float swing, uint32_t col, float t)

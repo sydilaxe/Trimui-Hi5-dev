@@ -201,16 +201,25 @@ typedef struct {
     char name[12];
 } Sample;
 
-/* The PLAY page's pads (TrimUI): held, the beat or the sounds are turned into something else; let go, all is as it was.
+/* What the PLAY page does to the beat as it plays (TrimUI); off again, all is as it was. The mutators:
  *   TRADE    each voice plays another's rhythm, a different one every half bar
- *   LIMP     loops the steps from where it was pressed in uneven lengths: 3, 5, 2, 7
+ *   LIMP     loops the steps from where it came on in uneven lengths: 3, 5, 2, 7
  *   MIRROR   each bar's first half, then the same backwards
- *   SPILL    a fill that gets busier the longer it is held
+ *   SPILL    a fill that gets busier the longer it is on
  *   KEYS     every drum struck by a key, short and ticking
  *   MELT     pitch sinks a semitone a step, long and growling
  *   SHATTER  glass, in fast grains off the grid
- *   SWAP     every hit takes another of its voice's ready-made sounds */
+ *   SWAP     every hit takes another of its voice's ready-made sounds
+ * then the textures of the buttons held (TX_*, bits from NPERF up). Two together are neither one: they fuse into a
+ * sound of their own (tex_name) that goes on changing while they are held. Each fusion opens at a level (tex_need);
+ * before that the textures only add up */
 enum { PF_TRADE, PF_LIMP, PF_MIRROR, PF_SPILL, PF_KEYS, PF_MELT, PF_SHATTER, PF_SWAP, NPERF };
+enum { TX_DUST, TX_SPARK, TX_BEND, TX_HOLLOW, NTEX };
+int tex_need(int tex); /* the level it opens at */
+/* the timbres to collect there: each changes the drum that wears it in its own way, more at rank 2 and 3 */
+#define NTIMB 12
+const char *timb_name(int id);
+const char *tex_name(int tex); /* what the textures held (a bit each) make; "" for none */
 
 /* Shared between UI and audio thread. The UI writes these only while holding
  * the audio lock; the audio thread publishes playhead and meters. */
@@ -220,7 +229,13 @@ typedef struct {
     float sweep_hand;     /* the Brick Pro's left stick: 0 at rest; down to 1 the low-pass closed by hand,
                            * up to -1 the high-pass opened by hand */
     int fx_held[NFXSLOT]; /* R2 + direction held, per slot */
-    int perf;             /* TrimUI: the PLAY page's pads that are on, a bit each (PF_*) */
+    int perf;             /* TrimUI: the PLAY page's mutators and textures that are on, a bit each */
+    volatile float pin_vel[NV]; /* a drum held there rolls, this hard: played on the next 32nd */
+    int tex_drums;              /* the drums the textures are on, a bit each; 0 for all of them */
+    int journey[NV];            /* how far a drum has been held: 0 as it is, 1 and 2 a valve's warmth, 3 and 4 a
+                                 * 12 bit memory's steps */
+    int worn[NV];               /* the timbre each drum wears: 0 none, or its number from 1, + 256 x its rank (1 to 3) */
+    int play_level;             /* the fusions open (tex_need) */
     int fx_src;           /* slot driving the buffer effect, or -1 */
     volatile int step;
     volatile uint32_t trig_count[NV];
