@@ -1,6 +1,9 @@
 HI5, a 5-voice FM glitch beat generator for the TrimUI Brick, Brick Hammer and Brick Pro running
 MustardOS.
 
+**The manual:** `HI5-manual.pdf`, attached here, is this version's manual (every page and control, with screens, and the
+MIDI chart).
+
 **Install on MustardOS**
 
 Copy `HI5-mustardos-brick.muxapp` (Brick, Brick Hammer) or `HI5-mustardos-brickpro.muxapp` (Brick Pro) into
@@ -25,13 +28,24 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 - Seven big settings a voice: SOUND, PITCH, BRIGHT, LENGTH, GRAINS, KEYS, CHAOS. **R2 + Y** shows every setting.
 
 **New: many more FM sounds**
-- Each FM voice has eight ready-made sounds: **R2 + A / R2 + B** on SYNTH step through them. SUB is deep digital
+- Each FM voice has twelve ready-made sounds: **R2 + A / R2 + B** on SYNTH step through them. SUB is deep digital
   sub bass (TANTALOW, VOLTMASS ...), KICK punches and skips (PRESSURN, SKIPMASS ...), SNARE is typewriter keys
   (TYPOLITE, KLAKTAL ...) and PERC melodic bells (GLASSEL, TANTALINE ...).
 - **MICRO** breaks a hit into a string of tiny grains, and the voice's GLITCH pulls them off the grid and moves them
   to notes in tune. **CLICK** puts a typewriter's key on each.
 - Also new on SYNTH: **ALGO** (ten ways to wire up to five operators, GLASS and RESO among them), **RATIO2**,
   **C.WAVE** and **M.WAVE** (eight waveforms each) and **M.DEC**. All off is the original's pure two-operator FM, and as they start, every song sounds exactly as before.
+
+- **SNAP** adds a burst of brightness and pitch to a hit's first moment, **FM.BY** and **FM.AMT** bend a drum with another
+  drum's sound (a muted one's too), and **SCAN** cuts MICRO's grains from the hit itself. Four of each voice's sounds use
+  them and move by themselves (DUKTIDE, SNAPCORE, ROLLMETAL, SHIFTBELL ...).
+
+**New: MOTION, movement without hands**
+- SYNTH's third view (**R2 + Y** goes round them): two modulators for each voice, as waves, RANDOM, DRIFT, a PATTERN of
+  eight, or **BY** a drum's loudness. SUB's LEVEL, BY KICK and turned round, ducks the bass under the kick.
+- **MORPH TO** blends the sounds and the mix into a saved kit: by hand, by a modulator or by a keyboard's modulation
+  wheel (CC 1).
+- Older songs load with none of it, and sound as they did.
 
 **New: a step sequencer, a voice at a time (as in Columbia Street)**
 - **B + START** on PATTERN switches a voice between EUCLID and STEPS, keeping its beat. Set steps one by one, tap
@@ -41,6 +55,17 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 **New: the screen moves with the sound (as in RadioScan)**
 - Each voice's rings wear its waveform, light on its stutters and burst on its glitches, with the mix's spectrum
   behind them; SYNTH, MIX and SONG show the sound too.
+
+**Fixed in 0.9**
+- **A power cut or a full SD card no longer costs the song**: the autosave leaves the old song or the new one, says when
+  it fails, and tries again. The settings are kept the same way.
+- Messages no longer cover MIX's mute and solo buttons or SONG's text, and small text is brighter.
+- A picture that hasn't changed isn't sent to the screen again.
+- **The updater only installs from a server it can check**: it no longer goes on without certificates or over plain
+  HTTP.
+- **iPad over USB**: the row says whether the iPad is there, and closing the app with it on lets go of the bottom port
+  (brickio 0.7.7).
+- The licences are in the package: the app's own code is MIT, and built with brickio the app as a whole is under the GPL.
 
 **New: the same buttons as the other sydilaxe apps (brickio's shared controls)**
 - On SYNTH and FX, **X / B** now change the selected setting up / down (B used to do nothing there and Y was
