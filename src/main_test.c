@@ -2352,7 +2352,7 @@ static void test_undo(const char *out)
             engine_render(pcm + 2 * n, B);
             rec_push(pcm + 2 * n, B, RATE, engine_position(), engine_steps_per_frame());
             if (k && n == 3 * RATE / B * B)
-                ui_draw(fb), snprintf(path, sizeof path, "../recording.ppm"), write_ppm(path, fb);
+                ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "../recording.ppm"), write_ppm(path, fb);
             if (n % (32 * B) == 0)
                 usleep(2000);
         }
