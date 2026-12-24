@@ -2596,9 +2596,199 @@ static inline void in_mod(InMod *im, int target, float x, float env, float d, fl
     default: im->pitch = 1.f + pitchd * x; break;
     }
 }
+/* an input's sample made ready: without its DC (k), held within 2, its envelope followed */
+typedef struct {
+    float dck, att, rel;
+} InFollow;
+static inline float in_follow(const InFollow *f, float x, float *dc, float *env)
+{
+    if (!(x == x))
+        x = 0.f;
+    *dc += (x - *dc) * f->dck;
+    x = fminf(2.f, fmaxf(-2.f, x - *dc));
+    float a = fabsf(x);
+    *env = a > *env ? a + (*env - a) * f->att : *env * f->rel;
+    return x;
+}
 /* the depth's factors: the phase in radians (CARRIER, MODULATOR), the index's multiple (INDEX), the carrier's
  * frequency swing (PITCH, x1 = through zero) */
 static inline float in_pm_of(int t, float d) { return d * d * (t == INT_CARRIER ? 10.f : 6.f) * PM_SCALE; }
+
+/* the buffer effect held (REPEAT, TAPE STOP, REVERSE), over the mix as the ring has it, faded in and out */
+static inline void source_tick(float *L, float *R, float fx_ramp)
+{
+    float wl = *L, wr = *R;
+    switch (src_type) {
+    case FXT_REPEAT:
+        if (!rep_armed) {
+            if (rep_t >= rep_len) {
+                int pos = rep_t % rep_len;
+                uint32_t ri = (rep_start + pos) & RB_MASK;
+                float w = edge(pos, rep_len);
+                wl = rbL[ri] * w;
+                wr = rbR[ri] * w;
+            }
+            rep_t++;
+            if (rep_roll && rep_t >= rep_len * (rep_roll + 1) && rep_len > rep_min) {
+                rep_len = rep_len / 2 > rep_min ? rep_len / 2 : rep_min;
+                rep_t = rep_len;
+            }
+        }
+        break;
+    case FXT_TAPESTOP: {
+        float w = tape_floor > 0.f ? 1.f : fminf(1.f, tape_rate * 3.f);
+        wl = rb_read(rbL, tape_rp) * w;
+        wr = rb_read(rbR, tape_rp) * w;
+        tape_rp += tape_rate;
+        tape_rate = fmaxf(tape_floor, tape_rate - tape_dec);
+        if (wpos - tape_rp > RB_N - 4096) /* DRAG fell too far behind */
+            tape_rp += RB_N / 2;
+        break;
+    }
+    case FXT_REVERSE: {
+        float w = edge(rev_count, rev_len);
+        wl = rb_read(rbL, rev_rp) * w;
+        wr = rb_read(rbR, rev_rp) * w;
+        rev_rp -= rev_speed;
+        if (++rev_count >= rev_len) {
+            rev_count = 0;
+            rev_rp = wpos;
+        }
+        break;
+    }
+    }
+    float m = src_mix * song.fx[src_slot].mix * 0.01f;
+    *L += (wl - *L) * m;
+    *R += (wr - *R) * m;
+    if (src_mix < src_mix_target)
+        src_mix = fminf(src_mix_target, src_mix + fx_ramp);
+    else if (src_mix > src_mix_target)
+        src_mix = fmaxf(src_mix_target, src_mix - fx_ramp);
+    if (src_mix <= 0.f && src_mix_target <= 0.f)
+        src_on = 0;
+}
+
+/* FX slot sl's insert effect (DELAY, GRAIN, CRUSH, GATE) on the mix; clk: the 16ths, for the GATE's time */
+static inline void insert_tick(int sl, float *L, float *R, double clk, float fx_ramp, float gate_k)
+{
+    const FxSlot *fs = &song.fx[sl];
+    if (fx_is_source(fs->type)) {
+        ins_mix[sl] = 0.f;
+        return;
+    }
+    if (fs->type == FXT_DELAY || fs->type == FXT_GRAIN) {
+        int held = live.fx_held[sl];
+        if (held || dl_env[sl] > 1e-4f)
+            delay_tick(sl, fs, held, L, R);
+        else {
+            /* idle: keep the line clean so nothing stale comes back */
+            dl[sl][0][dl_pos[sl] & DL_MASK] = dl[sl][1][dl_pos[sl] & DL_MASK] = 0.f;
+            dl_pos[sl]++;
+            dl_env[sl] = 0.f;
+        }
+        return;
+    }
+    float target = live.fx_held[sl] ? fs->mix * 0.01f : 0.f;
+    if (ins_mix[sl] <= 0.f && target <= 0.f)
+        return;
+    float wl, wr;
+    if (fs->type == FXT_CRUSH) {
+        if (++crush_cnt[sl] >= fs->p1) {
+            float lv = (float)(1 << (fs->p2 - 1));
+            crush_cnt[sl] = 0;
+            crush_l[sl] = quant(*L, lv);
+            crush_r[sl] = quant(*R, lv);
+        }
+        wl = crush_l[sl];
+        wr = crush_r[sl];
+    }
+    else {
+        float per = gate_steps[fs->p1];
+        float ph = (float)(fmod(clk, per) / per);
+        gate_g[sl] += ((ph < fs->p2 * 0.1f ? 1.f : 0.f) - gate_g[sl]) * gate_k;
+        wl = *L * gate_g[sl];
+        wr = *R * gate_g[sl];
+    }
+    *L += (wl - *L) * ins_mix[sl];
+    *R += (wr - *R) * ins_mix[sl];
+    if (ins_mix[sl] < target)
+        ins_mix[sl] = fminf(target, ins_mix[sl] + fx_ramp);
+    else
+        ins_mix[sl] = fmaxf(target, ins_mix[sl] - fx_ramp);
+}
+
+/* the sweep filter for a block: L2's low-pass in time with the song, or the left stick's low-pass or high-pass */
+typedef struct {
+    int by_hand;                      /* the stick plays it, not L2 */
+    float hand, hand_k, target, ramp; /* how far it is pushed, how fast that is followed; the filter's mix and its fade */
+} Sweep;
+static Sweep sweep_set(void)
+{
+    /* the left stick (Brick Pro) plays the filter by hand while L2 isn't held:
+     * pulled down a low-pass, the further the darker; pushed up a high-pass,
+     * the further the thinner. It follows within about 30 ms; between the two
+     * the filter fades out before it changes kind. */
+    Sweep w;
+    float hand = live.sweep_hand < -1.f ? -1.f : live.sweep_hand > 1.f ? 1.f : live.sweep_hand;
+    int want_hp = !live.filter_held && hand < 0.f;
+    if (want_hp != f_hp && flt_mix <= 0.f) {
+        f_hp = want_hp;
+        hand_cn = f_hp ? 0.f : 1.f;
+    }
+    if (hand < 0.f)
+        hand = -hand;
+    w.by_hand = !live.filter_held && hand > 0.f;
+    w.hand_k = 16.f / (0.03f * sr);
+    w.hand = hand;
+    w.target = (live.filter_held || w.by_hand) && want_hp == f_hp ? 1.f : 0.f;
+    w.ramp = 1.f / (0.02f * sr);
+    return w;
+}
+/* a frame through it (one filter a side), its cutoff moved every 16 */
+static inline void sweep_tick(const Sweep *w, float *L, float *R)
+{
+    if (--f_ctl <= 0) {
+        f_ctl = 16;
+        int p = sweep_steps[song.sweep_rate];
+        float ph = (float)(fmod(clock_steps, (double)p) / p);
+        float cn = 0.5f + 0.5f * cosf(TWO_PI * ph);
+        float fc;
+        if (f_hp) {
+            /* 20 Hz open .. about 6 kHz */
+            cn = hand_cn += ((w->by_hand ? w->hand : 0.f) - hand_cn) * w->hand_k;
+            fc = 20.f * powf(300.f, cn);
+        }
+        else {
+            if (w->by_hand)
+                cn = hand_cn += (1.f - w->hand - hand_cn) * w->hand_k;
+            else
+                hand_cn = live.filter_held ? cn : 1.f;
+            fc = 90.f * powf(160.f, cn);
+        }
+        live.cutoff_norm = cn;
+        fc = fminf(fc, 0.45f * sr);
+        float g = tanf(3.14159265f * fc / sr);
+        f_a1 = 1.f / (1.f + g * (g + FLT_K));
+        f_a2 = g * f_a1;
+        f_a3 = g * f_a2;
+    }
+    float in[2] = {*L, *R};
+    for (int c = 0; c < 2; c++) {
+        float v3 = in[c] - f_ic2[c];
+        float v1 = f_a1 * f_ic1[c] + f_a2 * v3;
+        float v2 = f_ic2[c] + f_a2 * f_ic1[c] + f_a3 * v3;
+        f_ic1[c] = 2.f * v1 - f_ic1[c];
+        f_ic2[c] = 2.f * v2 - f_ic2[c];
+        float out = f_hp ? in[c] - FLT_K * v1 - v2 : v2;
+        in[c] += (out - in[c]) * flt_mix;
+    }
+    *L = in[0];
+    *R = in[1];
+    flt_mix += flt_mix < w->target ? w->ramp : -w->ramp;
+    flt_mix = fminf(1.f, fmaxf(0.f, flt_mix));
+    if (flt_mix <= 0.f)
+        f_ic1[0] = f_ic1[1] = f_ic2[0] = f_ic2[1] = 0.f;
+}
 
 /* one of o16 (engine_render) or of (engine_render_io, engine_render_mc) is set; vin (engine_render_mc):
  * each voice's own input, in place of in; lanes: each voice alone */
@@ -2652,22 +2842,7 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
     }
     float fx_ramp = 1.f / (0.004f * sr);
     float gate_k = 1.f - expf(-1.f / (0.001f * sr));
-    /* the left stick (Brick Pro) plays the filter by hand while L2 isn't held:
-     * pulled down a low-pass, the further the darker; pushed up a high-pass,
-     * the further the thinner. It follows within about 30 ms; between the two
-     * the filter fades out before it changes kind. */
-    float hand = live.sweep_hand < -1.f ? -1.f : live.sweep_hand > 1.f ? 1.f : live.sweep_hand;
-    int want_hp = !live.filter_held && hand < 0.f;
-    if (want_hp != f_hp && flt_mix <= 0.f) {
-        f_hp = want_hp;
-        hand_cn = f_hp ? 0.f : 1.f;
-    }
-    if (hand < 0.f)
-        hand = -hand;
-    int by_hand = !live.filter_held && hand > 0.f;
-    float hand_k = 16.f / (0.03f * sr);
-    float flt_target = (live.filter_held || by_hand) && want_hp == f_hp ? 1.f : 0.f;
-    float flt_ramp = 1.f / (0.02f * sr);
+    Sweep swp = sweep_set();
     double clk_period = 4.0 / ppqn_values[song.clk_ppqn];
     float clk_pulse = fminf(song.clk_width * 0.001f * sr, (float)(clk_period * sps * 0.5));
     float master = song.master / 100.f;
@@ -2676,8 +2851,8 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
     /* the audio input into the FM voices */
     int in_route = in ? song.in_route : IN_OFF, in_target = song.in_target;
     float in_g = powf(10.f, song.in_gain / 20.f), in_d = song.in_depth / 100.f;
-    float in_dck = 1.f - expf(-TWO_PI * 15.f / sr); /* below 15 Hz is taken out */
-    float in_att = expf(-1.f / (0.002f * sr)), in_rel = expf(-1.f / (0.08f * sr));
+    const InFollow inf = {.dck = 1.f - expf(-TWO_PI * 15.f / sr), /* below 15 Hz is taken out */
+                          .att = expf(-1.f / (0.002f * sr)), .rel = expf(-1.f / (0.08f * sr))};
     /* the depths at 100: the phase in radians (CARRIER, MODULATOR), the index's
      * multiple (INDEX), the carrier's frequency swing (PITCH, x1 = through zero) */
     float in_pm = in_pm_of(in_target, in_d);
@@ -2731,26 +2906,16 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
                 /* an input after its GAIN, or another voice's sound as it stands (this frame's for one before
                  * this voice, the last frame's for itself and those after it) */
                 float x = ext ? vin[v][n] * in_g : vox[u].last;
-                if (!(x == x))
-                    x = 0.f;
-                vin_dc[v] += (x - vin_dc[v]) * in_dck;
-                x = fminf(2.f, fmaxf(-2.f, x - vin_dc[v]));
-                float a = fabsf(x);
-                vin_env[v] = a > vin_env[v] ? a + (vin_env[v] - a) * in_att : vin_env[v] * in_rel;
-                if (ext && a > in_peak) /* (the meter is the input's) */
-                    in_peak = a;
+                x = in_follow(&inf, x, &vin_dc[v], &vin_env[v]);
+                if (ext && fabsf(x) > in_peak) /* (the meter is the input's) */
+                    in_peak = fabsf(x);
                 in_mod(&imx[v], vtg[v], x, vin_env[v], vd[v], vpm[v], vix[v], vpitch[v]);
             }
         else if (in) { /* its level shows on the audio pop-up whether it goes anywhere or not */
             float x = 0.5f * (in[2 * n] + in[2 * n + 1]) * in_g;
-            if (!(x == x))
-                x = 0.f;
-            in_dc += (x - in_dc) * in_dck;
-            x = fminf(2.f, fmaxf(-2.f, x - in_dc));
-            float a = fabsf(x);
-            in_env = a > in_env ? a + (in_env - a) * in_att : in_env * in_rel;
-            if (a > in_peak)
-                in_peak = a;
+            x = in_follow(&inf, x, &in_dc, &in_env);
+            if (fabsf(x) > in_peak)
+                in_peak = fabsf(x);
             if (in_route != IN_OFF)
                 in_mod(&im, in_target, x, in_env, in_d, in_pm, in_ix, in_pitch);
         }
@@ -2848,152 +3013,18 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
         /* punch-in: buffer effect (latest R2 + direction wins) */
         rbL[wpos & RB_MASK] = L;
         rbR[wpos & RB_MASK] = R;
-        if (src_on) {
-            float wl = L, wr = R;
-            switch (src_type) {
-            case FXT_REPEAT:
-                if (!rep_armed) {
-                    if (rep_t >= rep_len) {
-                        int pos = rep_t % rep_len;
-                        uint32_t ri = (rep_start + pos) & RB_MASK;
-                        float w = edge(pos, rep_len);
-                        wl = rbL[ri] * w;
-                        wr = rbR[ri] * w;
-                    }
-                    rep_t++;
-                    if (rep_roll && rep_t >= rep_len * (rep_roll + 1) && rep_len > rep_min) {
-                        rep_len = rep_len / 2 > rep_min ? rep_len / 2 : rep_min;
-                        rep_t = rep_len;
-                    }
-                }
-                break;
-            case FXT_TAPESTOP: {
-                float w = tape_floor > 0.f ? 1.f : fminf(1.f, tape_rate * 3.f);
-                wl = rb_read(rbL, tape_rp) * w;
-                wr = rb_read(rbR, tape_rp) * w;
-                tape_rp += tape_rate;
-                tape_rate = fmaxf(tape_floor, tape_rate - tape_dec);
-                if (wpos - tape_rp > RB_N - 4096) /* DRAG fell too far behind */
-                    tape_rp += RB_N / 2;
-                break;
-            }
-            case FXT_REVERSE: {
-                float w = edge(rev_count, rev_len);
-                wl = rb_read(rbL, rev_rp) * w;
-                wr = rb_read(rbR, rev_rp) * w;
-                rev_rp -= rev_speed;
-                if (++rev_count >= rev_len) {
-                    rev_count = 0;
-                    rev_rp = wpos;
-                }
-                break;
-            }
-            }
-            float m = src_mix * song.fx[src_slot].mix * 0.01f;
-            L += (wl - L) * m;
-            R += (wr - R) * m;
-            if (src_mix < src_mix_target)
-                src_mix = fminf(src_mix_target, src_mix + fx_ramp);
-            else if (src_mix > src_mix_target)
-                src_mix = fmaxf(src_mix_target, src_mix - fx_ramp);
-            if (src_mix <= 0.f && src_mix_target <= 0.f)
-                src_on = 0;
-        }
+        if (src_on)
+            source_tick(&L, &R, fx_ramp);
         wpos++;
 
         /* punch-in: insert effects, stacked in slot order */
-        for (int sl = 0; sl < NFXSLOT; sl++) {
-            const FxSlot *fs = &song.fx[sl];
-            if (fx_is_source(fs->type)) {
-                ins_mix[sl] = 0.f;
-                continue;
-            }
-            if (fs->type == FXT_DELAY || fs->type == FXT_GRAIN) {
-                int held = live.fx_held[sl];
-                if (held || dl_env[sl] > 1e-4f)
-                    delay_tick(sl, fs, held, &L, &R);
-                else {
-                    /* idle: keep the line clean so nothing stale comes back */
-                    dl[sl][0][dl_pos[sl] & DL_MASK] = dl[sl][1][dl_pos[sl] & DL_MASK] = 0.f;
-                    dl_pos[sl]++;
-                    dl_env[sl] = 0.f;
-                }
-                continue;
-            }
-            float target = live.fx_held[sl] ? fs->mix * 0.01f : 0.f;
-            if (ins_mix[sl] <= 0.f && target <= 0.f)
-                continue;
-            float wl, wr;
-            if (fs->type == FXT_CRUSH) {
-                if (++crush_cnt[sl] >= fs->p1) {
-                    float lv = (float)(1 << (fs->p2 - 1));
-                    crush_cnt[sl] = 0;
-                    crush_l[sl] = quant(L, lv);
-                    crush_r[sl] = quant(R, lv);
-                }
-                wl = crush_l[sl];
-                wr = crush_r[sl];
-            }
-            else {
-                float per = gate_steps[fs->p1];
-                float ph = (float)(fmod(clk, per) / per);
-                gate_g[sl] += ((ph < fs->p2 * 0.1f ? 1.f : 0.f) - gate_g[sl]) * gate_k;
-                wl = L * gate_g[sl];
-                wr = R * gate_g[sl];
-            }
-            L += (wl - L) * ins_mix[sl];
-            R += (wr - R) * ins_mix[sl];
-            if (ins_mix[sl] < target)
-                ins_mix[sl] = fminf(target, ins_mix[sl] + fx_ramp);
-            else
-                ins_mix[sl] = fmaxf(target, ins_mix[sl] - fx_ramp);
-        }
+        for (int sl = 0; sl < NFXSLOT; sl++)
+            insert_tick(sl, &L, &R, clk, fx_ramp, gate_k);
 
         /* L2: tempo-synced resonant lowpass sweep (or the left stick's
          * low-pass or high-pass) */
-        if (flt_mix > 0.f || flt_target > 0.f) {
-            if (--f_ctl <= 0) {
-                f_ctl = 16;
-                int p = sweep_steps[song.sweep_rate];
-                float ph = (float)(fmod(clock_steps, (double)p) / p);
-                float cn = 0.5f + 0.5f * cosf(TWO_PI * ph);
-                float fc;
-                if (f_hp) {
-                    /* 20 Hz open .. about 6 kHz */
-                    cn = hand_cn += ((by_hand ? hand : 0.f) - hand_cn) * hand_k;
-                    fc = 20.f * powf(300.f, cn);
-                }
-                else {
-                    if (by_hand)
-                        cn = hand_cn += (1.f - hand - hand_cn) * hand_k;
-                    else
-                        hand_cn = live.filter_held ? cn : 1.f;
-                    fc = 90.f * powf(160.f, cn);
-                }
-                live.cutoff_norm = cn;
-                fc = fminf(fc, 0.45f * sr);
-                float g = tanf(3.14159265f * fc / sr);
-                f_a1 = 1.f / (1.f + g * (g + FLT_K));
-                f_a2 = g * f_a1;
-                f_a3 = g * f_a2;
-            }
-            float in[2] = {L, R};
-            for (int c = 0; c < 2; c++) {
-                float v3 = in[c] - f_ic2[c];
-                float v1 = f_a1 * f_ic1[c] + f_a2 * v3;
-                float v2 = f_ic2[c] + f_a2 * f_ic1[c] + f_a3 * v3;
-                f_ic1[c] = 2.f * v1 - f_ic1[c];
-                f_ic2[c] = 2.f * v2 - f_ic2[c];
-                float out = f_hp ? in[c] - FLT_K * v1 - v2 : v2;
-                in[c] += (out - in[c]) * flt_mix;
-            }
-            L = in[0];
-            R = in[1];
-            flt_mix += flt_mix < flt_target ? flt_ramp : -flt_ramp;
-            flt_mix = fminf(1.f, fmaxf(0.f, flt_mix));
-            if (flt_mix <= 0.f)
-                f_ic1[0] = f_ic1[1] = f_ic2[0] = f_ic2[1] = 0.f;
-        }
+        if (flt_mix > 0.f || swp.target > 0.f)
+            sweep_tick(&swp, &L, &R);
 
         L = softclip(L * master * (1.f + mdrive)) * mnorm;
         R = softclip(R * master * (1.f + mdrive)) * mnorm;

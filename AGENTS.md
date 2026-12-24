@@ -23,8 +23,8 @@ is the same in Jaffedrone, Columbia Street, HI5, RadioScan and Conduit; keep the
 
 Where the code comes from:
 
-- `src/engine.c`, `src/ui.c`, `src/gfx.c`: the Miyoo version's. Keep the engine the same sound as
-  there: with the sticks at rest, `build/test/session.wav` matches the Miyoo harness's sample for
+- `src/engine.c`, `src/ui.c`, `src/gfx.c`: the Miyoo version's (`src/ui.c` is split here: `src/ui_play.c`,
+  `src/ui_draw.c`, `src/ui_midi.c`, and `src/ui_int.h`, what they share). Keep the engine the same sound as there: with the sticks at rest, `build/test/session.wav` matches the Miyoo harness's sample for
   sample. The TrimUI additions are small and marked (the audio clock hooks, the Brick Pro's
   `live.sweep_hand`, 64-bit ARM flush-to-zero, the update prompt).
 - The FM extras (`Song.fm_x`: ALGO, RATIO2, the waveforms, M.DEC, MICRO, CLICK; `fm_ext` in `src/engine.c`, the
@@ -49,7 +49,7 @@ Where the code comes from:
   `song`. Off, the engine is sample for sample what it was.
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
   lotus on its water, each drum the petals over its button, in the thumbs' order, going between pools of colour and the drums' waveforms. Keep it simple and calm: what is done to a drum shows on
-  its petals, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
+  its petals, nothing flashes, nothing is there that is not a drum or a control. `src/ui_play.c` joins it to the
   buttons, the beat and the engine; `perf_step`, `perf_spill`, `perf_sound`, `tex_sound`, the timbres to collect
   (`live.worn`: `timb_sound` sets one up, `weave_grain`, `weave_ctl` and `weave_hat` are how its FM core and its grains drive
   each other, `weave_fx` the effect with it; none of them moves the note by steps), `linked_tick` (two drums held play
@@ -87,7 +87,7 @@ Where the code comes from:
 - `src/ringleds.c`: the Brick Pro's lights one by one (shared with RadioScan; keep the copies the same).
 
 When you change a control or a screen, update the README's Controls section (and the Brick Pro
-table for the sticks) and the footer hints in `src/ui.c`. When you change the engine, run `make
+table for the sticks) and the footer hints in `src/ui_draw.c`. When you change the engine, run `make
 test` and keep its checks passing (CI greps for them in `.github/workflows/build.yml`).
 
 The app updates itself from the latest GitHub release of this repo (brickio's `appupdate`, told by
