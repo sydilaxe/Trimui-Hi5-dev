@@ -127,9 +127,11 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
     clock_gettime(CLOCK_MONOTONIC, &now);
     bt_update(&bt, (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec, len / 4, rate);
     engine_hit_time(bt.t0, bt.npf);
-    engine_render((int16_t *)stream, len / 4);
+    static float trk[NLANE * MCR_MAXFR];
+    float *tracks = wr_track_count() && len / 4 <= MCR_MAXFR ? trk : NULL; /* a recording with the drums apart */
+    engine_render_tracks(NULL, (int16_t *)stream, NULL, tracks, len / 4);
     aclock_made(len / 4, engine_position(), engine_steps_per_frame());
-    wr_push((const int16_t *)stream, len / 4, rate, engine_position(), engine_steps_per_frame());
+    wr_push_tracks((const int16_t *)stream, tracks, NLANE, len / 4, rate, engine_position(), engine_steps_per_frame());
     perf_audio_output((const int16_t *)stream, len / 4); /* JUMP: a click made here */
     ringleds_audio((const int16_t *)stream, len / 4);   /* the Brick Pro's top bar meter */
     perf_audio_end(t0);
@@ -177,20 +179,22 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     else if (have_input)
         have_input = mcr_main_input(&pl, in, in_ch, frames, mc_stereo_in);
     float *out = mc_mix;
-    float *lanes = pl.any_own ? mc_lanes : NULL;
     static int16_t s16[2 * 512]; /* for the log's click check and the Brick Pro's level bar */
     pthread_mutex_lock(&eng_mx);
+    /* the lanes: on outputs of their own, or recorded (asked under the lock, so a recording that starts the song has its
+     * first frame) */
+    float *lanes = pl.any_own || wr_track_count() ? mc_lanes : NULL;
     uint64_t t0 = perf_audio_begin(frames);
     aclock_request(t0, frames);
     uint64_t bt0; /* the time this block stands for: the MIDI notes on their own frames */
     double npf;
     ua_block_time(&bt0, &npf);
     engine_hit_time(bt0, npf);
-    if (rt->per_voice || lanes) /* REVERB's output the clock in MONO + CLOCK, where it has one */
+    if (rt->per_voice || pl.any_own) /* REVERB's output the clock in MONO + CLOCK, where it has one */
         engine_render_mc((const float *const *)mc_vin, vin_on, out, lanes, lanes ? mcr_leave(&pl) : 0,
                          pl.l[MCR_LANE_VERB].own_n > 0, frames);
     else
-        engine_render_io(have_input ? mc_stereo_in : NULL, out, frames);
+        engine_render_tracks(have_input ? mc_stereo_in : NULL, NULL, out, lanes, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
     for (int i = 0; i < frames; i += 512) {
         int k = frames - i < 512 ? frames - i : 512;
@@ -199,7 +203,8 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
             s16[j] = (int16_t)(x > 32767.f ? 32767.f : x < -32768.f ? -32768.f : x);
         }
         perf_audio_output(s16, k);
-        wr_push(s16, k, rate, engine_position() - (frames - i - k) * engine_steps_per_frame(), engine_steps_per_frame());
+        wr_push_tracks(s16, lanes ? lanes + i * NLANE : NULL, NLANE, k, rate,
+                       engine_position() - (frames - i - k) * engine_steps_per_frame(), engine_steps_per_frame());
         ringleds_audio(s16, k);
     }
     perf_audio_end(t0);

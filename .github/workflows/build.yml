@@ -163,6 +163,7 @@ jobs:
           grep -q "^motion: .*(want 1: 1)" $r
           grep -q "^percussion: .*(want 1: 1)" $r
           grep -q "^record: .*(want 1: 1)" $r
+          grep -q "^tracks: .*(want 1: 1)" $r
           grep -q "^fill: .*(want 1: 1)" $r
           grep -q "^kit names: .*(want 1: 1)" $r
           grep -q "^play: .*(want 1: 1)" $r

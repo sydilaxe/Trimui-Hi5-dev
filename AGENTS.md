@@ -41,9 +41,10 @@ Where the code comes from:
   their grains, not other kinds of synthesis.
 - An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `song_load`
   widens the older rows (`FMX_LESS`).
-- UNDO (`src/undo.c`): whatever changes the song by hand goes between `undo_begin` and `undo_end` (`by_hand` in `src/ui.c`
+- UNDO (brickio's `undo.c`): whatever changes the song by hand goes between `hand_begin` and `hand_end` (`by_hand` in `src/ui.c`
   does it for the buttons). `Song` alone is kept, so a setting outside it can't be undone.
-- RECORD (brickio's `wavrec`): the audio thread only calls `wr_push`; the file is the writer thread's.
+- RECORD (brickio's `wavrec`): the audio thread only calls `wr_push_tracks`; the files are the writer thread's.
+  The lanes (`engine_render_tracks`) are made only while `wr_track_count()` isn't 0; the mix is the same with them, to the bit.
 - FILL (`live.fill`, `fill_step` in `src/engine.c`; R2 then L2, CC 69) is made of the song's own rhythm and never writes to
   `song`. Off, the engine is sample for sample what it was.
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
