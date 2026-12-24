@@ -23,6 +23,7 @@
 #define NPPQN 7
 #define NSLOT 8   /* pattern memory slots A..H */
 #define NCHAIN 16 /* song chain entries */
+#define KIT_NAME 28 /* a kit's name with its end: a multiple of 4 */
 #define NKIT 8    /* kit memory slots 1..8: synth params + mix balance */
 #define NHATX 2   /* extra hat params after the shared NPARAM */
 #define NFM 4     /* the FM voices: SUB, KICK, SNARE, PERC */
@@ -165,6 +166,8 @@ typedef struct {
      * NKIT, 0 none; an empty one is none) and how far, 0..100. All 0 in older songs */
     Mover mv[NV][NMOVE], kit_mv[NKIT][NV][NMOVE];
     int morph_to, morph;
+    /* TrimUI: the kits' names, "" for none (A-Z, 0-9 and '-', as brickio's name pop-up gives them) */
+    char kit_name[NKIT][KIT_NAME];
 } Song;
 
 /* where the audio input goes: nowhere, every FM voice, or one (the hat is a
@@ -202,7 +205,8 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 /* how much less the FM extras took with n a voice: 7 until SNAP, FM.BY, FM.AMT and SCAN */
 #define FMX_LESS(n) ((1 + NKIT) * NFM * (NFMX - (n)) * sizeof(int))
 #define SONG_V14_SIZE (offsetof(Song, mv) - FMX_LESS(7))
-#define SONG_V15_SIZE (sizeof(Song) - FMX_LESS(7))
+#define SONG_V15_SIZE (SONG_V16_SIZE - FMX_LESS(7))
+#define SONG_V16_SIZE offsetof(Song, kit_name)
 
 typedef struct {
     float *data;

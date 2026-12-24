@@ -24,7 +24,8 @@
 #define SONG_MAGIC_V13 0x4849350du /* test builds only: six FM extras, the last an ATTACK */
 #define SONG_MAGIC_V14 0x4849350eu /* no modulators, no kit morph */
 #define SONG_MAGIC_V15 0x4849350fu /* seven FM extras a voice */
-#define SONG_MAGIC 0x48493510u
+#define SONG_MAGIC_V16 0x48493510u /* no kit names */
+#define SONG_MAGIC 0x48493511u
 #define TWO_PI 6.28318531f
 
 static int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -2026,6 +2027,7 @@ void kit_load(int i)
 void kit_clear(int i)
 {
     song.kit_used[i] = 0;
+    memset(song.kit_name[i], 0, sizeof song.kit_name[i]);
     memset(song.kit_param[i], 0, sizeof song.kit_param[i]);
     memset(song.kit_fm_x[i], 0, sizeof song.kit_fm_x[i]);
     memset(song.kit_mv[i], 0, sizeof song.kit_mv[i]);
@@ -3343,6 +3345,8 @@ int song_load(const char *path)
         fill_defaults(&s, SONG_V11_SIZE);
     else if (got == SONG_V12_SIZE && s.magic == SONG_MAGIC_V12)
         fill_defaults(&s, SONG_V12_SIZE);
+    else if (got == SONG_V16_SIZE && s.magic == SONG_MAGIC_V16)
+        fill_defaults(&s, SONG_V16_SIZE);
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
     for (int v = 0; v < NV; v++) {
@@ -3392,6 +3396,11 @@ int song_load(const char *path)
     s.sync_mode = clampi(s.sync_mode, 0, NSYNCMODE - 1);
     for (int k = 0; k < NKIT; k++) {
         s.kit_used[k] = !!s.kit_used[k];
+        char *nm = s.kit_name[k];
+        int end = 0;
+        while (s.kit_used[k] && end < KIT_NAME - 1 && nm[end] > ' ' && nm[end] < 127)
+            end++;
+        memset(nm + end, 0, KIT_NAME - (size_t)end);
         for (int v = 0; v < NV; v++) {
             for (int p = 0; p < NPARAM; p++)
                 s.kit_param[k][v][p] = clampi(s.kit_param[k][v][p], param_def(v, p)->min, param_def(v, p)->max);

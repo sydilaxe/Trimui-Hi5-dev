@@ -165,6 +165,8 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   - On MIDI or START (left / right past the chain): up / down or A changes it (see
     [USB: MIDI clock and audio](#usb-midi-clock-and-audio)).
   - On a pattern slot or kit: A loads, X saves, Y copies a pattern slot and R2+Y clears.
+  - **Y on a kit names it**: A on NAME opens the keyboard, START is done, and START again saves. The name shows beside KITS and
+    on MOTION's MORPH TO, and is kept with the song.
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
   - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
