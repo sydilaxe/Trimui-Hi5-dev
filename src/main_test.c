@@ -3212,6 +3212,38 @@ int main(int argc, char **argv)
             midi_reset();
         }
 
+        { /* program change: 1-8 the pattern slots, 9-16 the kits; empty ones and the rest change nothing */
+            song_default();
+            midi_reset();
+            song.cell[V_HAT][ROW_HIT].hits = 7, slot_save(2);
+            song.cell[V_HAT][ROW_HIT].hits = 2, slot_save(0);
+            int home = song.param[V_KICK][0];
+            song.param[V_KICK][0] = 9, kit_save(1);
+            song.param[V_KICK][0] = home;
+            int mch, mcc, mv;
+#define PROGRAM(...) \
+    do { \
+        const uint8_t pm[] = {__VA_ARGS__}; \
+        midi_feed(pm, sizeof pm, 1000); \
+        while (midi_take_cc(&mch, &mcc, &mv)) \
+            ui_midi_cc(mch, mcc, mv); \
+    } while (0)
+            PROGRAM(0xc5, 2); /* any channel */
+            int slot = song.cell[V_HAT][ROW_HIT].hits == 7 && live.cur_slot == 2 && song.param[V_KICK][0] == home;
+            PROGRAM(0xc0, 9);
+            int kit = song.param[V_KICK][0] == 9 && live.cur_slot == 2;
+            Song was = song;
+            PROGRAM(0xc0, 4, 12, 16, 127); /* running status: an empty slot, an empty kit, not ours */
+            int none = !memcmp(&was, &song, sizeof song) && live.cur_slot == 2;
+            PROGRAM(0xc0, 0, 0xb0, 2, 127, 103, 0, 0xc0, 2); /* A, a CC to A's pattern, then C: in that order */
+            int order = song.cell[V_HAT][ROW_HIT].hits == 7 && song.cell[V_HAT][ROW_HIT].steps != 1;
+#undef PROGRAM
+            printf("midi program: 3 loads slot C %d, 10 kit 2 %d, empty or past 16 nothing %d, in order with the CCs %d: %d\n",
+                   slot, kit, none, order, slot && kit && none && order);
+            song_default();
+            midi_reset();
+        }
+
         song_default();
         song.bpm = 120.f;
         engine_init(RATE);

@@ -397,6 +397,8 @@ clock times the clock both ways and the link between Bricks.
   any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119, 3, 9 and 80-83 the FM voices' others), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
   the kit, 116-117 the audio input's ROUTE and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
+- **Program change:** 1-8 load the pattern slots A-H and 9-16 the kits 1-8, on any channel, so a sequencer or a foot
+  controller can switch them. (Some gear counts programs from 0: its 0 is 1 here.)
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40
   SNARE, 37 and 39 PERC, 42, 44 and 46 HAT, at their velocity. A pad controller or a sequencer's drum
   track plays HI5 alongside its own patterns.
@@ -406,7 +408,7 @@ clock times the clock both ways and the link between Bricks.
 
 Settings in `launch.sh` in the app folder, before `./hi5`: `HI5_MIDI=0` turns MIDI off (and the link),
 `HI5_MIDI_CLOCK=0` never sends clock, `HI5_MIDI_FOLLOW=0` never follows it, whatever the SONG
-page says; `HI5_LINK=0` leaves the bottom port alone. `HI5_AUDIO=internal`
+page says; `HI5_MIDI_PROGRAM=0` ignores program changes; `HI5_LINK=0` leaves the bottom port alone. `HI5_AUDIO=internal`
 keeps the speaker; `HI5_AUDIO=<name>` picks a device by name (`log.txt` lists what was opened).
 
 ## Audio input into the FM voices

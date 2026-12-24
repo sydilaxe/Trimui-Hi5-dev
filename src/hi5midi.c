@@ -41,7 +41,7 @@ const SyncClock hi5_sync = {.mode = s_mode, .bpm = h_bpm, .set_bpm = h_set_bpm, 
 
 /* ------------------------------------------------------------ settings */
 
-static int clock_out = 1, follow = 1; /* launch.sh's HI5_MIDI_CLOCK, HI5_MIDI_FOLLOW */
+static int clock_out = 1, follow = 1, program = 1; /* launch.sh's HI5_MIDI_CLOCK, HI5_MIDI_FOLLOW, HI5_MIDI_PROGRAM */
 
 void midi_set_latency(float seconds) { mclock_set_latency(seconds); }
 
@@ -98,6 +98,12 @@ static void push(Msg *q, int *h, int t, int ch, int num, int val)
 {
     if (*h - t < 64)
         q[(*h)++ % 64] = (Msg){(uint8_t)ch, (uint8_t)num, (uint8_t)val, 0};
+}
+
+static void push_program(int ch, int n)
+{
+    if (program)
+        push(ccq, &cc_h, cc_t, ch, CC_PROGRAM, n);
 }
 
 int midi_take_cc(int *ch, int *cc, int *v)
@@ -187,6 +193,7 @@ void midi_feed(const uint8_t *b, int n, uint64_t t)
         int ch = f_status & 15;
         switch (f_status & 0xf0) {
         case 0xb0: push(ccq, &cc_h, cc_t, ch, f_data[0], f_data[1]); break;
+        case 0xc0: push_program(ch, f_data[0]); break;
         case 0x90: push_note(ch, f_data[0], f_data[1], 0); break;
         case 0x80: push_note(ch, f_data[0], 0, 0); break;
         }
@@ -248,6 +255,8 @@ void midi_tick(void)
         for (int i = 0; i < n; i++) {
             if (ev[i].type == MIDI_CC) /* (the notes came by midi_notes_raw) */
                 push(ccq, &cc_h, cc_t, ev[i].ch, ev[i].num, ev[i].val);
+            else if (ev[i].type == MIDI_PROGRAM)
+                push_program(ev[i].ch, ev[i].num);
         }
     /* ports coming and going, twice a second */
     static int every;
@@ -282,6 +291,8 @@ void hi5_midi_start(void (*lock)(void), void (*unlock)(void))
     clock_out = !(v && *v == '0');
     v = getenv("HI5_MIDI_FOLLOW");
     follow = !(v && *v == '0');
+    v = getenv("HI5_MIDI_PROGRAM");
+    program = !(v && *v == '0');
     McioConfig mc = {.host = &host, .lock = lock, .unlock = unlock, .midi = 1, .links = 1, .notice = notice};
     mcio_init(&mc);
     started = 1;
