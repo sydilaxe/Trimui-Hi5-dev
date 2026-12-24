@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -174,6 +175,8 @@ static int wrap(int x, int n) { return (x % n + n) % n; }
 
 static int is_dpad(int b) { return b <= BTN_RIGHT; }
 
+/* what a MIDI note plays now, for the reader's thread: 0 the map's drums, 1 the PLAY page's, 2 none (it is covered) */
+static atomic_int notes_play;
 static int play_on(void) { return page == PAGE_PLAY && !upd_open && !aud_up(); }
 
 static int play_held(void) /* a bit for each drum held */
@@ -264,6 +267,7 @@ static void tap_tempo(void)
 }
 
 static void play_strike(int v, float vel);
+static void play_strike_by(int v, float vel, int struck);
 void ui_sticks_play(float lx, float ly, float rx, float ry)
 {
     ui_lock();
@@ -969,11 +973,13 @@ static void call_tick(void)
 }
 
 /* a drum is struck by hand: heard at once (what is held changes it already) */
-static void play_strike(int v, float vel)
+static void play_strike(int v, float vel) { play_strike_by(v, vel, 0); }
+static void play_strike_by(int v, float vel, int struck) /* struck: a MIDI note's, already sounding */
 {
     perf_set();
     hold_ms[v] = 0;
-    engine_trigger(v, vel);
+    if (!struck)
+        engine_trigger(v, vel);
     call_tap(v);
     if (form_play(v, play_now, 1.f))
         play_opened(v);
@@ -1570,6 +1576,7 @@ void ui_button(int b, int down)
 void ui_tick(int ms)
 {
     now_ms += ms;
+    atomic_store_explicit(&notes_play, page != PAGE_PLAY ? 0 : play_on() ? 1 : 2, memory_order_relaxed);
     if (toast_ms > 0)
         toast_ms -= ms;
     if (upd && upd->state == UP_AVAILABLE && !upd_asked) {
@@ -2714,31 +2721,48 @@ static const struct {
 };
 #define NNOTE_MAP ((int)(sizeof note_map / sizeof note_map[0]))
 
-int ui_midi_note(int ch, int note, int vel)
+static int note_voice(int note) /* by the map; -1: not in it */
 {
-    (void)ch;
-    note &= 127;
     int mapped = -1;
     for (int i = 0; i < NNOTE_MAP; i++)
         if (note_map[i].note == note)
             mapped = note_map[i].voice;
+    return mapped;
+}
+
+static int midi_note(int note, int vel, int struck)
+{
+    note &= 127;
+    int mapped = note_voice(note);
     if (page == PAGE_PLAY) { /* a drum by hand: by the map, any other note by its place in fives; held, it rolls */
         int v = mapped >= 0 ? mapped : note % NV;
         ui_lock();
         if (vel > 0 && play_on())
-            play_note[v] = note + 1, play_strike(v, vel / 127.f);
+            play_note[v] = note + 1, play_strike_by(v, vel / 127.f, struck);
         else if (play_note[v] == note + 1)
             play_note[v] = 0;
         perf_set();
         ui_unlock();
         return 1;
     }
-    if (mapped >= 0 && vel > 0) {
+    if (mapped >= 0 && vel > 0 && !struck) {
         ui_lock();
         engine_trigger(mapped, vel / 127.f);
         ui_unlock();
     }
     return mapped >= 0;
+}
+
+int ui_midi_note(int ch, int note, int vel) { return (void)ch, midi_note(note, vel, 0); }
+int ui_midi_played(int note, int vel) { return midi_note(note, vel, 1); }
+
+int ui_midi_strike(int note, int vel, uint64_t t_ns)
+{
+    note &= 127;
+    int where = atomic_load_explicit(&notes_play, memory_order_relaxed), v = note_voice(note);
+    if (where && v < 0)
+        v = note % NV;
+    return vel > 0 && v >= 0 && where != 2 && engine_hit_at(v, vel / 127.f, where, t_ns);
 }
 
 /* the implementation chart's CC table, as Markdown */

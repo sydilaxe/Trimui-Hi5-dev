@@ -4,6 +4,7 @@
 #include "hi5midi.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include "engine.h"
 #include "link.h"     /* brickio's */
 #include "linkpos.h"  /* brickio's */
+#include "ui.h"
 #include "mclockio.h" /* brickio's: mclock wired to the ports and the link */
 #include "midi.h"     /* brickio's reader */
 
@@ -78,15 +80,16 @@ static void notice(const char *msg) { midi_notice("%.46s", msg); }
 /* ------------------------------------------------- CCs and notes, queued */
 
 typedef struct {
-    uint8_t ch, num, val;
+    uint8_t ch, num, val, struck;
 } Msg;
 static Msg ccq[64], noteq[64];
-static int cc_h, cc_t, note_h, note_t; /* main thread only (midi_tick, midi_feed and the takers) */
+static int cc_h, cc_t; /* main thread only (midi_tick, midi_feed and the takers) */
+static atomic_int note_h, note_t; /* one writer (the reader's thread, or midi_feed without it), one reader */
 
 static void push(Msg *q, int *h, int t, int ch, int num, int val)
 {
     if (*h - t < 64)
-        q[(*h)++ % 64] = (Msg){(uint8_t)ch, (uint8_t)num, (uint8_t)val};
+        q[(*h)++ % 64] = (Msg){(uint8_t)ch, (uint8_t)num, (uint8_t)val, 0};
 }
 
 int midi_take_cc(int *ch, int *cc, int *v)
@@ -98,13 +101,54 @@ int midi_take_cc(int *ch, int *cc, int *v)
     return 1;
 }
 
-int midi_take_note(int *ch, int *note, int *vel)
+static void push_note(int ch, int note, int vel, int struck)
 {
-    if (note_t == note_h)
+    int h = atomic_load_explicit(&note_h, memory_order_relaxed);
+    if (h - atomic_load_explicit(&note_t, memory_order_acquire) >= 64)
+        return;
+    noteq[h % 64] = (Msg){(uint8_t)ch, (uint8_t)note, (uint8_t)vel, (uint8_t)struck};
+    atomic_store_explicit(&note_h, h + 1, memory_order_release);
+}
+
+int midi_take_note(int *ch, int *note, int *vel, int *struck)
+{
+    int t = atomic_load_explicit(&note_t, memory_order_relaxed);
+    if (t == atomic_load_explicit(&note_h, memory_order_acquire))
         return 0;
-    Msg m = noteq[note_t++ % 64];
-    *ch = m.ch, *note = m.num, *vel = m.val;
+    Msg m = noteq[t % 64];
+    atomic_store_explicit(&note_t, t + 1, memory_order_release);
+    *ch = m.ch, *note = m.num, *vel = m.val, *struck = m.struck;
     return 1;
+}
+
+/* the notes, on the reader's thread as they come in: struck at once, each on its own frame of the sound, and
+ * queued for the main thread, which does the rest. Each port has its own running status */
+void midi_notes_raw(int dev, const uint8_t *b, int n, uint64_t t_ns, void *ud)
+{
+    (void)ud;
+    static struct {
+        uint8_t status, d0, n;
+    } port[16];
+    uint8_t *st = &port[dev & 15].status, *d0 = &port[dev & 15].d0, *got = &port[dev & 15].n;
+    for (int i = 0; i < n; i++) {
+        uint8_t x = b[i];
+        if (x >= 0xf8)
+            continue; /* real-time: never breaks running status */
+        if (x & 0x80) {
+            *st = (x & 0xe0) == 0x80 ? x : 0; /* note off and on only */
+            *got = 0;
+            continue;
+        }
+        if (!*st)
+            continue;
+        if (!*got) {
+            *d0 = x, *got = 1;
+            continue;
+        }
+        *got = 0;
+        int vel = (*st & 0xf0) == 0x90 ? x : 0;
+        push_note(*st & 15, *d0, vel, ui_midi_strike(*d0, vel, t_ns));
+    }
 }
 
 /* the test harness's bytes: the clock's to mclock (as the reader hands them
@@ -135,8 +179,8 @@ void midi_feed(const uint8_t *b, int n, uint64_t t)
         int ch = f_status & 15;
         switch (f_status & 0xf0) {
         case 0xb0: push(ccq, &cc_h, cc_t, ch, f_data[0], f_data[1]); break;
-        case 0x90: push(noteq, &note_h, note_t, ch, f_data[0], f_data[1]); break;
-        case 0x80: push(noteq, &note_h, note_t, ch, f_data[0], 0); break;
+        case 0x90: push_note(ch, f_data[0], f_data[1], 0); break;
+        case 0x80: push_note(ch, f_data[0], 0, 0); break;
         }
     }
 }
@@ -152,7 +196,8 @@ void midi_reset(void)
     mclock_reset();
     mclock_set_relay(0);
     apply_modes();
-    cc_h = cc_t = note_h = note_t = 0;
+    cc_h = cc_t = 0;
+    note_t = note_h = 0;
     f_status = 0, f_n = 0;
 }
 
@@ -193,10 +238,8 @@ void midi_tick(void)
     int n;
     while ((n = midi_poll(ev, 32)) > 0)
         for (int i = 0; i < n; i++) {
-            if (ev[i].type == MIDI_CC)
+            if (ev[i].type == MIDI_CC) /* (the notes came by midi_notes_raw) */
                 push(ccq, &cc_h, cc_t, ev[i].ch, ev[i].num, ev[i].val);
-            else if (ev[i].type == MIDI_NOTE)
-                push(noteq, &note_h, note_t, ev[i].ch, ev[i].num, ev[i].val);
         }
     /* ports coming and going, twice a second */
     static int every;
@@ -235,6 +278,7 @@ void hi5_midi_start(void (*lock)(void), void (*unlock)(void))
     mcio_init(&mc);
     started = 1;
     midi_reset();
+    midi_set_raw(midi_notes_raw, NULL);
     midi_start(NULL, NULL); /* the reader at real-time priority: each byte stamped as it arrives */
     mcio_start();           /* the clock out, every millisecond, from a real-time thread */
     /* the bottom port as a clock link: a Brick with a hub can lead this one */

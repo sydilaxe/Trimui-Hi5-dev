@@ -100,6 +100,11 @@ docs/MIDI.md with the screens `make test` renders, through headless Chrome, as t
 run (`make manual` here). Keep the README right and the manual follows; a new page or a renamed screen goes into the
 tool's `PAGES` and `SECTION_SHOTS`.
 
+MIDI's notes land on their own frame: the reader's thread strikes each (`midi_notes_raw`, `ui_midi_strike`,
+`engine_hit_at`, no lock), the audio callback says what stretch of time a block stands for (`engine_hit_time`), and the
+main thread does the rest a moment later (`ui_midi_played`: the drum held on PLAY). The harness's "midi notes on their
+frame" line checks it.
+
 ## Identity
 
 This repo is in the `sydilaxe` lane: it is pushed from `sydilaxe`'s account. The Miyoo original lives under

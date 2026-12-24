@@ -329,6 +329,11 @@ const char *in_route_name(int r);
 const char *in_target_name(int t);
 void engine_audition(int v);
 void engine_trigger(int v, float vel); /* a hit at a velocity (0..1): MIDI notes; under the lock */
+/* the same from the MIDI reader's thread, without the lock: played on the frame t_ns (CLOCK_MONOTONIC) falls on;
+ * by_hand: on the PLAY page, the drum held. 0 if it wasn't taken. The audio thread says before each render what
+ * stretch of time the block stands for (not said: hits play at its start) */
+int engine_hit_at(int v, float vel, int by_hand, uint64_t t_ns);
+void engine_hit_time(uint64_t t0_ns, double ns_per_frame);
 void engine_set_playing(int on);
 /* transport position in 16th steps with fraction, and the sync hooks:
  * a hard jump, and a playback speed trim (1.0 = none); all under the lock */
