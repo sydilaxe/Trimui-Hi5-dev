@@ -16,6 +16,22 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New in 0.10**
+- **FILL**: hold **R2**, then **L2**, on any page, and the beat fills in until you let go of L2. It is made of the song's own beat,
+  and nothing in the song changes. CC 69 over MIDI.
+- **A file for each drum**: set **RECORD** to MIX + EACH DRUM on the audio pop-up (hold MENU). **R2 + START** then writes SUB, KICK,
+  SNARE, PERC, HAT and REVERB beside the mix, all as long, to line up in a DAW. About 45 MB a minute.
+- **Kits have names**: **Y** on a kit, on the SONG page. **A song saved by this version won't open in an older HI5.**
+- **MIDI notes start on their exact moment**, a fixed time after they are played, whatever the buffer.
+- **BRICK AUDIO** on the audio pop-up: one Brick plays into another over USB. SEND plays this app into every Brick listening;
+  LISTEN makes the other Brick this one's input. It needs a powered hub, and hasn't been tried on two Bricks yet.
+- **IPAD USB** also has 4 and 8 channels each way (RECORD 4 CH / 8 CH, SAMPLE 4 CH / 8 CH).
+
+**Fixed in 0.10**
+- Undo put back a followed tempo that had moved while you turned a setting. It now takes back only what you changed.
+- A card that failed during a recording could still say SAVED. It now says it couldn't write it all.
+- The updater is now the one every sydilaxe app shares, and never writes into `rec/`.
+
 **New: the PLAY page**
 - A lotus on its water, its petals going between pools of colour and the drums' own waveforms. Each drum has the petals over its own button. Tap to play it, hold to roll it, and add BEND, DUST or HOLLOW to
   change what you hold, or the whole beat. Play in time and drums open into new timbres, twelve to find: in each the FM
