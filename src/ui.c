@@ -2757,9 +2757,39 @@ static int cc_last_slot = -1, cc_last_kit = -1;
 
 static int cc_scale(int v, int lo, int hi) { return lo + ((hi - lo) * v + 63) / 127; }
 
+/* a program change is A on a slot or a kit of the SONG page: 1-8 the pattern slots, 9-16 the kits. The rest are
+ * for something else on the cable. */
+static int midi_program(int n)
+{
+    if (n >= NSLOT + NKIT)
+        return 0;
+    ui_lock();
+    hand_begin();
+    int k = n - NSLOT;
+    if (k < 0 && song.slot_used[n]) {
+        slot_load(n);
+        say("LOADED %c", 'A' + n);
+        changed = 1;
+    }
+    else if (k < 0)
+        say("SLOT %c IS EMPTY", 'A' + n);
+    else if (song.kit_used[k]) {
+        kit_load(k);
+        say("LOADED KIT %s", kit_label(k));
+        changed = 1;
+    }
+    else
+        say("KIT %d IS EMPTY", k + 1);
+    hand_end(0, k < 0 ? page : PAGE_SYNTH, now_ms);
+    ui_unlock();
+    return 1;
+}
+
 int ui_midi_cc(int ch, int cc, int v)
 {
     (void)ch;
+    if (cc == CC_PROGRAM)
+        return midi_program(v);
     const CcMap *m = NULL;
     for (int i = 0; i < NCC_MAP; i++)
         if (cc_map[i].cc == cc)

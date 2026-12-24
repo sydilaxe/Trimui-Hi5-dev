@@ -22,6 +22,7 @@
  * IGNORE follows the clock's tempo but not its START, STOP, CONTINUE or song
  * position. In launch.sh: HI5_MIDI=0 turns MIDI off, HI5_MIDI_CLOCK=0 never
  * sends clock, HI5_MIDI_FOLLOW=0 never follows it, whatever the setting;
+ * HI5_MIDI_PROGRAM=0 ignores program changes;
  * HI5_LINK=0 leaves the bottom port alone. */
 #pragma once
 #include <stdint.h>
@@ -46,6 +47,7 @@ int midi_ports(void);        /* the MIDI ports open, links included (for the scr
 int midi_links(void);        /* Bricks following this one over the USB clock link */
 /* a message for the screen, any thread (fmt with one %s) */
 void midi_notice(const char *fmt, const char *arg);
+#define CC_PROGRAM 128 /* a program change, in the CCs' queue (val: the program, 0-127), so both keep their order */
 /* the next CC (for ui_midi_cc) and note (vel 0: off; struck: already sounding, so
  * for ui_midi_played, else for ui_midi_note), main thread; 0 when there's none */
 int midi_take_cc(int *ch, int *cc, int *v);
