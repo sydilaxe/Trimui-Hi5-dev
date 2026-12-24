@@ -14,7 +14,7 @@ The engine is the Miyoo version's with additions that start switched off (more F
 waveforms, the step sequencer): a song from the Miyoo sounds the same, sample for sample, and its
 `hi5.sav` loads as it is.
 
-**Latest release:** [v0.8.0](../../releases/tag/v0.8.0) · [all releases](../../releases)
+**Latest release:** [v0.8.1](../../releases/tag/v0.8.1) · [all releases](../../releases)
 
 ## Install
 
@@ -502,11 +502,13 @@ from its `device/tui-brick*` controller maps), and updates from its device's `.m
 ### Releases
 
 CI (`.github/workflows/build.yml`) builds both MustardOS packages with zig and runs the tests on
-every push. To publish a release, push a tag (`git tag v1.2.3 && git push origin v1.2.3`), or run
-the workflow from the Actions tab with the tag in `release_tag`. The version comes from the tag:
+every push. To publish a release, set the new version in `HI5_VERSION` (`src/engine.h`) and in the
+**Latest release** line at the top, merge that, then push a tag (`git tag v1.2.3 && git push origin v1.2.3`), or run
+the workflow from the Actions tab with the tag in `release_tag`.
 CI builds the release with `make package VERSION=1.2.3`, which the app compares with the latest
 release's tag to tell whether it's out of date. A tag must be `v` and dotted numbers. Plain builds
-use `HI5_VERSION` in `src/engine.h` (`make version` prints the version a build gets); keep it, and the README's **Latest release** line, at the latest release (CI checks the two match). Releases are full releases marked Latest, since the updater and `install.sh` read
+use `HI5_VERSION` (`make version` prints the version a build gets). CI fails when the tag isn't that version, when the
+**Latest release** line differs from it, or when it is behind the newest tag. Releases are full releases marked Latest, since the updater and `install.sh` read
 GitHub's latest release, and that skips pre-releases. They have
 `HI5-mustardos-brick.muxapp` and `HI5-mustardos-brickpro.muxapp` attached and
 `.github/release-notes.md` as their notes.
