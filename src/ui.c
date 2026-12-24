@@ -1751,8 +1751,8 @@ static void draw_header(void)
         badge(&bx, "CLK", C_SOLO, 0x000000);
     if (song.sync_mode != SYNC_OFF) {
         const SyncStatus *ss = sync_status();
-        int linked = ss->leading || ss->have_leader;
-        badge(&bx, ss->leading ? "LEAD" : ss->have_leader ? "FOLLOW" : "SYNC", linked ? 0x50aaff : C_PANEL2,
+        int linked = ss->leading || ss->following;
+        badge(&bx, ss->leading ? "LEAD" : ss->following ? "FOLLOW" : "SYNC", linked ? 0x50aaff : C_PANEL2,
               linked ? 0x000000 : C_DIM);
     }
     if (song.song_mode) {
@@ -2460,7 +2460,7 @@ static void draw_song(void)
     {
         const SyncStatus *ss = sync_status();
         int x = 14, y = BODY_Y + 300, w = 282, h = FOOTER_Y - 10 - y, sel = sg_cur == SG_SYNC;
-        int on = song.sync_mode != SYNC_OFF, linked = ss->leading || ss->have_leader;
+        int on = song.sync_mode != SYNC_OFF, linked = ss->leading || ss->following;
         gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, C_ACCENT, 0.18f) : C_PANEL);
         if (sel)
             gfx_rect(x, y, w, h, 2, C_ACCENT);
@@ -2469,7 +2469,7 @@ static void draw_song(void)
         char st[40];
         if (!on)
             snprintf(st, sizeof st, "SYNC TEMPO WITH OTHER HI5S");
-        else if (ss->have_leader)
+        else if (ss->following)
             snprintf(st, sizeof st, "FOLLOWING  %d PEER%s  %+dms", ss->peers, ss->peers == 1 ? "" : "S",
                      (int)ss->offset_ms);
         else if (ss->leading)

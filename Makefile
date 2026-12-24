@@ -23,20 +23,20 @@ TARGET := aarch64-linux-gnu.2.28
 CPU    := cortex_a53
 SDL_INC := third_party/SDL2-2.30.9-headers
 
-SRC    := src/engine.c src/motion.c src/undo.c src/ui.c src/visual.c src/form.c src/gfx.c src/sync.c src/mcroute.c lib/brickio/aclock.c lib/brickio/padnav.c lib/brickio/uaroute.c lib/brickio/wavrec.c lib/brickio/namepop.c
-HDR    := src/engine.h src/motion.h src/undo.h src/ui.h src/visual.h src/form.h src/gfx.h src/sync.h src/mcroute.h lib/brickio/aclock.h lib/brickio/safefile.h lib/brickio/wavrec.h lib/brickio/namepop.h src/font_data.h src/update.h
+SRC    := src/engine.c src/motion.c src/undo.c src/ui.c src/visual.c src/form.c src/gfx.c src/mcroute.c lib/brickio/sync.c lib/brickio/aclock.c lib/brickio/padnav.c lib/brickio/uaroute.c lib/brickio/wavrec.c lib/brickio/namepop.c
+HDR    := src/engine.h src/motion.h src/undo.h src/ui.h src/visual.h src/form.h src/gfx.h src/mcroute.h lib/brickio/sync.h lib/brickio/aclock.h lib/brickio/safefile.h lib/brickio/wavrec.h lib/brickio/namepop.h src/font_data.h src/update.h
 NET    := lib/brickio/https.c lib/brickio/appupdate.c src/update.c # the self-updater, on the device and in build/hi5_update
-PLAT   := src/hi5midi.c src/perflog.c src/ringleds.c src/main_trimui.c
-PLATH  := src/hi5midi.h lib/brickio/https.h src/perflog.h src/ringleds.h
+PLAT   := src/hi5midi.c lib/brickio/perflog.c src/ringleds.c src/main_trimui.c
+PLATH  := src/hi5midi.h lib/brickio/https.h lib/brickio/perflog.h src/ringleds.h
 # brickio (lib/brickio, brought in with its tools/brickio-sync.sh): the audio, a USB interface straight
 # through ALSA, and its input; and the MIDI: the reader, the musical clock both ways (mclock, mclockio) and
-# the clock link between Bricks (link, linkpos). HI5 keeps its own sync and perflog;
-# the audio clock is brickio's (aclock, in SRC: the test harness uses it too)
+# the clock link between Bricks (link, linkpos), and sound over its cable (blink, blinkio, blinkauto: the pop-up's
+# BRICK AUDIO). The Wi-Fi sync and the audio clock (sync, aclock) are in SRC: the test harness uses them too
 BK     := lib/brickio
 BKMIDI := $(BK)/midi.c $(BK)/link.c $(BK)/linkpos.c $(BK)/mclock.c $(BK)/mclockio.c
-BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BK)/uapanel.c $(BKMIDI)
+BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BK)/uapanel.c $(BK)/blink.c $(BK)/blinkio.c $(BK)/blinkauto.c $(BKMIDI)
 BKHDR  := $(BK)/usbaudio.h $(BK)/uapanel.h $(BK)/uaclock.h $(BK)/uadev.h $(BK)/pwfree.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
-	$(BK)/midi.h $(BK)/link.h $(BK)/linkpos.h $(BK)/mclock.h $(BK)/mclockio.h $(BK)/aclock.h $(BK)/blink.h
+	$(BK)/midi.h $(BK)/link.h $(BK)/linkpos.h $(BK)/mclock.h $(BK)/mclockio.h $(BK)/aclock.h $(BK)/blink.h $(BK)/blinkio.h $(BK)/blinkauto.h $(BK)/plat.h
 BKVER  := $(shell sed -n 's/^\#define BRICKIO_VERSION "\([^"]*\)".*/\1/p' $(BK)/brickio.h)
 # the newer USB audio driver for the Brick's kernel, beside the app (kdrv.c loads it), and its script
 BKKMOD := $(BK)/kmod/snd-usb-audio-bk.ko $(BK)/kmod/usb_f_uac2_bk.ko $(BK)/kmod/usb_f_midi_bk.ko $(BK)/kmod/bk-usb-audio.sh
@@ -95,9 +95,9 @@ build/brickpro/hi5: $(SRC) $(NET) $(PLAT) $(BKSRC) $(HDR) $(PLATH) $(BKHDR) buil
 	@mkdir -p build/brickpro
 	$(DEVICE_CC) -DHI5_BRICKPRO -o $@ $(SRC) $(NET) $(PLAT) $(BKSRC) $(DEVICE_LINK)
 
-build/hi5_test: $(SRC) src/hi5midi.c $(BKMIDI) src/perflog.c src/ringleds.c src/main_test.c $(HDR) src/hi5midi.h $(BKHDR) src/perflog.h src/ringleds.h build/version
+build/hi5_test: $(SRC) src/hi5midi.c $(BKMIDI) lib/brickio/perflog.c src/ringleds.c src/main_test.c $(HDR) src/hi5midi.h $(BKHDR) lib/brickio/perflog.h src/ringleds.h build/version
 	@mkdir -p build
-	cc $(CFLAGS) $(VERDEF) -Isrc -I$(BK) -o $@ $(SRC) src/hi5midi.c $(BKMIDI) src/perflog.c src/ringleds.c src/main_test.c -lm -lpthread
+	cc $(CFLAGS) $(VERDEF) -Isrc -I$(BK) -o $@ $(SRC) src/hi5midi.c $(BKMIDI) lib/brickio/perflog.c src/ringleds.c src/main_test.c -lm -lpthread
 
 test: build/hi5_test
 	@mkdir -p build/test

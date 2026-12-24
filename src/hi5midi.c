@@ -31,6 +31,14 @@ static int h_playing(void) { return live.playing; }
 static void h_set_playing(int on) { engine_set_playing(on); }
 static const ClockHost host = {h_bpm, h_set_bpm, h_position, h_set_position, h_set_rate, h_playing, h_set_playing};
 
+/* the Wi-Fi sync drives the same engine. Stopped by its leader, HI5 stays stopped when the leader goes */
+static int s_mode(void) { return song.sync_mode; }
+static void s_lock(void) { ui_lock(); }
+static void s_unlock(void) { ui_unlock(); }
+const SyncClock hi5_sync = {.mode = s_mode, .bpm = h_bpm, .set_bpm = h_set_bpm, .position = h_position,
+                            .set_position = h_set_position, .set_rate = h_set_rate, .playing = h_playing,
+                            .set_playing = h_set_playing, .stay_stopped = 1, .lock = s_lock, .unlock = s_unlock};
+
 /* ------------------------------------------------------------ settings */
 
 static int clock_out = 1, follow = 1; /* launch.sh's HI5_MIDI_CLOCK, HI5_MIDI_FOLLOW */
