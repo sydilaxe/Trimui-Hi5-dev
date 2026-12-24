@@ -47,6 +47,11 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
   wheel (CC 1).
 - Older songs load with none of it, and sound as they did.
 
+**New: undo, and recording to the card**
+- **R2 + L1** takes back the last change to the song and **R2 + R1** makes it again, up to 32 changes, on any page.
+- **R2 + START** records the mix to `rec/HI5_001.wav` and on, in HI5's folder. It starts on the next bar line, and R2 +
+  START ends it. An update leaves your recordings alone.
+
 **New: a step sequencer, a voice at a time (as in Columbia Street)**
 - **B + START** on PATTERN switches a voice between EUCLID and STEPS, keeping its beat. Set steps one by one, tap
   them in with R1, erase with L1 held, rows of 1 to 32 steps.
