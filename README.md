@@ -640,7 +640,10 @@ in statically.
 | Path | Contents |
 | --- | --- |
 | `src/engine.c` | Voices, sequencer, FX, reverb, save / load (the Miyoo version's) |
-| `src/ui.c` | Pages, input, drawing |
+| `src/ui.c` | The pages: their state and buttons, UNDO |
+| `src/ui_play.c` | The PLAY page |
+| `src/ui_draw.c` | The other pages' drawing |
+| `src/ui_midi.c` | MIDI control changes, notes and programs |
 | `src/visual.c` | The sound on the screen: the waveforms, the petals and the spectrum |
 | `src/gfx.c`, `src/font_data.h` | Framebuffer drawing and the font |
 | `lib/brickio/sync.c` | Wi-Fi sync (brickio's, as in the sibling apps) |
