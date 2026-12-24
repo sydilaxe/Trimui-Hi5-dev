@@ -7,6 +7,8 @@
 #   make package  both, as MustardOS application archives:
 #                   build/HI5-mustardos-brick.muxapp, build/HI5-mustardos-brickpro.muxapp
 #   make test     build the host harness and render screenshots + audio into build/test
+#   make manual   the PDF manual, from README.md and docs/MIDI.md with the screens -> build/HI5-manual.pdf
+#                 (needs pip install markdown-it-py, and Chrome or Chromium)
 #   make install SD=/path/to/card [DEVICE=brickpro]
 #                 copy the app into SD/MUOS/application/HI5
 #   make update-test   install a fake release over a test app folder, the way the app updates itself
@@ -113,6 +115,10 @@ test: build/hi5_test
 	build/hi5_test build/test $(APP)/samples | tee build/test/results.txt
 	cd build/test && for f in *.ppm; do $(MAGICK) $$f $${f%.ppm}.png && rm $$f; done
 
+# the PDF manual (README.md and docs/MIDI.md with the screens make test renders), as each release attaches it
+manual: test
+	python3 tools/manual.py --version $(VERSION) --shots build/test --out build/HI5-manual.pdf
+
 # host-side Wi-Fi sync interop check: run two (or one beside a HI5, Columbia Street or Jaffedrone)
 build/hi5_synctest: $(SRC) src/hi5midi.c $(BKMIDI) src/main_synctest.c $(HDR) src/hi5midi.h $(BKHDR) build/version
 	@mkdir -p build
@@ -166,4 +172,4 @@ install: build/$(DEVICE)/hi5 $(APP)/VERSION $(APP)/LICENSE-mbedtls.txt $(BKKMOD)
 clean:
 	rm -rf build $(APP)/VERSION $(APP)/LICENSE-mbedtls.txt
 
-.PHONY: FORCE all test update-test version package install clean
+.PHONY: FORCE all test update-test manual version package install clean
