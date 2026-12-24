@@ -34,6 +34,7 @@
 #include <unistd.h>
 
 #include "aclock.h"
+#include "blocktime.h"
 #include "engine.h"
 #include "gfx.h"
 #include "mcroute.h"
@@ -121,6 +122,11 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
     (void)ud;
     uint64_t t0 = perf_audio_begin(len / 4); /* the log's load and dropout counters */
     aclock_request(t0, len / 4);
+    static BlockTime bt; /* the MIDI notes on their own frames */
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    bt_update(&bt, (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec, len / 4, rate);
+    engine_hit_time(bt.t0, bt.npf);
     engine_render((int16_t *)stream, len / 4);
     aclock_made(len / 4, engine_position(), engine_steps_per_frame());
     wr_push((const int16_t *)stream, len / 4, rate, engine_position(), engine_steps_per_frame());
@@ -176,6 +182,10 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     pthread_mutex_lock(&eng_mx);
     uint64_t t0 = perf_audio_begin(frames);
     aclock_request(t0, frames);
+    uint64_t bt0; /* the time this block stands for: the MIDI notes on their own frames */
+    double npf;
+    ua_block_time(&bt0, &npf);
+    engine_hit_time(bt0, npf);
     if (rt->per_voice || lanes) /* REVERB's output the clock in MONO + CLOCK, where it has one */
         engine_render_mc((const float *const *)mc_vin, vin_on, out, lanes, lanes ? mcr_leave(&pl) : 0,
                          pl.l[MCR_LANE_VERB].own_n > 0, frames);
@@ -1288,8 +1298,13 @@ int main(int argc, char **argv)
         int mch, mcc, mv;
         while (midi_take_cc(&mch, &mcc, &mv))
             ui_midi_cc(mch, mcc, mv);
-        while (midi_take_note(&mch, &mcc, &mv))
-            ui_midi_note(mch, mcc, mv);
+        int struck;
+        while (midi_take_note(&mch, &mcc, &mv, &struck)) {
+            if (struck)
+                ui_midi_played(mcc, mv);
+            else
+                ui_midi_note(mch, mcc, mv);
+        }
         Uint32 now = SDL_GetTicks();
         if (uap_menu_tick(now) == UAP_MENU_OPEN && !use_bk) {
             uap_open(0);

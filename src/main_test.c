@@ -2898,13 +2898,75 @@ int main(int argc, char **argv)
         uint32_t k0 = live.trig_count[V_KICK], s0 = live.trig_count[V_SNARE], h0 = live.trig_count[V_HAT];
         const uint8_t m[] = {0x99, 36, 100, 38, 0, 0x89, 42, 0, 0x90, 60, 100, 0x99, 42, 90};
         midi_feed(m, sizeof m, 1000);
-        int ch, note, vel, ours = 0, all = 0;
-        while (midi_take_note(&ch, &note, &vel))
+        int ch, note, vel, struck, ours = 0, all = 0;
+        while (midi_take_note(&ch, &note, &vel, &struck))
             ours += ui_midi_note(ch, note, vel), all++;
         int kick = live.trig_count[V_KICK] == k0 + 1, snare_off = live.trig_count[V_SNARE] == s0,
             hat = live.trig_count[V_HAT] == h0 + 1;
         printf("midi notes: 36 plays the kick %d, a velocity 0 doesn't play %d, 42 the hat %d, 60 not ours %d (want 1: %d)\n",
                kick, snare_off, hat, all == 5 && ours == 4, kick && snare_off && hat && all == 5 && ours == 4);
+        midi_reset();
+    }
+
+    /* ---- each note on the frame it came in on: a kick at each of several moments, in blocks of several sizes,
+     * starts the same number of frames after it was played; and struck by the reader, the main thread only does
+     * the rest */
+    {
+        static int16_t nb[2 * 1024];
+        static const int sizes[] = {64, 256, 480, 1024};
+        const double npf = 1e9 / RATE;
+        const uint64_t base = 5000000000ull;
+        const uint8_t on[] = {0x99, 36, 100}, off[] = {0x89, 36, 0};
+        int lo = 1 << 30, hi = -1, once = 1;
+        ui_set_page(PAGE_SONG);
+        ui_tick(1);
+        for (int z = 0; z < 4; z++)
+            for (int k = 0; k < 7; k++) {
+                song_default();
+                engine_init(RATE);
+                engine_set_playing(0);
+                midi_reset();
+                for (int i = 0; i < (z + k ? 1 : 12) * RATE; i += 1024) /* what rang before dies away */
+                    engine_render(nb, 1024);
+                int bs = sizes[z], at = 1500 + 211 * k, sent = 0, first = -1;
+                uint32_t was = live.trig_count[V_KICK];
+                for (int f = 0; f < 6000 && first < 0; f += bs) {
+                    if (!sent && at < f + bs) /* it comes in while this stretch of time passes */
+                        midi_notes_raw(0, on, 3, base + (uint64_t)(at * npf) + 10, NULL), sent = 1;
+                    engine_hit_time(base + (uint64_t)(f * npf), npf);
+                    engine_render(nb, bs);
+                    for (int i = 0; i < bs && first < 0; i++)
+                        if (abs(nb[2 * i]) > 300)
+                            first = f + i;
+                }
+                midi_notes_raw(0, off, 3, base + 200000000ull, NULL);
+                int ch, note, vel, struck, n = 0;
+                while (midi_take_note(&ch, &note, &vel, &struck))
+                    once &= note == 36 && struck == (vel > 0) && ui_midi_played(note, vel), n++;
+                once &= n == 2 && live.trig_count[V_KICK] == was + 1;
+                lo = first - at < lo ? first - at : lo, hi = first - at > hi ? first - at : hi;
+            }
+        /* on the PLAY page: any note plays, held until its end */
+        song_default(), engine_init(RATE), engine_set_playing(0), midi_reset();
+        ui_set_page(PAGE_PLAY);
+        ui_tick(1);
+        const uint8_t c5[] = {0x90, 100 + V_KICK, 100, 100 + V_KICK, 0}; /* 100: SUB by its place in fives */
+        uint32_t was = live.trig_count[V_KICK];
+        midi_notes_raw(0, c5, 3, 0, NULL);
+        engine_render(nb, 64);
+        int play = live.trig_count[V_KICK] == was + 1 && live.tex_drums >> V_KICK & 1, ch, note, vel, struck;
+        while (midi_take_note(&ch, &note, &vel, &struck))
+            ui_midi_played(note, vel);
+        play &= live.tex_drums >> V_KICK & 1;
+        midi_notes_raw(0, c5 + 3, 2, 0, NULL); /* running status: its end */
+        while (midi_take_note(&ch, &note, &vel, &struck))
+            ui_midi_played(note, vel);
+        play &= live.tex_drums == 0 && live.trig_count[V_KICK] == was + 1;
+        printf("midi notes on their frame: first heard %d to %d frames after, in blocks of 64 to 1024 (want within 1: %d), "
+               "each struck once %d, on the PLAY page held till its end %d (want 1: %d)\n", lo, hi,
+               lo >= 0 && hi - lo <= 1, once, play, once && play);
+        ui_set_page(PAGE_SONG);
+        ui_tick(1);
         midi_reset();
     }
 

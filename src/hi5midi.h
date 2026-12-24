@@ -11,7 +11,8 @@
  *   START          from the top;  CONTINUE  from where it stopped;  STOP
  *   song position  places the sequencer (in 16ths)
  *   CC             the important settings (ui_midi_cc; see docs/MIDI.md)
- *   notes          play the voices (ui_midi_note; see docs/MIDI.md)
+ *   notes          play the voices (ui_midi_strike as each comes in, on its own
+ *                  frame of the sound, then ui_midi_played; see docs/MIDI.md)
  * Out, to every port and every Brick following on the link: clock (24 a
  * quarter note), START and STOP, while the sequencer plays and no clock is
  * coming in. The clock goes out as the sound is heard (the audio clock).
@@ -41,10 +42,13 @@ int midi_ports(void);        /* the MIDI ports open, links included (for the scr
 int midi_links(void);        /* Bricks following this one over the USB clock link */
 /* a message for the screen, any thread (fmt with one %s) */
 void midi_notice(const char *fmt, const char *arg);
-/* the next CC (for ui_midi_cc) and note (for ui_midi_note, vel 0: off), main
- * thread; 0 when there's none */
+/* the next CC (for ui_midi_cc) and note (vel 0: off; struck: already sounding, so
+ * for ui_midi_played, else for ui_midi_note), main thread; 0 when there's none */
 int midi_take_cc(int *ch, int *cc, int *v);
-int midi_take_note(int *ch, int *note, int *vel);
+int midi_take_note(int *ch, int *note, int *vel, int *struck);
+/* a port's bytes as the reader's thread hands them on, at a time in ns (public for the
+ * test harness): the notes only */
+void midi_notes_raw(int dev, const uint8_t *b, int n, uint64_t t_ns, void *ud);
 
 /* without the threads or devices, for the test harness: bytes in, as if
  * from a port, at a time in microseconds */

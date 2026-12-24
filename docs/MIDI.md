@@ -36,6 +36,9 @@ sound as it is heard; its clock link carries both to and from other Bricks.
 On the PLAY page every note plays a drum as its button does, and rolls while it is held: by the map below, any other note
 by its place in fives (C is note 0: SUB, KICK, SNARE, PERC, HAT, and round again). Elsewhere:
 
+Each note starts on the exact moment it came in, a fixed time later (the sound buffer and the output's own delay), so playing
+keeps its feel at any buffer size.
+
 On any channel, by the General MIDI drum map:
 
 | Note | Voice |

@@ -2,6 +2,7 @@
 
 #include <dirent.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2462,6 +2463,62 @@ void engine_trigger(int v, float vel)
         voice_trigger(v, TRIG_HIT, vel > 1.f ? 1.f : vel, 0, NULL);
 }
 
+/* ---- MIDI's hits, each on its own frame: queued by the MIDI reader with the time they came in (one writer),
+ * played by the audio thread on the frame that time falls on in the block's stretch of time (engine_hit_time),
+ * so each sounds the same time after it was played, whatever the block; at the block's start if its time isn't
+ * known */
+#define HITQ 64
+static struct {
+    uint64_t t;
+    float vel;
+    uint8_t v, by_hand;
+} hitq[HITQ];
+static atomic_uint hitq_w, hitq_r;
+static uint64_t hit_t0; /* the next block's stretch (0 ns a frame: not known), for that block only */
+static double hit_npf;
+
+int engine_hit_at(int v, float vel, int by_hand, uint64_t t_ns)
+{
+    unsigned w = atomic_load_explicit(&hitq_w, memory_order_relaxed);
+    if (v < 0 || v >= NV || vel <= 0.f || w - atomic_load_explicit(&hitq_r, memory_order_acquire) >= HITQ)
+        return 0;
+    hitq[w % HITQ].t = t_ns, hitq[w % HITQ].vel = vel;
+    hitq[w % HITQ].v = (uint8_t)v, hitq[w % HITQ].by_hand = by_hand != 0;
+    atomic_store_explicit(&hitq_w, w + 1, memory_order_release);
+    return 1;
+}
+
+void engine_hit_time(uint64_t t0_ns, double ns_per_frame) { hit_t0 = t0_ns, hit_npf = ns_per_frame; }
+
+/* the hits due by frame n of the block; returns the next one's frame (frames: none in this block) */
+static int hits_play(int n, int frames)
+{
+    for (;;) {
+        unsigned r = atomic_load_explicit(&hitq_r, memory_order_relaxed);
+        if (r == atomic_load_explicit(&hitq_w, memory_order_acquire))
+            return frames;
+        uint64_t t = hitq[r % HITQ].t;
+        double f = hit_npf <= 0.0 || t <= hit_t0 ? 0.0 : (double)(t - hit_t0) / hit_npf;
+        if (f > frames + 2.0 * sr) /* (a time that can't be right: at once) */
+            f = 0.0;
+        if (f >= frames)
+            return frames;
+        if ((int)f > n)
+            return (int)f;
+        int v = hitq[r % HITQ].v;
+        if (hit_npf > 0.0 && t && t + 1000000000ull < hit_t0) { /* it waited out a silence (no output open): too late to play */
+            atomic_store_explicit(&hitq_r, r + 1, memory_order_release);
+            continue;
+        }
+        if (hitq[r % HITQ].by_hand) { /* played on the PLAY page: held from now, as the screen says it a moment later */
+            live.tex_drums |= 1 << v;
+            live.perf &= ~((1 << NPERF) - 1);
+        }
+        engine_trigger(v, hitq[r % HITQ].vel);
+        atomic_store_explicit(&hitq_r, r + 1, memory_order_release);
+    }
+}
+
 double engine_position(void)
 {
     if (!live.playing)
@@ -2536,6 +2593,7 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
     sps = sr * 15.f / song.bpm;
     if (step_phase > sps)
         step_phase = sps;
+    int hit_n = hits_play(0, frames); /* MIDI's hits: the next one's frame */
 
     int any_solo = 0;
     for (int v = 0; v < NV; v++)
@@ -2625,6 +2683,8 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
         leave &= ~(1u << NV);
 
     for (int n = 0; n < frames; n++) {
+        if (n >= hit_n)
+            hit_n = hits_play(n, frames);
         if (live.playing) {
             step_phase -= sync_rate;
             if (step_phase <= 0.0) {
@@ -2963,6 +3023,7 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
             vin_dc[v] = vin_env[v] = 0.f;
     live.in_meter = in_peak;
     in_peak = 0.f;
+    hit_npf = 0.0; /* the next block says its own */
 }
 
 void engine_render(int16_t *out, int frames)

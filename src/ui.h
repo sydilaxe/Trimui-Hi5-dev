@@ -43,6 +43,11 @@ int ui_midi_cc(int ch, int cc, int v);
 /* a MIDI note (any channel) plays a voice, by the General MIDI drum map
  * (docs/MIDI.md), at its velocity; 1 if it was one. vel 0: a note off (ignored) */
 int ui_midi_note(int ch, int note, int vel);
+/* the same in two halves, so the hit lands on its own frame: ui_midi_strike, any thread, no lock, plays it on the
+ * frame t_ns falls on (1 if it did); ui_midi_played, main thread, a moment later, is the rest of it (the drum held
+ * on the PLAY page and what follows from that) for a note already struck */
+int ui_midi_strike(int note, int vel, uint64_t t_ns);
+int ui_midi_played(int note, int vel);
 void ui_midi_chart(FILE *f);
 /* the Brick Pro's sticks: the FX slot (0-3, as R2 + up / down / left / right)
  * the right stick plays, or -1; and a tap of the tempo (L3) */
