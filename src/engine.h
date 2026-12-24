@@ -26,7 +26,7 @@
 #define NKIT 8    /* kit memory slots 1..8: synth params + mix balance */
 #define NHATX 2   /* extra hat params after the shared NPARAM */
 #define NFM 4     /* the FM voices: SUB, KICK, SNARE, PERC */
-#define NFMX 7    /* TrimUI: extra FM params after the shared NPARAM */
+#define NFMX 11   /* TrimUI: extra FM params after the shared NPARAM */
 
 enum { V_SUB, V_KICK, V_SNARE, V_PERC, V_HAT };
 enum { ROW_HIT, ROW_STUT, ROW_GLITCH };
@@ -55,7 +55,7 @@ enum { HX_RESO, HX_SHINE };
  *           pulls their spacing off the grid by simple ratios, leaves some out and moves others to notes in tune with it. SUB's
  *           low end carries on whole under the grains: only its brightness and the keys are struck again
  *   CLICK   a typewriter's key at the front of the hit and of every grain, and its fall back after */
-enum { FX_ALGO, FX_RATIO2, FX_CWAVE, FX_MWAVE, FX_MDEC, FX_MICRO, FX_CLICK };
+enum { FX_ALGO, FX_RATIO2, FX_CWAVE, FX_MWAVE, FX_MDEC, FX_MICRO, FX_CLICK, FX_SNAP, FX_BY, FX_AMT, FX_SCAN };
 #define NMICRO 13 /* OFF, then 2 to 64 grains a 16th */
 /*   2-OP   M > C                        STACK  M2 > M > C
  *   TWIN   M and M2 > C                 PAIR   M > two carriers, the second at RATIO2
@@ -199,7 +199,10 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V10_SIZE offsetof(Song, in_route)
 #define SONG_V11_SIZE offsetof(Song, in_src)
 #define SONG_V12_SIZE offsetof(Song, fm_x)
-#define SONG_V14_SIZE offsetof(Song, mv)
+/* how much less the FM extras took with n a voice: 7 until SNAP, FM.BY, FM.AMT and SCAN */
+#define FMX_LESS(n) ((1 + NKIT) * NFM * (NFMX - (n)) * sizeof(int))
+#define SONG_V14_SIZE (offsetof(Song, mv) - FMX_LESS(7))
+#define SONG_V15_SIZE (sizeof(Song) - FMX_LESS(7))
 
 typedef struct {
     float *data;
@@ -279,7 +282,8 @@ int *param_ptr(int v, int p);
 void param_format(int v, int p, char *buf, int n);
 
 /* ready-made sounds for the FM voices (TrimUI): fm_sound_load sets everything but STUTTR and GLITCH */
-#define NSOUND 8
+#define NSOUND 12
+#define NSOUND_STILL 8 /* the ones after these bring modulators of their own (MOTION) */
 /* what a voice's modulator can move (TG_*): 0 to move_targets(v) - 1 */
 int move_targets(int v);
 const char *move_target_name(int v, int t);

@@ -861,7 +861,7 @@ static void test_fm(const char *out)
     song = d;
     hit_of(V_KICK, a, N);
     static const int set[][2] = {{FX_ALGO, 1}, {FX_ALGO, 2}, {FX_ALGO, 3}, {FX_ALGO, 4}, {FX_ALGO, 5}, {FX_ALGO, 6}, {FX_ALGO, 7}, {FX_ALGO, 8}, {FX_ALGO, 9},
-                                 {FX_CWAVE, 1}, {FX_CWAVE, 7}, {FX_MWAVE, 6}, {FX_MDEC, -50}, {FX_MDEC, 50}, {FX_MICRO, 3}, {FX_CLICK, 60}};
+                                 {FX_CWAVE, 1}, {FX_CWAVE, 7}, {FX_MWAVE, 6}, {FX_MDEC, -50}, {FX_MDEC, 50}, {FX_MICRO, 3}, {FX_CLICK, 60}, {FX_SNAP, 60}};
     for (size_t k = 0; k < sizeof set / sizeof *set; k++) {
         song = d;
         song.fm_x[V_KICK][FX_RATIO2] = 12;
@@ -954,6 +954,15 @@ static void test_fm(const char *out)
 }
 
 /* ---- the step sequencer: a lane switched, edited in the pop-up, its locks, the slots and the saves */
+/* the song as a version with n FM extras a voice wrote it, up to `to` */
+static void write_fmx_song(FILE *f, int n, size_t to)
+{
+    fwrite(&song, offsetof(Song, fm_x), 1, f);
+    for (int i = 0; i < (1 + NKIT) * NFM; i++)
+        fwrite((int *)&song.fm_x[0][0] + i * NFMX, sizeof(int), (size_t)n, f);
+    fwrite((char *)&song + offsetof(Song, st), to - offsetof(Song, st), 1, f);
+}
+
 /* n steps played from the top, voice v's hits (bits) in *m, its rows' counts in cnt */
 static void play_steps(int v, int n, uint64_t *m, uint32_t *cnt)
 {
@@ -1159,10 +1168,7 @@ static void test_steps(const char *out, uint32_t *fb)
     char path13[256];
     snprintf(path13, sizeof path13, "%s/test_build.sav", out);
     sf = fopen(path13, "wb");
-    fwrite(&song, offsetof(Song, fm_x), 1, sf);
-    for (int i = 0; i < (1 + NKIT) * NFM; i++)
-        fwrite((int *)&song.fm_x[0][0] + i * NFMX, sizeof(int), 6, sf);
-    fwrite((char *)&song + offsetof(Song, st), SONG_V14_SIZE - offsetof(Song, st), 1, sf);
+    write_fmx_song(sf, 6, offsetof(Song, mv));
     fclose(sf);
     song_default();
     kept &= song_load(path13) && song.st.lock[V_HAT][31].skip == 25 && song.fm_x[V_PERC][FX_MWAVE] == 3 &&
@@ -2024,10 +2030,11 @@ static void test_motion(const char *out)
     kept &= song_load(path) && !memcmp(song.mv, was.mv, sizeof was.mv) && song.morph_to == 5 && song.morph == 100;
     song.magic = 0x4849350eu;
     FILE *f = fopen(path, "wb");
-    fwrite(&song, SONG_V14_SIZE, 1, f);
+    write_fmx_song(f, 7, offsetof(Song, mv));
+    int sized = ftell(f) == (long)SONG_V14_SIZE;
     fclose(f);
     song_default();
-    int old = song_load(path) && song.kit_used[4] && !song.mv[0][0].target && !song.kit_mv[1][0][0].target && !song.morph_to;
+    int old = sized && song_load(path) && song.kit_used[4] && !song.mv[0][0].target && !song.kit_mv[1][0][0].target && !song.morph_to;
 
     /* the page: R2 + Y twice from the simple view; X chooses, a target is heard at once; Y turns the depth round; the morph */
     song_default();
@@ -2081,6 +2088,166 @@ static void test_motion(const char *out)
     engine_init(RATE);
 }
 
+/* ---- FM percussion: SNAP, FM.BY and SCAN */
+static double edge_of(const float *l, int v, int from, int n) /* how bright, whatever the level */
+{
+    double d = 0, e = 1e-9;
+    for (int i = from + 1; i < from + n; i++)
+        d += fabs(l[i * NLANE + v] - l[(i - 1) * NLANE + v]), e += fabs(l[i * NLANE + v]);
+    return d / e;
+}
+static void test_perc(const char *out)
+{
+    enum { BEAT = RATE / 2, FR = 200 * 441, MS = RATE / 1000 };
+    static float a[2 * FR], b[2 * FR], la[NLANE * FR], lb[NLANE * FR];
+    char path[512];
+
+    /* SNAP: the first milliseconds brighter, on each FM drum; the body after them as it was */
+    int snap = 1;
+    for (int v = 0; v < NFM; v++) {
+        only(v);
+        song.param[v][P_NOISE] = 0;
+        from_top(a, la, FR);
+        song.fm_x[v][FX_SNAP] = 100;
+        from_top(b, lb, FR);
+        double at = edge_of(lb, v, 0, 5 * MS) / edge_of(la, v, 0, 5 * MS);
+        double level = lane_rms(lb, v, 30 * MS, 100 * MS) / lane_rms(la, v, 30 * MS, 100 * MS);
+        snap &= at > 1.3 && level > 0.9 && level < 1.1;
+    }
+
+    /* FM.BY: PERC bent by the kick where the two meet, a muted one too, and as it was where they don't */
+    only(V_PERC);
+    song.param[V_PERC][P_DECAY] = 45;
+    song.cell[V_PERC][ROW_HIT] = (Cell){1, 4, 1, 0};
+    song.cell[V_KICK][ROW_HIT] = (Cell){1, 8, 1, 0};
+    song.param[V_KICK][P_DECAY] = 20;
+    song.param[V_KICK][P_NOISE] = 0;
+    song.mute[V_KICK] = 1;
+    from_top(a, la, FR);
+    song.fm_x[V_PERC][FX_BY] = V_KICK + 1;
+    from_top(b, lb, FR);
+    int by = !memcmp(a, b, sizeof a); /* (no FM.AMT yet: nothing) */
+    song.fm_x[V_PERC][FX_AMT] = 80;
+    from_top(b, lb, FR);
+    double met = 0, apart = 0;
+    for (int i = 0; i < BEAT / 2; i++) {
+        met += fabs(la[i * NLANE + V_PERC] - lb[i * NLANE + V_PERC]);
+        apart += fabs(la[(BEAT + i) * NLANE + V_PERC] - lb[(BEAT + i) * NLANE + V_PERC]);
+    }
+    by &= met > 50. && apart < 1e-3 * met;
+
+    /* SCAN: needs MICRO; at 1 each grain is the attack again, so one is like the next; at 100 it has moved on */
+    only(V_PERC);
+    int *P = song.param[V_PERC], *X = song.fm_x[V_PERC];
+    P[P_DECAY] = 95, P[P_GLITCH] = P[P_NOISE] = 0, P[P_INDEX] = 60, P[P_SWEEP] = 40;
+    song.cell[V_PERC][ROW_HIT] = (Cell){1, 16, 1, 0};
+    from_top(a, NULL, FR);
+    X[FX_SCAN] = 50;
+    from_top(b, NULL, FR);
+    int scan = !memcmp(a, b, sizeof a);
+    X[FX_MICRO] = 3;
+    double like[2];
+    int step = (int)(RATE * 15.f / song.bpm / 4.f);
+    for (int k = 0; k < 2; k++) {
+        X[FX_SCAN] = k ? 100 : 1;
+        from_top(b, lb, FR);
+        like[k] = 0;
+        for (int g = 2; g < 10; g++) {
+            double xy = 0, xx = 1e-12, yy = 1e-12;
+            for (int i = 20; i < step - 20; i++) {
+                double x = lb[(g * step + i) * NLANE + V_PERC], y = lb[((g + 1) * step + i) * NLANE + V_PERC];
+                xy += x * y, xx += x * x, yy += y * y;
+            }
+            like[k] += xy / sqrt(xx * yy) / 8;
+        }
+    }
+    scan &= like[0] > 0.95 && like[1] < 0.7;
+
+    /* everything as far as it goes, drums bending each other round in a ring: in range, and it dies away */
+    int sane = 1;
+    srand(11);
+    for (int i = 0; i < 150; i++) {
+        song_default();
+        for (int v = 0; v < NFM; v++) {
+            for (int p = 0; p < nparam(v); p++)
+                *param_ptr(v, p) = param_def(v, p)->min + rand() % (param_max(v, p) - param_def(v, p)->min + 1);
+            song.fm_x[v][FX_SNAP] = song.fm_x[v][FX_AMT] = 100, song.fm_x[v][FX_BY] = i & 1 ? (v + 1) % NFM + 1 : 1 + rand() % NV;
+            song.fm_x[v][FX_MICRO] = 1 + rand() % 12, song.param[v][P_DECAY] = rand() % 30;
+        }
+        engine_set_playing(1);
+        engine_render_io(NULL, b, BEAT);
+        for (int n = 0; n < 2 * BEAT; n++)
+            sane &= fabsf(b[n]) <= 1.f;
+        engine_set_playing(0);
+    }
+    engine_render_io(NULL, b, FR), engine_render_io(NULL, b, FR);
+    sane &= fabsf(b[2 * FR - 2]) < 1e-3f;
+
+    /* a ready-made sound brings its modulators and takes them away again; ones set by hand stay */
+    song_default();
+    fm_sound_load(V_SNARE, NSOUND_STILL);
+    int brought = song.mv[V_SNARE][0].target != 0;
+    fm_sound_load(V_SNARE, 1);
+    brought &= !song.mv[V_SNARE][0].target;
+    Mover mine = {.shape = SH_DRIFT, .rate = 3, .target = TG_PAN, .depth = 20};
+    song.mv[V_SNARE][1] = mine;
+    fm_sound_load(V_SNARE, NSOUND - 1);
+    brought &= !song.mv[V_SNARE][0].target && !memcmp(&song.mv[V_SNARE][1], &mine, sizeof mine);
+    for (int v = 0; v < NFM; v++)
+        for (int i = NSOUND_STILL; i < NSOUND; i++) {
+            song_default(), fm_sound_load(v, i);
+            brought &= song.mv[v][0].target > 0 && song.mv[v][0].target < move_targets(v) && song.mv[v][1].target < move_targets(v);
+        }
+
+    /* a song from MOTION's version, with seven extras, keeps everything it had */
+    song_default();
+    song.mv[V_HAT][1] = mine, song.morph = 40, song.kit_fm_x[NKIT - 1][V_PERC][FX_CLICK] = 33, song.fm_x[V_KICK][FX_CLICK] = 44;
+    song.magic = 0x4849350fu;
+    snprintf(path, sizeof path, "%s/v15.sav", out);
+    FILE *f = fopen(path, "wb");
+    write_fmx_song(f, 7, sizeof song);
+    int old = ftell(f) == (long)SONG_V15_SIZE;
+    fclose(f);
+    song_default();
+    old &= song_load(path) && !memcmp(&song.mv[V_HAT][1], &mine, sizeof mine) && song.morph == 40 && song.fm_x[V_KICK][FX_CLICK] == 44 &&
+           song.kit_fm_x[NKIT - 1][V_PERC][FX_CLICK] == 33 && !song.kit_fm_x[NKIT - 1][V_PERC][FX_SNAP];
+
+    printf("percussion: SNAP %d; FM.BY %d; SCAN %d (%.2f, %.2f like the next); all at once in range %d; sounds bring their "
+           "modulators %d; an older song whole %d (want 1: %d)\n", snap, by, scan, like[0], like[1], sane, brought, old,
+           snap && by && scan && sane && brought && old);
+
+    /* a picture of the settings after the first nine */
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    song_default();
+    for (int v = 0; v < NFM; v++)
+        fm_sound_load(v, NSOUND - 2 + v % 2);
+    ui_set_page(PAGE_SYNTH), ui_synth_full(1);
+    for (int v = 0; v < NV; v++) /* from wherever the cursor was, to the hat's last and across to an FM voice */
+        press(BTN_LEFT);
+    for (int i = 0; i < NPARAM; i++)
+        press(BTN_DOWN);
+    ui_tick(2000), ui_draw(fb);
+    snprintf(path, sizeof path, "%s/synth_more.ppm", out);
+    write_ppm(path, fb);
+
+    /* to listen to: each new sound for two bars, with the beat it is made for */
+    static int16_t pcm[2 * NFM * 4 * 4 * RATE];
+    int n = 0, len = 400 * 441;
+    static float o[2 * 400 * 441];
+    for (int v = 0; v < NFM; v++)
+        for (int i = NSOUND_STILL; i < NSOUND; i++, n += len) {
+            song_default(), song.bpm = 120.f;
+            fm_sound_load(v, i);
+            from_top(o, NULL, len);
+            for (int k = 0; k < 2 * len; k++)
+                pcm[2 * n + k] = (int16_t)(32767.f * o[k]);
+        }
+    snprintf(path, sizeof path, "%s/fm_motion.wav", out);
+    write_wav(path, pcm, n);
+    song_default();
+    engine_init(RATE);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--midi-chart")) { /* the CC table of docs/MIDI.md */
@@ -2113,6 +2280,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "--motion")) { /* that check alone */
         test_motion(out);
+        test_perc(out);
         return 0;
     }
     ui_synth_full(1); /* (the script and the checks below work through every setting) */
@@ -3158,6 +3326,7 @@ int main(int argc, char **argv)
         unsetenv(LED_PREFIX "_LED_FRAME");
     }
     test_motion(out);
+    test_perc(out);
     free(pcm);
     return 0;
 }
