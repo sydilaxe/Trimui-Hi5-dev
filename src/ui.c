@@ -17,6 +17,7 @@
 #include "hi5midi.h"
 #include "link.h" /* brickio's: link_follow_state */
 #include "mcroute.h"
+#include "namepop.h" /* brickio's */
 #include "sync.h"
 #include "undo.h"
 #include "update.h"
@@ -210,7 +211,7 @@ static void update_fx(void)
     perf_set();
     live.fx_src = -1;
     for (int sl = 0; sl < NFXSLOT; sl++)
-        live.fx_held[sl] = !upd_open && !aud_up() && ((held[BTN_R2] && held[sl]) || sl == stick_slot);
+        live.fx_held[sl] = !upd_open && !aud_up() && !np_is_open() && ((held[BTN_R2] && held[sl]) || sl == stick_slot);
     for (int i = fx_norder - 1; i >= 0; i--) {
         int sl = fx_order[i];
         if (held[BTN_R2] && held[sl] && live.fx_held[sl] && fx_is_source(song.fx[sl].type)) {
@@ -370,6 +371,44 @@ static void adjust_fx(int dir, int repeats)
     }
 }
 
+/* a kit as it is spoken of: its number, and its name if it has one */
+static const char *kit_label(int i)
+{
+    static char s[KIT_NAME + 8];
+    snprintf(s, sizeof s, song.kit_name[i][0] ? "%d %s" : "%d", i + 1, song.kit_name[i]);
+    return s;
+}
+
+/* Y on a kit: brickio's name pop-up takes the buttons while it is up; the music keeps playing */
+static int name_kit;
+static void name_open(int i)
+{
+    char title[24], plain[16];
+    snprintf(title, sizeof title, "NAME KIT %d", i + 1);
+    snprintf(plain, sizeof plain, "KIT-%d", i + 1);
+    np_open(&(NpOpen){.title = title, .name = song.kit_name[i][0] ? song.kit_name[i] : plain});
+    name_kit = i;
+}
+static void name_button(int b)
+{
+    static const int8_t key[BTN_COUNT] = {
+        [BTN_UP] = NP_UP + 1,   [BTN_DOWN] = NP_DOWN + 1, [BTN_LEFT] = NP_LEFT + 1, [BTN_RIGHT] = NP_RIGHT + 1,
+        [BTN_A] = NP_A + 1,     [BTN_B] = NP_B + 1,       [BTN_X] = NP_X + 1,       [BTN_Y] = NP_Y + 1,
+        [BTN_L1] = NP_L1 + 1,   [BTN_R1] = NP_R1 + 1,     [BTN_START] = NP_START + 1};
+    if (b == BTN_MENU)
+        np_close();
+    if (!key[b] || np_button(key[b] - 1) != NP_SAVED || !song.kit_used[name_kit])
+        return;
+    char nm[KIT_NAME], plain[16];
+    np_result(nm, sizeof nm, NULL, NULL, 0);
+    snprintf(plain, sizeof plain, "KIT-%d", name_kit + 1);
+    memset(song.kit_name[name_kit], 0, KIT_NAME); /* (its plain name is none) */
+    if (strcmp(nm, plain))
+        memcpy(song.kit_name[name_kit], nm, strlen(nm));
+    say("KIT %s", kit_label(name_kit));
+    changed = 1;
+}
+
 /* song page cursor stops: pattern slots, kit slots, chain nodes, sync panel */
 #define SG_KIT0 NSLOT
 #define SG_CHAIN0 (NSLOT + NKIT)
@@ -429,20 +468,24 @@ static void song_action(int b)
         case BTN_A:
             if (song.kit_used[i]) {
                 kit_load(i);
-                say("LOADED KIT %d", i + 1);
+                say("LOADED KIT %s", kit_label(i));
             }
             else
                 say("KIT %d IS EMPTY", i + 1);
             break;
         case BTN_X:
             kit_save(i);
-            say("SAVED SOUNDS TO KIT %d", i + 1);
+            say("SAVED SOUNDS TO KIT %s", kit_label(i));
             break;
         case BTN_Y:
             if (held[BTN_R2]) {
                 kit_clear(i);
                 say("CLEARED KIT %d", i + 1);
             }
+            else if (song.kit_used[i])
+                name_open(i);
+            else
+                say("KIT %d IS EMPTY", i + 1);
             break;
         }
         return;
@@ -1555,11 +1598,17 @@ void ui_button(int b, int down)
     ui_lock();
     if (b == BTN_L2)
         live.filter_held = down;
-    if (down && is_dpad(b) && !upd_open)
+    if (down && is_dpad(b) && !upd_open && !np_is_open())
         note_dpad_press(b);
     if (upd_open) {
         if (down)
             update_action(b);
+    }
+    else if (np_is_open()) {
+        undo_begin();
+        if (down)
+            name_button(b);
+        undo_end(0, page, now_ms);
     }
     else if (down && !global_button(b))
         by_hand(b, 0);
@@ -1586,7 +1635,9 @@ void ui_tick(int ms)
         int n = pn_tick(&pad, (unsigned)now_ms, r, 8);
         for (int i = 0; i < n; i++) {
             int b = r[i].button;
-            if (!held[b] || !repeatable(b) || upd_open)
+            if (np_is_open() && !upd_open && held[b] && is_dpad(b))
+                name_button(b);
+            if (!held[b] || !repeatable(b) || upd_open || np_is_open())
                 continue;
             ui_lock();
             by_hand(b, r[i].repeat);
@@ -1765,7 +1816,7 @@ static void draw_footer(void)
                : sg_cur == SG_MIDI  ? "^v:MIDI CLOCK AUTO/SEND/FOLLOW/OFF  (USB)"
                : sg_cur == SG_START ? "^v:FOLLOW / IGNORE START AND STOP"
                : sg_on_chain()   ? "^v:SLOT A:BARS X:PASTE Y:COPY R2+Y:CLEAR R2+A:PLAY B:SONG"
-               : sg_on_kit()     ? "KIT  A:LOAD X:SAVE SOUNDS R2+Y:CLEAR B:SONG"
+               : sg_on_kit()     ? "KIT  A:LOAD X:SAVE SOUNDS Y:NAME R2+Y:CLEAR B:SONG"
                                  : "A:LOAD X:SAVE Y:COPY R2+Y:CLEAR B:SONG R2+B:CHAIN";
     gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_PANEL);
     gfx_text(8, FOOTER_Y + 2, hint, C_DIM, FONT_SMALL);
@@ -2168,8 +2219,10 @@ static void draw_motion(void)
         gfx_rect(3, y, SCREEN_W - 9, h, 2, C_ACCENT);
     int ty = y + (h - gfx_font_h(FONT_SMALL)) / 2, bx = 250, bw = 310;
     gfx_text(12, ty, "MORPH TO", sel ? C_TEXT : C_DIM, FONT_SMALL);
-    char s[16];
-    snprintf(s, sizeof s, there ? "KIT %d" : "NO KIT", song.morph_to);
+    char s[KIT_NAME + 12];
+    snprintf(s, sizeof s, there ? "KIT %s" : "NO KIT", there ? kit_label(song.morph_to - 1) : "");
+    for (int n = (int)strlen(s); n > 0 && gfx_text_w(s, FONT_SMALL) > bx - 126;)
+        s[--n] = 0;
     gfx_text(120, ty, s, there ? C_TEXT : C_DIM, FONT_SMALL);
     gfx_fill(bx, y + h / 2 - 3, bw, 6, C_LINE);
     if (there) {
@@ -2321,7 +2374,11 @@ static void draw_song(void)
     }
 
     /* kits: a row of eight small rings, one dot per voice sized by its level */
+    /* and the name of the one chosen, or else of the one that plays */
     gfx_text(14, BODY_Y + 186, "KITS", C_DIM, FONT_SMALL);
+    int named = sg_on_kit() ? sg_cur - SG_KIT0 : live.cur_kit;
+    if (named >= 0 && song.kit_name[named][0])
+        gfx_text(66, BODY_Y + 186, song.kit_name[named], sg_on_kit() ? C_TEXT : C_DIM, FONT_SMALL);
     for (int i = 0; i < NKIT; i++) {
         float cx = 32 + i * 38, cy = BODY_Y + 236;
         int used = song.kit_used[i], sel = sg_cur == SG_KIT0 + i, cur = live.cur_kit == i;
@@ -2509,6 +2566,18 @@ static void draw_fx(void)
     }
 }
 
+static void np_fill(int x, int y, int w, int h, unsigned rgb, void *ud) { (void)ud, gfx_fill(x, y, w, h, rgb); }
+static void np_text(int x, int y, const char *t, unsigned rgb, void *ud) { (void)ud, gfx_text(x, y, t, rgb, FONT_SMALL); }
+static void draw_name(void)
+{
+    if (!np_is_open())
+        return;
+    const UapDraw d = {np_fill, np_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL) + 4, 0, C_PANEL, C_ACCENT,
+                       C_ACCENT, C_TEXT, C_DIM, C_PANEL2, C_PLAY, C_MUTE, NULL};
+    gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
+    np_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+}
+
 static void draw_update(void)
 {
     if (!upd_open)
@@ -2568,6 +2637,7 @@ void ui_draw(uint32_t *fb)
         draw_fx();
     draw_steppop();
     draw_footer();
+    draw_name();
     draw_update();
     draw_toast();
 }
@@ -2690,7 +2760,7 @@ int ui_midi_cc(int ch, int cc, int v)
         int i = v * NKIT / 128;
         if (i != cc_last_kit && song.kit_used[i]) {
             kit_load(i);
-            say("LOADED KIT %d", i + 1);
+            say("LOADED KIT %s", kit_label(i));
         }
         cc_last_kit = i;
         break;

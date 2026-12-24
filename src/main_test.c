@@ -22,6 +22,7 @@
 #include "hi5midi.h"
 #include "link.h" /* brickio's */
 #include "mcroute.h"
+#include "namepop.h"
 #include "perflog.h"
 #include "ringleds.h"
 #include "sync.h"
@@ -2209,7 +2210,7 @@ static void test_perc(const char *out)
     song.magic = 0x4849350fu;
     snprintf(path, sizeof path, "%s/v15.sav", out);
     FILE *f = fopen(path, "wb");
-    write_fmx_song(f, 7, sizeof song);
+    write_fmx_song(f, 7, SONG_V16_SIZE);
     int old = ftell(f) == (long)SONG_V15_SIZE;
     fclose(f);
     song_default();
@@ -2254,6 +2255,61 @@ static void test_perc(const char *out)
 
 /* ---- UNDO and RECORD */
 static void chord(int b) { ui_button(BTN_R2, 1), press(b), ui_button(BTN_R2, 0); }
+/* whether SONG's cursor is on kit k: only there does X save it */
+static int kit_at(int k)
+{
+    Song was = song;
+    press(BTN_X);
+    int at = song.kit_used[k] && !was.kit_used[k];
+    song = was;
+    return at;
+}
+/* the kits' names: Y on a kit, typed, shown, kept in the song, cleared with the kit, undone */
+static void test_names(const char *out)
+{
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    char path[512];
+    song_default(), undo_reset(), engine_set_playing(0);
+    ui_set_page(PAGE_SONG);
+    for (int i = 0; i < 40 && !kit_at(0); i++)
+        press(BTN_RIGHT);
+    press(BTN_Y);
+    int name = !np_is_open(); /* an empty one has none */
+    kit_save(0), kit_save(1);
+    press(BTN_Y);
+    name &= np_is_open();
+    press(BTN_A);
+    for (int i = 0; i < 5; i++) /* KIT-1 */
+        press(BTN_B);
+    press(BTN_A), press(BTN_RIGHT), press(BTN_A), press(BTN_START); /* AB */
+    ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/kit_name.ppm", out), write_ppm(path, fb);
+    int bars = live.playing;
+    press(BTN_START);
+    name &= !np_is_open() && !strcmp(song.kit_name[0], "AB") && live.playing == bars;
+    press(BTN_Y), press(BTN_B), press(BTN_Y), press(BTN_MENU);
+    name &= !np_is_open() && !strcmp(song.kit_name[0], "AB");
+    press(BTN_X), name &= !strcmp(song.kit_name[0], "AB"); /* saved over: the name stays */
+    ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/song_kits.ppm", out), write_ppm(path, fb);
+    snprintf(path, sizeof path, "%s/names.sav", out);
+    int kept = song_save(path);
+    chord(BTN_Y);
+    kept &= !song.kit_name[0][0] && !song.kit_used[0];
+    chord(BTN_L1), kept &= !strcmp(song.kit_name[0], "AB") && song.kit_used[0];
+    song_default(), kept &= song_load(path) && !strcmp(song.kit_name[0], "AB") && !song.kit_name[1][0];
+
+    /* a name with no end, or not one at all, in the file; a song from before the names */
+    memset(song.kit_name[0], 'X', KIT_NAME), memset(song.kit_name[1], 0xff, KIT_NAME);
+    song_save(path), song_default();
+    int file = song_load(path) && strlen(song.kit_name[0]) == KIT_NAME - 1 && !song.kit_name[1][0];
+    song.magic = 0x48493510u, song.morph = 40;
+    FILE *f = fopen(path, "wb");
+    file &= f && fwrite(&song, SONG_V16_SIZE, 1, f) == 1 && !fclose(f);
+    song_default();
+    file &= song_load(path) && song.morph == 40 && song.kit_used[0] && !song.kit_name[0][0];
+    printf("kit names: typed %d, kept and undone %d, a bad file and an older one %d (want 1: %d)\n", name, kept, file, name && kept && file);
+    song_default(), undo_reset(), ui_set_page(PAGE_PATTERN);
+}
+
 static void test_undo(const char *out)
 {
     static uint32_t fb[SCREEN_W * SCREEN_H];
@@ -2282,6 +2338,7 @@ static void test_undo(const char *out)
                 was[++n] = song;
         }
         seen += n;
+        np_close(); /* (a kit was being named: the pop-up has the buttons) */
         for (int i = n - 1; i >= 0; i--)
             chord(BTN_L1), fuzz &= !memcmp(&song, &was[i], sizeof song);
         chord(BTN_L1), fuzz &= !memcmp(&song, &was[0], sizeof song); /* nothing left */
@@ -3310,6 +3367,7 @@ int main(int argc, char **argv)
     test_fm(out);
     test_steps(out, fb);
     test_play(out);
+    test_names(out);
     live.cur_kit = live.cur_slot = -1;
 
     /* DSP benchmark: 60 s of the default song with every glitch row on */
