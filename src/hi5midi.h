@@ -26,6 +26,10 @@
 #pragma once
 #include <stdint.h>
 
+#include "sync.h" /* brickio's */
+
+extern const SyncClock hi5_sync; /* the engine, for the Wi-Fi sync: sync_init(&hi5_sync) */
+
 /* brickio's reader, its clock thread and the follower's side of the link; lock
  * and unlock: the engine's (the audio thread's) lock, held around every change
  * the clock makes to the sequencer */

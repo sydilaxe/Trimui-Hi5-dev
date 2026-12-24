@@ -1242,7 +1242,7 @@ int main(int argc, char **argv)
             perf_log("AUDIO", "routing: MIX ONLY (no %s)", ROUTING_PATH);
         mcr_routing_publish();
         bk_route_tick(); /* the routing in place before the first callback */
-        UaConfig ac = {.app = "HI5", .process_mc = bk_process, .log = bk_log, .settings = "audio.txt",
+        UaConfig ac = {.app = "HI5", .brick_name = "HI5", .process_mc = bk_process, .log = bk_log, .settings = "audio.txt",
                        .opened = bk_opened, .rate = rate,
                        /* HI5_INPUT=off: playback only, a USB output on its own direct thread (no input) */
                        .no_input = no_input};
@@ -1269,7 +1269,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "could not lower the screen's priority\n");
 
     ui_init();
-    sync_init();
+    sync_init(&hi5_sync);
     /* the clock out leaves as the sound is heard, the device's buffer behind the engine */
     if (!use_bk)
         midi_set_latency((float)bufsz / rate);

@@ -192,7 +192,7 @@ static void sim_sync(int echo, double *mean_ms, double *worst_ms, float *delay)
     engine_init(RATE);
     song.bpm = 97.f;
     song.sync_mode = SYNC_FOLLOW;
-    sync_core_init(100);
+    sync_core_init(&hi5_sync, 100);
     aclock_init(RATE, 0);
     static int16_t pcm[2 * 1024];
     SimPkt q[64];
@@ -272,7 +272,7 @@ static void sim_sync(int echo, double *mean_ms, double *worst_ms, float *delay)
     engine_set_playing(0);
     engine_set_rate(1.0);
     aclock_init(RATE, 0); /* the rest of the harness runs without an audio clock */
-    sync_core_init(1);
+    sync_core_init(&hi5_sync, 1);
     song.sync_mode = SYNC_OFF;
 }
 
@@ -2625,7 +2625,7 @@ int main(int argc, char **argv)
     {
         song_default();
         song.sync_mode = SYNC_AUTO;
-        sync_core_init(0x80000000u); /* high id: the fake leader wins */
+        sync_core_init(&hi5_sync, 0x80000000u); /* high id: the fake leader wins */
         uint8_t pkt[SYNC_PKT_LEN] = {0};
         uint64_t t = 0;
         double lpos = 5.3, lbpm = 128.0;
@@ -2657,7 +2657,7 @@ int main(int argc, char **argv)
         }
         const SyncStatus *ss = sync_status();
         printf("sync: bpm=%.1f playing=%d peers=%d leader=%d phase err after 4 s = %.3f steps (%.1f ms)\n", song.bpm,
-               live.playing, ss->peers, ss->have_leader, last_err, last_err * 15000.0 / song.bpm);
+               live.playing, ss->peers, ss->following, last_err, last_err * 15000.0 / song.bpm);
         engine_set_playing(0);
         engine_set_rate(1.0);
         song.sync_mode = SYNC_OFF;
@@ -2898,14 +2898,14 @@ int main(int argc, char **argv)
         uint8_t spkt[SYNC_PKT_LEN];
         song.bpm = 140.f;
         song.sync_mode = SYNC_LEAD;
-        sync_core_init(5);
+        sync_core_init(&hi5_sync, 5);
         sync_make_packet(spkt, 1000);
         song_default();
         song.sync_mode = SYNC_AUTO;
-        sync_core_init(100);
+        sync_core_init(&hi5_sync, 100);
         sync_handle_packet(spkt, sizeof spkt, 2000);
         printf("sync: new packet %d bytes, bpm=%.1f following=%d\n", (int)sizeof spkt, song.bpm,
-               sync_status()->have_leader);
+               sync_status()->following);
         engine_set_rate(1.0);
         double mean, worst;
         float delay;
@@ -3533,8 +3533,8 @@ int main(int argc, char **argv)
     secs = (double)(clock() - c0) / CLOCKS_PER_SEC;
     printf("ui: %.2f ms per frame\n", secs / 300 * 1000);
 
-    /* the performance log's dropout count: steady 10 ms callbacks, then one
-     * that comes 60 ms late (the device ran dry), then steady again */
+    /* the performance log's dropout count: steady 10 ms callbacks, one that comes 60 ms late while
+     * the device is starting (the first half second: not counted), then another (it ran dry), then steady again */
     {
         setenv("HI5_LOG", "0", 1); /* the counting, without the lines */
         perf_init("HI5", "brick");
@@ -3542,12 +3542,14 @@ int main(int argc, char **argv)
         uint64_t t = perf_now_us();
         struct timespec ts;
         int steady = -1, stall = -1;
-        for (int i = 0; i < 60; i++) {
-            if (i == 30) {
+        for (int i = 0; i < 90; i++) {
+            if (i == 20)
+                t += 60000;
+            if (i == 60) {
                 steady = (int)perf_dropouts();
                 t += 60000;
             }
-            if (i == 31)
+            if (i == 61)
                 stall = (int)perf_dropouts();
             for (uint64_t now; (now = perf_now_us()) < t;) {
                 uint64_t w = t - now;
@@ -3558,7 +3560,7 @@ int main(int argc, char **argv)
             t += 10000;
         }
         int after = (int)perf_dropouts();
-        printf("perflog: dropouts steady %d, after a 60 ms stall %d, steady again %d (want 0, 1, 1: %d)\n", steady,
+        printf("perflog: dropouts steady, with a stall at the start, %d, after a 60 ms stall %d, steady again %d (want 0, 1, 1: %d)\n", steady,
                stall, after, steady == 0 && stall == 1 && after == 1);
     }
     { /* JUMP: a click in a clean tone is found; a tone, a square wave, a crushed tone and HI5's own beat are not */

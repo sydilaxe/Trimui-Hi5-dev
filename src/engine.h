@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "motion.h"
+#include "sync.h" /* brickio's Wi-Fi sync: SYNC_OFF, SYNC_AUTO, SYNC_LEAD, SYNC_FOLLOW */
 
 /* the app offers any release newer than this. Release builds set it from the tag
  * (make VERSION=x.y.z, which CI does); this is the version of a plain build. */
@@ -36,7 +37,7 @@ enum { TRIG_HIT = 1, TRIG_STUT = 2, TRIG_GLITCH = 4 };
  * exclusive (latest press wins), the others are inserts that stack */
 enum { FXT_REPEAT, FXT_TAPESTOP, FXT_REVERSE, FXT_CRUSH, FXT_GATE, FXT_DELAY, FXT_GRAIN, NFXT };
 enum { OUT_STEREO, OUT_MONO_CLOCK };
-enum { SYNC_OFF, SYNC_AUTO, SYNC_LEAD, SYNC_FOLLOW, NSYNCMODE };
+#define NSYNCMODE (SYNC_FOLLOW + 1) /* song.sync_mode */
 enum { VERB_DIGITAL, VERB_SPRING, NVERB };
 
 /* FM voice params (the SUB voice has DRIVE in the NOISE slot) */

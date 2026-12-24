@@ -58,9 +58,8 @@ Where the code comes from:
   the voices' own params under plainer names.
 - `src/visual.c`: what the screen shows of the sound, after RadioScan's PLAY page. It reads the audio thread's
   `engine_tap_read` rings and nothing it does is heard.
-- `src/sync.c`: Columbia Street's, the newer HI5S sync. Shared with the sibling apps; keep the
-  copies the same (byte for byte Columbia Street's). The audio clock is brickio's (`lib/brickio/aclock.c`),
-  as in the sibling apps: a change to it goes into brickio and is synced.
+- The Wi-Fi sync and the audio clock are brickio's (`lib/brickio/sync.c`, `aclock.c`), as in the sibling apps: a
+  change goes into brickio and is synced. `hi5_sync` in `src/hi5midi.c` is what the sync sees of the engine.
 - The audio settings are brickio's shared pop-up (`lib/brickio/uapanel.c`), as in Columbia Street:
   `main_trimui.c` passes it MENU and the buttons while it is up and draws it over the page; `ui.c`
   keeps only R2 + SELECT (through `ui_set_audio_popup`) and the ROUTING and input-into-FM rows it hands
@@ -80,8 +79,8 @@ Where the code comes from:
   FunctionFS, found and driven by the leader through usbfs); keep it and the link's messages in
   `midi.c` the same as Columbia Street's, Jaffedrone's and RadioScan's, so the apps link to each other. It reads MustardOS's
   "muOS-Keys" controller (the Brick's or the Brick Pro's numbering, found at run time).
-- `src/perflog.c` and `dist/HI5/sysinfo.sh`: the performance log (`log.txt`) and system report
-  (`sysinfo.txt`), shared with RadioScan (`sysinfo.sh` with Jaffedrone too); keep the copies the same.
+- The performance log (`log.txt`) is brickio's (`lib/brickio/perflog.c`). `dist/HI5/sysinfo.sh`, the system report
+  (`sysinfo.txt`), is shared with RadioScan and Jaffedrone; keep the copies the same.
   The audio callback only calls `perf_audio_begin` / `perf_audio_end`. When you add a setting that
   changes performance, give the HINT lines a word on it.
 - `src/ringleds.c`: the Brick Pro's lights one by one (shared with RadioScan; keep the copies the same).
