@@ -2253,6 +2253,70 @@ static void test_perc(const char *out)
     engine_init(RATE);
 }
 
+/* ---- FILL */
+/* bars of the song from its top: each drum's hits and stutters by the quarter of the bar */
+static void fill_count(int bars, int hits[NV][4], int stuts[NV][4])
+{
+    static int16_t pcm[2 * 6000]; /* a step at 120 BPM */
+    memset(hits, 0, NV * sizeof *hits), memset(stuts, 0, NV * sizeof *stuts);
+    engine_set_playing(0), engine_set_playing(1);
+    for (int s = 0; s < 16 * bars; s++) {
+        uint32_t h[NV], t[NV];
+        for (int v = 0; v < NV; v++)
+            h[v] = live.row_count[v][ROW_HIT], t[v] = live.row_count[v][ROW_STUT];
+        engine_render(pcm, s ? RATE / 8 : RATE / 16); /* (from the middle of a step to the next one's) */
+        for (int v = 0; v < NV; v++)
+            hits[v][s % 16 / 4] += (int)(live.row_count[v][ROW_HIT] - h[v]), stuts[v][s % 16 / 4] += (int)(live.row_count[v][ROW_STUT] - t[v]);
+    }
+    engine_set_playing(0);
+}
+static void test_fill(const char *out)
+{
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    char path[512];
+    int h0[NV][4], s0[NV][4], h1[NV][4], s1[NV][4], h2[NV][4], s2[NV][4];
+    song_default(), song.bpm = 120.f;
+    for (int v = 0; v < NV; v++) { /* four on the floor, nothing else */
+        song.param[v][P_GLITCH] = 0;
+        for (int r = 0; r < NROW; r++)
+            song.cell[v][r] = (Cell){r == ROW_HIT, 4, 1, 0};
+    }
+    Song was = song;
+    fill_count(4, h0, s0);
+    ui_button(BTN_R2, 1), ui_button(BTN_L2, 1);
+    int hold = live.fill && !live.filter_held;
+    fill_count(4, h1, s1);
+    ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/fill.ppm", out), write_ppm(path, fb);
+    ui_button(BTN_R2, 0), hold &= live.fill;
+    ui_button(BTN_L2, 0), hold &= !live.fill && !live.filter_held;
+    ui_button(BTN_L2, 1), ui_button(BTN_R2, 1), hold &= !live.fill && live.filter_held; /* L2 first: the sweep */
+    ui_button(BTN_R2, 0), ui_button(BTN_L2, 0), hold &= !live.filter_held;
+    ui_midi_cc(0, 69, 127), hold &= live.fill, ui_midi_cc(0, 69, 0), hold &= !live.fill;
+    ui_midi_cc(0, 69, 127), ui_midi_gone(), hold &= !live.fill;
+    fill_count(4, h2, s2);
+    int plain = !memcmp(h0, h2, sizeof h0) && !memcmp(s0, s2, sizeof s0) && !memcmp(&was, &song, sizeof song);
+    int more = 1;
+    for (int v = 0; v < NV; v++) {
+        int first = h1[v][0] + h1[v][1], last = h1[v][2] + h1[v][3];
+        more &= first == h0[v][0] + h0[v][1]; /* the bar's first half keeps its hits */
+        more &= v == V_SUB ? last == h0[v][2] + h0[v][3] && !s1[v][3] : last > h0[v][2] + h0[v][3] && s1[v][3] > s1[v][0];
+    }
+
+    /* a step that hardly ever plays, and one for the fourth time round: always, in a fill */
+    lane_set_steps(V_KICK, 1);
+    song.st.lock[V_KICK][cell_step_bit(V_KICK, ROW_HIT, 0)].skip = 95;
+    lane_set_steps(V_SNARE, 1);
+    song.st.lock[V_SNARE][cell_step_bit(V_SNARE, ROW_HIT, 0)].cond = NCOND - 2;
+    fill_count(8, h0, s0);
+    live.fill = 1, fill_count(8, h1, s1), live.fill = 0;
+    int all = h0[V_KICK][0] <= 4 && h0[V_SNARE][0] < 8 && h1[V_KICK][0] == 8 && h1[V_SNARE][0] == 8;
+    printf("fill: held on L2 with R2 or by CC 69, let go it is off %d; more hits and stutters to the bar's end, SUB as it was %d; every "
+           "CHANCE and COND plays %d (kick %d then %d, snare %d then %d); off it is the beat as it was %d (want 1: %d)\n",
+           hold, more, all, h0[V_KICK][0], h1[V_KICK][0], h0[V_SNARE][0], h1[V_SNARE][0], plain, hold && more && all && plain);
+    song_default(), undo_reset();
+    engine_init(RATE);
+}
+
 /* ---- UNDO and RECORD */
 static void chord(int b) { ui_button(BTN_R2, 1), press(b), ui_button(BTN_R2, 0); }
 /* whether SONG's cursor is on kit k: only there does X save it */
@@ -2496,6 +2560,7 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--motion")) { /* that check alone */
+        test_fill(out);
         test_motion(out);
         test_perc(out);
         test_undo(out);
@@ -3430,6 +3495,7 @@ int main(int argc, char **argv)
     test_steps(out, fb);
     test_play(out);
     test_names(out);
+    test_fill(out);
     live.cur_kit = live.cur_slot = -1;
 
     /* DSP benchmark: 60 s of the default song with every glitch row on */

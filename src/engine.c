@@ -2139,6 +2139,20 @@ static int perf_spill(int v, int s, int flags)
     return flags;
 }
 
+/* FILL, on any page: the song's own beat, pushed. Every step's CHANCE and COND plays (fire_step), the hits stutter, one in
+ * four and then all of them in the bar's last beat, and from the bar's middle each drum answers its own rhythm three steps
+ * behind, softer. SUB keeps to its hits, so the low end has room. 1: the hit is one of the answers */
+static int fill_step(int v, int u, int s, int at, int *flags)
+{
+    int place = s & 15, own = *flags & TRIG_HIT;
+    if (v == V_SUB || (!own && (place < 8 || at < 3 || !song.cell[u][ROW_HIT].on || !cell_hit(u, ROW_HIT, at - 3))))
+        return 0;
+    *flags |= TRIG_HIT;
+    if (place >= 12 || (own && ((s + v) & 3) == 3))
+        *flags |= TRIG_STUT;
+    return !own;
+}
+
 /* the drums the PLAY page's ball has struck */
 static int pin_half; /* this step's second 32nd has been played */
 static void pin_play(void)
@@ -2167,7 +2181,7 @@ static void fire_step(void)
         float vel = 1.f;
         if (song.st.seq[u] && flags & TRIG_HIT) { /* TrimUI: the step's locks */
             lk = &song.st.lock[u][cell_step_bit(u, ROW_HIT, at)];
-            if ((lk->cond && !cond_ok(u, at, lk->cond)) || (lk->skip && step_chance() < lk->skip)) {
+            if (!live.fill && ((lk->cond && !cond_ok(u, at, lk->cond)) || (lk->skip && step_chance() < lk->skip))) {
                 int k = s - live.call_at;
                 if (!live.call_on || k < 0 || k > 15 || !(live.call_mask[k] >> v & 1))
                     continue;
@@ -2182,6 +2196,8 @@ static void fire_step(void)
             if (!own && flags & TRIG_HIT)
                 vel = 0.5f + 0.025f * (pf_age[PF_SPILL] < 16 ? pf_age[PF_SPILL] : 16);
         }
+        if (live.fill && fill_step(v, u, s, at, &flags))
+            vel = 0.55f;
         if (live.call_on) { /* call and answer: the beat goes on, further back */
             vel *= 0.3f;
             int k = s - live.call_at;

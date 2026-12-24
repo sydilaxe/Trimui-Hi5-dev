@@ -104,6 +104,7 @@ These work on every page:
 | L1 / R1 | Previous / next page (on PLAY with a drum held: its timbre) |
 | START | Play / stop |
 | L2 (hold) | Tempo-synced resonant filter sweep |
+| R2, then L2 (hold) | **FILL**: the beat fills in for as long as you hold L2 (see [Fill](#fill)) |
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
 | R2 + d-pad | Play the punch-in FX in slots 1-4 (up, down, left, right) |
 | R2 + X | Tap tempo |
@@ -278,6 +279,13 @@ Some to try: SUB's LEVEL, BY KICK, at -70 (the bass ducks under the kick, a mute
 **MORPH TO**, at the bottom, blends the sounds and the mix into a saved kit: A chooses it, X / B go further in or back, Y
 goes straight across. Numbers glide, choices change half way. A voice's modulator can move its own MORPH, and a
 keyboard's modulation wheel (CC 1) moves everyone's. The modulators are kept in the kits; both are kept in the song.
+
+### Fill
+
+Hold **R2**, then **L2**, on any page: the beat plays a fill made of itself until you let go of L2. Every step with a CHANCE or
+a COND plays, hits stutter now and then and all of them in the bar's last beat, and from the middle of the bar each drum answers its own
+rhythm three steps behind, softer. SUB keeps to its own hits. Nothing in the song changes. You can let go of R2 once it is on, and
+R2 + d-pad plays the punch-in FX over it. (L2 first is the sweep, as before.) Over MIDI it is CC 69, a pad or a pedal.
 
 ### Undo
 

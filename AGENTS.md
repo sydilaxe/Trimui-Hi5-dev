@@ -44,6 +44,8 @@ Where the code comes from:
 - UNDO (`src/undo.c`): whatever changes the song by hand goes between `undo_begin` and `undo_end` (`by_hand` in `src/ui.c`
   does it for the buttons). `Song` alone is kept, so a setting outside it can't be undone.
 - RECORD (brickio's `wavrec`): the audio thread only calls `wr_push`; the file is the writer thread's.
+- FILL (`live.fill`, `fill_step` in `src/engine.c`; R2 then L2, CC 69) is made of the song's own rhythm and never writes to
+  `song`. Off, the engine is sample for sample what it was.
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
   lotus on its water, each drum the petals over its button, in the thumbs' order, going between pools of colour and the drums' waveforms. Keep it simple and calm: what is done to a drum shows on
   its petals, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the

@@ -40,6 +40,7 @@ void ui_notice(const char *msg); /* a message on screen (main thread only): USB 
 /* MIDI CC: the important settings, by CC number (any channel); 1 if it was
  * one. Main thread. ui_midi_chart writes the CC table of the MIDI chart. */
 int ui_midi_cc(int ch, int cc, int v);
+void ui_midi_gone(void); /* no MIDI port is left: what a pedal held is let go */
 /* a MIDI note (any channel) plays a voice, by the General MIDI drum map
  * (docs/MIDI.md), at its velocity; 1 if it was one. vel 0: a note off (ignored) */
 int ui_midi_note(int ch, int note, int vel);
