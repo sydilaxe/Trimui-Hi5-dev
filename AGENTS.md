@@ -88,6 +88,11 @@ their version from the tag (CI builds with `make VERSION=<tag without v>`, compi
 `HI5_VERSION`); `HI5_VERSION` in `src/engine.h` is the default for plain builds. Set it, and the README's **Latest release** line, to the new version before tagging (CI checks both, and that neither is behind the newest tag). When you
 change the updater or the package layout, run `make update-test`.
 
+Each release attaches a PDF manual, `HI5-manual.pdf`: `tools/manual.py` prints README.md (up to Building) and
+docs/MIDI.md with the screens `make test` renders, through headless Chrome, as the tag's version; CI makes it on every
+run (`make manual` here). Keep the README right and the manual follows; a new page or a renamed screen goes into the
+tool's `PAGES` and `SECTION_SHOTS`.
+
 ## Identity
 
 This repo is in the `sydilaxe` lane: it is pushed from `sydilaxe`'s account. The Miyoo original lives under
