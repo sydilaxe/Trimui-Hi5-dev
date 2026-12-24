@@ -144,13 +144,13 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   A picks the row and up / down edits it. A voice column has LEVEL, PAN, DRIVE and SEND
   (reverb). The master column has LEVEL, DRIVE, VERB (DIGITAL / SPRING), TIME and TONE.
   Y mutes the voice and X solos it.
-- **SYNTH** starts with the seven settings that matter most for each voice: SOUND (eight ready-made ones; the hat's
-  sample), PITCH, BRIGHT, LENGTH, GRAINS, KEYS and CHAOS (the hat has LOOP and SHINE for GRAINS and KEYS). The d-pad
+- **SYNTH** starts with the eight settings that matter most for each voice: SOUND (twelve ready-made ones; the hat's
+  sample), PITCH, BRIGHT, LENGTH, SNAP, GRAINS, KEYS and CHAOS (the hat has START, LOOP and SHINE for SNAP, GRAINS and KEYS). The d-pad
   selects, X / B are + / - (hold them to keep going, faster the longer you hold), Y rolls the dice on the selected
   setting and A plays the voice. **R2 + A / R2 + B** load the voice's next / previous ready-made sound wherever the
   cursor is.
-  - **R2 + Y** goes round three views: these seven, every setting, and [MOTION](#motion). The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
-    (DRIVE on SUB), STUTTR and GLITCH, then ALGO, RATIO2, C.WAVE, M.WAVE, M.DEC, MICRO and CLICK (see
+  - **R2 + Y** goes round three views: these eight, every setting, and [MOTION](#motion). The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
+    (DRIVE on SUB), STUTTR and GLITCH, then, on a second screen as you go down, ALGO, RATIO2, C.WAVE, M.WAVE, M.DEC, MICRO, CLICK, SNAP, FM.BY, FM.AMT and SCAN (see
     [The FM voices](#the-fm-voices)). The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT, RESO and SHINE. In the simple
     view BRIGHT is INDEX, LENGTH is DECAY, GRAINS is MICRO, KEYS is CLICK and CHAOS is GLITCH.
 - **FX** sets up the four R2 slots. Each slot has a type, two parameters and a mix. The
@@ -214,7 +214,7 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
 
 ### The FM voices
 
-Each FM voice starts as two operators, a modulator into a carrier. Seven more settings widen it, and with all of
+Each FM voice starts as two operators, a modulator into a carrier. Eleven more settings widen it, and with all of
 them as they start the voice is exactly the original:
 
 | Setting | Does |
@@ -225,6 +225,9 @@ them as they start the voice is exactly the original:
 | M.DEC | How long the brightness lasts against the voice: -50 a click, +50 bright to the end |
 | MICRO | Breaks the hit into a string of grains, x2 to x64 to a 16th. The FM core makes each one: its operators, where they stand as a grain starts, set how bright it is and its ratios. The voice's GLITCH pulls them off the grid by simple ratios, leaves some out and moves others to notes in tune with it; at 0 they are even. SUB's low end carries on whole under them |
 | CLICK | A typewriter's key on the hit and on every grain, with its softer fall back |
+| SNAP | The attack: a burst of brightness and pitch over the hit's first 6 ms. The body after it stays as it was |
+| FM.BY, FM.AMT | Another drum's sound as one more operator on this one, and how far. They only change each other where they ring together. A muted drum still does it, so it can be there for that alone; a drum by itself is feedback |
+| SCAN | With MICRO on, cuts the grains from the voice's own hit instead of making each anew, and sets how fast they go through it: 1 holds the attack, 50 stretches the hit to twice its length, 100 keeps up with it. GLITCH turns some round and shifts their pitch. (On the PLAY page a drum wearing a timbre has the timbre's grains) |
 
 The ready-made sounds:
 
@@ -234,6 +237,16 @@ The ready-made sounds:
 | KICK (punchy, then skipping) | HI5 KICK, KNOCKGLASS, PRESSURN, DENTIK, CORELET, SKIPMASS, PLINTHIC, FRACTHUD |
 | SNARE (typewriter keys) | HI5 SNARE, TYPOLITE, KLAKTAL, PRISMASH, CRINKLITE, VITRASP, ERRATIK, ANODUST |
 | PERC (melodic bells) | HI5 PERC, GLASSEL, TANTALINE, TIKKLASS, DROPLINK, CHIMERAL, ORBITINE, QUASIMET |
+
+Four more in each use SNAP, FM.BY and SCAN, and bring [modulators](#motion) of their own. Modulators you have set yourself
+stay, and the sound then comes without its own.
+
+| Voice | Sounds that move |
+| --- | --- |
+| SUB | DUKTIDE (ducks under the kick), KNELLOW (bent by the kick), WARPLODE, SCANDEEP |
+| KICK | SNAPCORE, CLASHMASS (bent by the snare), STEPFORGE, GRANITHUD |
+| SNARE | ROLLMETAL, RIVETIX (bent by the kick), TINSTRIKE, SHARDEN |
+| PERC | SHIFTBELL, CROSSTINE (bent by the snare), TILTGONG, FROZINE |
 
 HI5 SUB, KICK, SNARE and PERC, and OHMDRIFT, PRESSURN, PRISMASH and GLASSEL, are the original engine's pure
 two-operator FM, with everything above off. The kits keep these settings, and random sounds roll them too.
@@ -346,7 +359,7 @@ clock times the clock both ways and the link between Bricks.
   and its phase is held by trimming the playback speed, as Wi-Fi sync does. START plays from the
   first step, CONTINUE and song position pick up where they say, STOP stops.
 - **Settings by MIDI CC:** the important voice, mixer, pattern and play settings each have a CC, on
-  any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119 and 3 the FM voices' last four), 25-30 its level, pan, drive, send, mute and
+  any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119, 3, 9 and 80-83 the FM voices' others), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
   the kit, 116-117 the audio input's ROUTE and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40

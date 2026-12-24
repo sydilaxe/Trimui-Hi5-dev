@@ -50,7 +50,7 @@ On any channel, by the General MIDI drum map:
 
 The important voice, mixer, pattern and play settings, all on one channel (any channel is heard). A CC's 0-127 spans
 the setting's whole range; an on / off setting is on from 64. The modulation wheel (CC 1) is the kit morph. The voice settings act on the voice CC 2 chooses: CC
-14-24 (then 31, 118, 119 and 3 on an FM voice) are its params in the order of its page, so their meaning depends on the voice. The CC numbers are ones MIDI
+14-24 (then 31, 118, 119, 3, 9 and 80-83 on an FM voice) are its params in the order of its page, so their meaning depends on the voice. The CC numbers are ones MIDI
 leaves free, in blocks: 14-31 the voice, 85-90 the tempo and bus, 102-113 the voice's cells, 114-115 the pattern
 slot and kit (each saved slot or kit a knob passes is loaded), 116-117 where the audio input goes in the FM voices
 and how deep (the audio pop-up's ROUTE and DEPTH).
@@ -76,6 +76,10 @@ and how deep (the audio pop-up's ROUTE and DEPTH).
 | 119 | Voice param 14 | SUB: M.DEC -50 to 50; KICK: M.DEC -50 to 50; SNARE: M.DEC -50 to 50; PERC: M.DEC -50 to 50 |
 | 3 | Voice param 15 | SUB: MICRO 0 to 12; KICK: MICRO 0 to 12; SNARE: MICRO 0 to 12; PERC: MICRO 0 to 12 |
 | 9 | Voice param 16 | SUB: CLICK 0 to 100; KICK: CLICK 0 to 100; SNARE: CLICK 0 to 100; PERC: CLICK 0 to 100 |
+| 80 | Voice param 17 | SUB: SNAP 0 to 100; KICK: SNAP 0 to 100; SNARE: SNAP 0 to 100; PERC: SNAP 0 to 100 |
+| 81 | Voice param 18 | SUB: FM.BY 0 to 5; KICK: FM.BY 0 to 5; SNARE: FM.BY 0 to 5; PERC: FM.BY 0 to 5 |
+| 82 | Voice param 19 | SUB: FM.AMT 0 to 100; KICK: FM.AMT 0 to 100; SNARE: FM.AMT 0 to 100; PERC: FM.AMT 0 to 100 |
+| 83 | Voice param 20 | SUB: SCAN 0 to 100; KICK: SCAN 0 to 100; SNARE: SCAN 0 to 100; PERC: SCAN 0 to 100 |
 | 25 | Voice LEVEL | 0 to 100 |
 | 26 | Voice PAN | -100 to 100 |
 | 27 | Voice DRIVE | 0 to 100 |
