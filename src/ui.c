@@ -1571,6 +1571,13 @@ static int global_button(int b)
     return 1;
 }
 
+static int fill_l2, fill_cc; /* what holds FILL: L2 with R2, a pedal over MIDI */
+void ui_midi_gone(void)
+{
+    fill_cc = 0;
+    live.fill = fill_l2;
+}
+
 /* a press, and what it changed kept for UNDO: each roll of the dice, switch and ready-made sound by itself, an adjustment
  * as one */
 static void by_hand(int b, int repeats)
@@ -1602,8 +1609,11 @@ void ui_button(int b, int down)
     PnAction pa;
     pn_button(&pad, b, down, (unsigned)now_ms, &pa);
     ui_lock();
-    if (b == BTN_L2)
-        live.filter_held = down;
+    if (b == BTN_L2) { /* the sweep, or with R2 held first FILL, until L2 is let go */
+        fill_l2 = down && held[BTN_R2] && !upd_open;
+        live.filter_held = down && !fill_l2;
+        live.fill = fill_l2 || fill_cc;
+    }
     if (down && is_dpad(b) && !upd_open && !np_is_open())
         note_dpad_press(b);
     if (upd_open) {
@@ -1836,6 +1846,8 @@ static void draw_footer(void)
         if (live.fx_held[sl] && !fx_is_source(song.fx[sl].type) && strlen(s) < 30)
             snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? "+" : "",
                      fx_type_name(song.fx[sl].type));
+    if (live.fill && strlen(s) < 30)
+        snprintf(s + strlen(s), sizeof s - strlen(s), "%sFILL", s[0] ? "+" : "");
     if (s[0]) {
         int w = gfx_text_w(s, FONT_SMALL) + 12;
         x -= w;
@@ -2669,7 +2681,7 @@ void ui_draw_loading(uint32_t *fb, const char *msg)
  * bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
  * the kit. A CC's 0-127 spans the setting's range; an on / off is on from 64. */
 enum { CCK_VOICE, CCK_PARAM, CCK_LEVEL, CCK_PAN, CCK_DRIVE, CCK_SEND, CCK_MUTE, CCK_SOLO, CCK_BPM, CCK_MASTER,
-       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT, CCK_IN_ROUTE, CCK_IN_DEPTH, CCK_MORPH };
+       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT, CCK_IN_ROUTE, CCK_IN_DEPTH, CCK_MORPH, CCK_FILL };
 typedef struct {
     unsigned char cc, kind, a, b; /* a, b: the param, or the row and field (0 on, 1 steps, 2 hits, 3 rotate) */
 } CcMap;
@@ -2689,7 +2701,7 @@ static const CcMap cc_map[] = {
     {108, CCK_CELL, ROW_STUT, 2},   {109, CCK_CELL, ROW_STUT, 3},   {110, CCK_CELL, ROW_GLITCH, 0},
     {111, CCK_CELL, ROW_GLITCH, 1}, {112, CCK_CELL, ROW_GLITCH, 2}, {113, CCK_CELL, ROW_GLITCH, 3},
     {114, CCK_SLOT, 0, 0},  {115, CCK_KIT, 0, 0},
-    {116, CCK_IN_ROUTE, 0, 0}, {117, CCK_IN_DEPTH, 0, 0},
+    {116, CCK_IN_ROUTE, 0, 0}, {117, CCK_IN_DEPTH, 0, 0}, {69, CCK_FILL, 0, 0},
 };
 #define NCC_MAP ((int)(sizeof cc_map / sizeof cc_map[0]))
 static int cc_v; /* the voice the voice CCs act on */
@@ -2709,6 +2721,12 @@ int ui_midi_cc(int ch, int cc, int v)
     v = clampi(v, 0, 127);
     int on = v >= 64;
     ui_lock();
+    if (m->kind == CCK_FILL) { /* played, not a setting: nothing to undo or save */
+        fill_cc = on;
+        live.fill = fill_l2 || fill_cc;
+        ui_unlock();
+        return 1;
+    }
     undo_begin();
     switch (m->kind) {
     case CCK_VOICE: {
@@ -2842,7 +2860,7 @@ void ui_midi_chart(FILE *f)
                                         "Voice DRIVE", "Voice SEND (reverb)", "Voice MUTE", "Voice SOLO", "BPM",
                                         "MASTER", "MASTER DRIVE", "REVERB type", "REVERB TIME", "REVERB TONE", "",
                                         "Pattern SLOT", "KIT", "Audio input ROUTE", "Audio input DEPTH",
-                                        "MORPH: how far into MOTION's kit"};
+                                        "MORPH: how far into MOTION's kit", "FILL, while it is on"};
     static const char *const rows[NROW] = {"HIT", "STUT", "GLITCH"}, *const fields[4] = {"ON", "STEPS", "HITS", "ROTATE"};
     fprintf(f, "| CC | Setting | Range |\n|---|---|---|\n");
     for (int i = 0; i < NCC_MAP; i++) {
@@ -2869,6 +2887,7 @@ void ui_midi_chart(FILE *f)
             break;
         }
         case CCK_MUTE:
+        case CCK_FILL:
         case CCK_SOLO: fprintf(f, "| %d | %s | 0-63 off, 64-127 on |\n", m->cc, names[m->kind]); break;
         case CCK_PAN: fprintf(f, "| %d | %s | -100 to 100 |\n", m->cc, names[m->kind]); break;
         case CCK_BPM: fprintf(f, "| %d | %s | 40 to 250 |\n", m->cc, names[m->kind]); break;

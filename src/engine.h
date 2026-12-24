@@ -245,6 +245,7 @@ typedef struct {
     float sweep_hand;     /* the Brick Pro's left stick: 0 at rest; down to 1 the low-pass closed by hand,
                            * up to -1 the high-pass opened by hand */
     int fx_held[NFXSLOT]; /* R2 + direction held, per slot */
+    int fill;             /* TrimUI: FILL held: R2 + L2, or a pedal over MIDI */
     int perf;             /* TrimUI: the PLAY page's mutators and textures that are on, a bit each */
     volatile float pin_vel[NV]; /* a drum held there rolls, this hard: played on the next 32nd */
     int tex_drums;              /* the drums the textures are on, a bit each; 0 for all of them */

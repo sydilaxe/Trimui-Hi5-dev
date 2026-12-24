@@ -1298,6 +1298,8 @@ int main(int argc, char **argv)
         int mch, mcc, mv;
         while (midi_take_cc(&mch, &mcc, &mv))
             ui_midi_cc(mch, mcc, mv);
+        if (!midi_ports())
+            ui_midi_gone();
         int struck;
         while (midi_take_note(&mch, &mcc, &mv, &struck)) {
             if (struck)
