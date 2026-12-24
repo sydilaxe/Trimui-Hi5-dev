@@ -49,7 +49,7 @@ On any channel, by the General MIDI drum map:
 ## Settings by CC
 
 The important voice, mixer, pattern and play settings, all on one channel (any channel is heard). A CC's 0-127 spans
-the setting's whole range; an on / off setting is on from 64. The voice settings act on the voice CC 2 chooses: CC
+the setting's whole range; an on / off setting is on from 64. The modulation wheel (CC 1) is the kit morph. The voice settings act on the voice CC 2 chooses: CC
 14-24 (then 31, 118, 119 and 3 on an FM voice) are its params in the order of its page, so their meaning depends on the voice. The CC numbers are ones MIDI
 leaves free, in blocks: 14-31 the voice, 85-90 the tempo and bus, 102-113 the voice's cells, 114-115 the pattern
 slot and kit (each saved slot or kit a knob passes is loaded), 116-117 where the audio input goes in the FM voices
@@ -58,6 +58,7 @@ and how deep (the audio pop-up's ROUTE and DEPTH).
 <!-- cc table -->
 | CC | Setting | Range |
 |---|---|---|
+| 1 | MORPH: how far into MOTION's kit | 0 to 100 |
 | 2 | VOICE: the one the voice CCs act on | 0-25 SUB, 26-50 KICK, 51-76 SNARE, 77-101 PERC, 102-127 HAT |
 | 14 | Voice param 1 | SUB: TUNE -24 to 24; KICK: TUNE -24 to 24; SNARE: TUNE -24 to 24; PERC: TUNE -24 to 24; HAT: SAMPLE (what is loaded) |
 | 15 | Voice param 2 | SUB: RATIO 0 to 12; KICK: RATIO 0 to 12; SNARE: RATIO 0 to 12; PERC: RATIO 0 to 12; HAT: START 0 to 100 |

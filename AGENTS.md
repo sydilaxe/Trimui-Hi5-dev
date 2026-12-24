@@ -32,6 +32,11 @@ Where the code comes from:
   `steppop_*` in `src/ui.c`) are TrimUI additions: all 0 is off, and the engine is then the Miyoo's sample for
   sample. The ready-made sounds have coined names for what they sound like, never a genre's or a drum machine's
   terms. Keep 0 the off value of any setting added to them, so older saves load as they were.
+- MOTION (`Song.mv`, `Song.morph*`; `src/motion.c` the shapes and rates, `move_*` in `src/engine.c`, `draw_motion` and
+  `motion_button` in `src/ui.c`) is a TrimUI addition: with no target and no morph the engine is sample for sample what it
+  was. It never writes to a voice's settings: `move_hit` works on a hit's own copy, `move_sound` on what goes on moving.
+  A place on the beat comes from `clock_steps`, so it repeats and follows a sync leader. `build/hi5_test DIR SAMPLES
+  --motion` runs its checks alone.
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
   lotus on its water, each drum the petals over its button, in the thumbs' order, going between pools of colour and the drums' waveforms. Keep it simple and calm: what is done to a drum shows on
   its petals, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the

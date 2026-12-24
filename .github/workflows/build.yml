@@ -148,6 +148,7 @@ jobs:
           grep -q "^step lanes: .*(want 1: 1)" $r
           grep -q "^save on a full card: .*(want 1: 1)" $r
           grep -q "^visuals: .*(want 1: 1)" $r
+          grep -q "^motion: .*(want 1: 1)" $r
           grep -q "^play: .*(want 1: 1)" $r
           grep -q "^leds: driven 1, effects off 1, bright 1; rings point with the sticks 1, level bar 1, beat on the shoulders 1, the rest dark 1; given back (dark frame, effects on): 1" $r
       - name: Wi-Fi sync between two units over UDP

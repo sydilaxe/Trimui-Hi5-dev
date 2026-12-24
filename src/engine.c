@@ -22,7 +22,8 @@
 #define SONG_MAGIC_V11 0x4849350bu /* no per-voice modulators */
 #define SONG_MAGIC_V12 0x4849350cu /* no FM extras, no step sequencer */
 #define SONG_MAGIC_V13 0x4849350du /* test builds only: six FM extras, the last an ATTACK */
-#define SONG_MAGIC 0x4849350eu
+#define SONG_MAGIC_V14 0x4849350eu /* no modulators, no kit morph */
+#define SONG_MAGIC 0x4849350fu
 #define TWO_PI 6.28318531f
 
 static int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -592,6 +593,9 @@ typedef struct {
     uint32_t ck_p1, ck_p2, ck_i1, ck_i2;       /* the key: one sine bent by another */
     int ck_back;                               /* samples to its fall back */
     int semi; /* the step's PITCH lock, kept through its ratchets */
+    /* TrimUI, the modulators: semitones over the note, the hat's speed for them; INDEX as it was struck, 0..1, and what a
+     * glitch made of it; the level's factor, gliding */
+    float m_semi, m_rate, m_ix, m_ixg, lv, lv_step;
     /* micro-loop sampler */
     const Sample *smp;
     float ph, rate, drift;
@@ -686,12 +690,14 @@ static void fm_start(Voice *o, int v, const int *P, const int *X, int glitch, fl
     o->ratio = ratio_table[P[P_RATIO]];
     float ix = P[P_INDEX] / 100.f;
     o->index = ix * ix * 10.f;
+    o->m_ix = ix, o->m_ixg = 1.f;
     if (glitch) {
         if (frand() < 0.4f + 0.6f * g)
             semi += jumps[xr() % 7];
         if (frand() < g)
             o->ratio = ratio_table[xr() % NRATIO];
-        o->index *= 1.f + 2.f * g * frand();
+        o->m_ixg = 1.f + 2.f * g * frand();
+        o->index *= o->m_ixg;
     }
     o->algo = X[FX_ALGO];
     o->ratio2 = ratio2_table[X[FX_RATIO2]];
@@ -738,7 +744,7 @@ static void fm_start(Voice *o, int v, const int *P, const int *X, int glitch, fl
     o->ctl = 0;
 }
 
-static void hat_start(Voice *o, const int *P, int glitch, float g)
+static void hat_start(Voice *o, const int *P, const int *HX, int glitch, float g)
 {
     if (nsamples < 1) {
         o->active = 0;
@@ -785,7 +791,7 @@ static void hat_start(Voice *o, const int *P, int glitch, float g)
     /* RESO morphs the TONE high-pass into a ringing band-pass at TONE */
     float fc = fminf(tone_hz(P[H_TONE]), 0.45f * sr);
     float gg = tanf(3.14159265f * fc / sr);
-    float r = song.hat_x[HX_RESO] / 100.f;
+    float r = HX[HX_RESO] / 100.f;
     o->hk = 1.2f - 1.15f * r;
     o->bp_mix = r;
     o->bp_gain = 0.5f * powf(o->hk, -0.6f); /* keeps the loudness roughly even as Q rises */
@@ -795,7 +801,7 @@ static void hat_start(Voice *o, const int *P, int glitch, float g)
     o->h1 = o->h2 = 0.f;
 
     /* SHINE: a short cluster of inharmonic sines on top of the sample */
-    float sh = song.hat_x[HX_SHINE] / 100.f;
+    float sh = HX[HX_SHINE] / 100.f;
     o->sh_lvl = sh * 0.6f;
     if (sh > 0.f) {
         float base = 3200.f * exp2f(fmaxf(-36.f, fminf(36.f, pitch)) / 12.f);
@@ -812,6 +818,12 @@ static void hat_start(Voice *o, const int *P, int glitch, float g)
         }
     }
 }
+
+static int move_on(int v);
+static float move_hit(int v, int *P, int *E);
+static void move_sound(int v);
+static float move_level(int v);
+static float mixed(int v, const int *here, int (*kit)[NV]);
 
 /* lk: a step lane's HIT step's locks, or NULL */
 static int pf_age[NPERF + NTEX]; /* steps each has been on */
@@ -982,6 +994,172 @@ static void perf_sound(int v, int *P, int *X)
         P[i] = clampi(P[i], param_def(v, i)->min, param_max(v, i));
 }
 
+/* ---------------------------------------------------------------- the modulators (TrimUI) */
+
+#define MOVE_CTL 32 /* samples between looks: what moves as it sounds glides between them */
+static float mv_env[NV][NMOVE], mv_out[NV][NMOVE]; /* FOLLOW's envelope; the value, with a step's edge rounded off */
+static float mv_morph[NV];                         /* how far each voice is into the kit, 0..1 */
+static double mv_sec;                              /* for the rates in Hz */
+static int mv_ctl;
+
+int move_targets(int v) { return TG_PARAM + nparam(v); }
+const char *move_target_name(int v, int t)
+{
+    static const char *const names[TG_PARAM] = {"-", "LEVEL", "PAN", "SEND", "MORPH"};
+    return t < TG_PARAM ? names[t] : param_def(v, t - TG_PARAM)->name;
+}
+static int kit_there(void) { return song.morph_to > 0 && song.morph_to <= NKIT && song.kit_used[song.morph_to - 1]; }
+static int moves(int v, int t) { return song.mv[v][0].target == t || song.mv[v][1].target == t; }
+static int move_on(int v) { return song.mv[v][0].target || song.mv[v][1].target || (song.morph && kit_there()); }
+static int tune_of(int v) { return TG_PARAM + (v == V_HAT ? (int)H_PITCH : (int)P_TUNE); }
+static int move_live(int v, int t) { return t == tune_of(v) || (v != V_HAT && t == TG_PARAM + P_INDEX); }
+
+/* a modulator now, where the song stands */
+static float move_now(int v, int k)
+{
+    const Mover *m = &song.mv[v][k];
+    return m->shape >= SH_FOLLOW ? mv_env[v][k] : move_shape(m, move_cycles(m, clock_steps, mv_sec));
+}
+
+static float morph_at(int v, const float *out)
+{
+    if (!kit_there())
+        return 0.f;
+    float t = song.morph / 100.f;
+    for (int k = 0; k < NMOVE; k++)
+        if (song.mv[v][k].target == TG_MORPH)
+            t += out[k] * song.mv[v][k].depth / 100.f;
+    return fmaxf(0.f, fminf(1.f, t));
+}
+
+/* a setting of the mix, as far into the kit as the voice is */
+static float mixed(int v, const int *here, int (*kit)[NV])
+{
+    float a = (float)here[v];
+    return mv_morph[v] > 0.f && kit_there() ? a + ((float)kit[song.morph_to - 1][v] - a) * mv_morph[v] : a;
+}
+
+/* a param between the song's and the kit's: what is a choice changes half way */
+static int morph_param(int v, int p, int a, int b, float t)
+{
+    int f = p - NPARAM;
+    int choice = v == V_HAT ? p == H_SAMPLE : f == FX_ALGO || f == FX_CWAVE || f == FX_MWAVE;
+    return choice ? (t < 0.5f ? a : b) : (int)lrintf((float)a + (float)(b - a) * t);
+}
+
+static float move_tune(const Mover *m, float x) /* in semitones, two octaves at 100: whole ones where it steps */
+{
+    float s = x * m->depth * 0.24f;
+    return move_stepped(m) ? roundf(s) : s;
+}
+
+/* a hit's settings: P the NPARAM, E the extras after them. Returns the pan's move. What moves as it sounds starts where
+ * it stands now, not where it was gliding to */
+static float move_hit(int v, int *P, int *E)
+{
+    float pan = 0.f;
+    int np = nparam(v);
+    for (int k = 0; k < NMOVE; k++)
+        if (song.mv[v][k].target)
+            mv_out[v][k] = move_now(v, k);
+    float t = mv_morph[v] = morph_at(v, mv_out[v]);
+    if (t > 0.f) {
+        int kit = song.morph_to - 1;
+        for (int p = 0; p < np; p++) {
+            int *x = p < NPARAM ? &P[p] : &E[p - NPARAM];
+            int b = p < NPARAM ? song.kit_param[kit][v][p] : v == V_HAT ? song.kit_hat_x[kit][p - NPARAM] : song.kit_fm_x[kit][v][p - NPARAM];
+            *x = morph_param(v, p, *x, b, t);
+        }
+    }
+    for (int k = 0; k < NMOVE; k++) {
+        const Mover *m = &song.mv[v][k];
+        int p = m->target - TG_PARAM;
+        float x = mv_out[v][k] * m->depth / 100.f;
+        if (m->target == TG_PAN)
+            pan += 100.f * x;
+        if (p < 0 || p >= np || move_live(v, m->target))
+            continue;
+        int lo = param_def(v, p)->min, hi = param_max(v, p), *q = p < NPARAM ? &P[p] : &E[p - NPARAM];
+        *q = clampi(*q + (int)lrintf(x * (float)(lo < 0 ? hi : hi - lo)), lo, hi);
+    }
+    return pan;
+}
+
+/* what moves as the voice sounds, from mv_out */
+static void move_sound(int v)
+{
+    Voice *o = &vox[v];
+    float semi = 0.f, ix = 0.f;
+    for (int k = 0; k < NMOVE; k++) {
+        const Mover *m = &song.mv[v][k];
+        if (m->target == tune_of(v))
+            semi += move_tune(m, mv_out[v][k]);
+        else if (m->target == TG_PARAM + P_INDEX && v != V_HAT)
+            ix += mv_out[v][k] * m->depth / 100.f;
+    }
+    o->m_semi = semi;
+    o->m_rate = semi == 0.f ? 1.f : exp2f(semi * (1.f / 12.f));
+    if (v != V_HAT) {
+        ix = fmaxf(0.f, fminf(1.f, o->m_ix + ix));
+        o->index = ix * ix * 10.f * o->m_ixg;
+    }
+}
+
+/* the sum of what the voice's modulators add to a setting of the mix */
+static float move_add(int v, int target)
+{
+    float a = 0.f;
+    for (int k = 0; k < NMOVE; k++)
+        if (song.mv[v][k].target == target)
+            a += mv_out[v][k] * song.mv[v][k].depth;
+    return a;
+}
+
+/* LEVEL's factor on the fader */
+static float move_level(int v)
+{
+    float at = mixed(v, song.vol, song.kit_vol), add = move_add(v, TG_LEVEL);
+    if (at <= 0.f || add == 0.f)
+        return 1.f;
+    float r = fmaxf(0.f, fminf(100.f, at + add)) / at;
+    return r * r;
+}
+
+/* every MOVE_CTL samples: the modulators on, and what moves as it sounds */
+static void move_tick(void)
+{
+    static uint8_t was[NV];
+    mv_sec += MOVE_CTL / (double)sr;
+    for (int v = 0; v < NV; v++) {
+        Voice *o = &vox[v];
+        int on = move_on(v);
+        if (!on && !was[v])
+            continue;
+        for (int k = 0; k < NMOVE; k++) {
+            const Mover *m = &song.mv[v][k];
+            if (!m->target) {
+                live.move_out[v][k] = mv_out[v][k] = mv_env[v][k] = 0.f;
+                continue;
+            }
+            if (m->shape >= SH_FOLLOW) {
+                int u = m->shape - SH_FOLLOW;
+                float x = fminf(1.f, fabsf(vox[u].last) / voice_level[u]);
+                mv_env[v][k] = fmaxf(x, mv_env[v][k] * expf(-MOVE_CTL / (sr * move_release(m))));
+            }
+            float x = move_now(v, k);
+            mv_out[v][k] += (x - mv_out[v][k]) * (move_stepped(m) || m->shape >= SH_FOLLOW ? 0.35f : 1.f);
+            live.move_out[v][k] = mv_out[v][k];
+        }
+        mv_morph[v] = morph_at(v, mv_out[v]);
+        move_sound(v);
+        o->lv_step = (move_level(v) - o->lv) * (1.f / MOVE_CTL);
+        if (!on && fabsf(o->lv - 1.f) < 1e-3f)
+            o->lv = 1.f, o->lv_step = 0.f, was[v] = 0;
+        else
+            was[v] = 1;
+    }
+}
+
 static void voice_trigger(int v, int flags, float vel, int from_ratchet, const StepLock *lk)
 {
     Voice *o = &vox[v];
@@ -993,11 +1171,17 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     if (weave != o->weave)
         memset(weave_buf[v], 0, sizeof weave_buf[v]), o->weave = weave;
     o->wd = 0.25f * (1 + clampi(live.worn[v] >> 8, 1, 3)); /* 0.5, 0.75, 1 by its rank */
-    if (live.perf >> PF_KEYS || live.worn[v]) {
+    const int *HX = song.hat_x;
+    int moved = move_on(v), perf = live.perf >> PF_KEYS || live.worn[v], hx[NHATX];
+    float mpan = 0.f;
+    if (moved || perf) {
         memcpy(pp, P, sizeof pp);
         if (X)
             memcpy(px, X, sizeof px);
-        perf_sound(v, pp, px);
+        if (moved)
+            memcpy(hx, HX, sizeof hx), HX = hx, mpan = move_hit(v, pp, v == V_HAT ? hx : px);
+        if (perf)
+            perf_sound(v, pp, px);
         P = pp, X = px;
     }
     float g = P[P_GLITCH] / 100.f;
@@ -1010,7 +1194,7 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     o->active = 1;
     o->vel = live.hit_vel[v] = vel;
     /* mono + clock output sums the channels, so pan is centred there */
-    float pan = engine_mono_clock() ? 0.f : song.pan[v] / 100.f;
+    float pan = engine_mono_clock() ? 0.f : (moved ? mixed(v, song.pan, song.kit_pan) + mpan : song.pan[v]) / 100.f;
     if (glitch && !engine_mono_clock())
         pan += fnoise() * (0.3f + 0.6f * g);
     set_pan(o, fmaxf(-1.f, fminf(1.f, pan)));
@@ -1022,9 +1206,16 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     o->envk = expf(-4.6f / (dec * sr));
 
     if (v == V_HAT)
-        hat_start(o, P, glitch, g);
+        hat_start(o, P, HX, glitch, g);
     else
         fm_start(o, v, P, X, glitch, g, dec);
+    if (moved) {
+        move_sound(v);
+        float lv = move_level(v); /* at the hit's own level at once; what still rang goes on from where it was */
+        if (lv > 1e-3f)
+            o->dc_y *= fminf(4.f, o->lv / lv);
+        o->lv = lv, o->lv_step = 0.f;
+    }
 
     if (!from_ratchet) {
         o->rat_left = 0;
@@ -1358,7 +1549,7 @@ static inline float fm_tick(Voice *o, const InMod *im)
         grain_next_fm(o, o->env >= 1.f);
     if (--o->ctl <= 0) {
         o->ctl = 16;
-        float f = o->basef * exp2f((o->base_semi + o->sweep * o->penv) * (1.f / 12.f));
+        float f = o->basef * exp2f((o->base_semi + o->m_semi + o->sweep * o->penv) * (1.f / 12.f));
         if (o->micro)
             f *= o->g_mul;
         float fc = fminf(f / sr, 0.49f);
@@ -1616,7 +1807,7 @@ static inline float hat_tick(Voice *o)
             w = fminf(w, rem / o->fade);
     }
 
-    o->ph += o->rate;
+    o->ph += o->rate * o->m_rate;
     while (o->ph >= o->rl) {
         if (!o->loop_on) {
             o->active = 0;
@@ -1699,6 +1890,7 @@ void kit_save(int i)
     memcpy(song.kit_pan[i], song.pan, sizeof song.pan);
     memcpy(song.kit_drive[i], song.drive, sizeof song.drive);
     memcpy(song.kit_send[i], song.send, sizeof song.send);
+    memcpy(song.kit_mv[i], song.mv, sizeof song.mv);
     song.kit_master_drive[i] = song.master_drive;
     song.kit_used[i] = 1;
     live.cur_kit = i;
@@ -1715,6 +1907,7 @@ void kit_load(int i)
     memcpy(song.pan, song.kit_pan[i], sizeof song.pan);
     memcpy(song.drive, song.kit_drive[i], sizeof song.drive);
     memcpy(song.send, song.kit_send[i], sizeof song.send);
+    memcpy(song.mv, song.kit_mv[i], sizeof song.mv);
     song.master_drive = song.kit_master_drive[i];
     live.cur_kit = i;
 }
@@ -1724,6 +1917,7 @@ void kit_clear(int i)
     song.kit_used[i] = 0;
     memset(song.kit_param[i], 0, sizeof song.kit_param[i]);
     memset(song.kit_fm_x[i], 0, sizeof song.kit_fm_x[i]);
+    memset(song.kit_mv[i], 0, sizeof song.kit_mv[i]);
     if (live.cur_kit == i)
         live.cur_kit = -1;
 }
@@ -2235,21 +2429,25 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
         any_solo |= song.solo[v];
     float gstep[NV], vdrive[NV], vnorm[NV];
     for (int v = 0; v < NV; v++) {
-        float g = song.vol[v] / 100.f;
+        float g = mixed(v, song.vol, song.kit_vol) / 100.f;
         g *= g;
         if (song.mute[v] || (any_solo && !song.solo[v]))
             g = 0.f;
         gstep[v] = (g - gain_cur[v]) / frames;
-        vdrive[v] = song.drive[v] / 100.f * 6.f;
+        vdrive[v] = mixed(v, song.drive, song.kit_drive) / 100.f * 6.f;
         vnorm[v] = 1.f / softclip(1.f + vdrive[v]);
     }
-    float mdrive = song.master_drive / 100.f * 6.f;
+    float mdrive = song.master_drive;
+    if (song.morph && kit_there())
+        mdrive += (song.kit_master_drive[song.morph_to - 1] - mdrive) * song.morph / 100.f;
+    mdrive = mdrive / 100.f * 6.f;
     float mnorm = 1.f / softclip(1.f + mdrive);
     float vsend[NV];
-    int any_send = 0;
+    int any_send = 0, moving[NV];
     for (int v = 0; v < NV; v++) {
-        vsend[v] = song.send[v] / 100.f;
-        any_send |= song.send[v] > 0;
+        vsend[v] = mixed(v, song.send, song.kit_send) / 100.f;
+        moving[v] = move_on(v);
+        any_send |= song.send[v] > 0 || (moving[v] && (moves(v, TG_SEND) || kit_there()));
     }
     float verb_decay = song.verb_time / 100.f, verb_tone = song.verb_tone / 100.f;
 
@@ -2323,6 +2521,13 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
             if (!pin_half && step_phase <= sps * 0.5)
                 pin_half = 1, pin_play();
         }
+        if (--mv_ctl <= 0) {
+            mv_ctl = MOVE_CTL;
+            move_tick();
+            for (int v = 0; v < NV; v++)
+                if (moving[v])
+                    vsend[v] = fmaxf(0.f, fminf(100.f, mixed(v, song.send, song.kit_send) + move_add(v, TG_SEND))) / 100.f;
+        }
         double clk = clock_steps;
         clock_steps += sync_rate / sps;
 
@@ -2368,6 +2573,7 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
         for (int v = 0; v < NV; v++) {
             Voice *o = &vox[v];
             gain_cur[v] += gstep[v];
+            o->lv += o->lv_step;
             if (lanes)
                 lanes[n * NLANE + v] = 0.f;
             if (o->rat_left > 0 && --o->rat_cd <= 0) {
@@ -2412,7 +2618,7 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
                 y += body_tick();
             if (vdrive[v] > 0.f)
                 y = softclip(y * (1.f + vdrive[v])) * vnorm[v];
-            y *= gain_cur[v];
+            y *= gain_cur[v] * o->lv;
             tapbuf[v][tp] = y;
             if (lanes) /* MULTICHANNEL: the voice alone through MASTER, a soft saturation (clean below about
                         * -12 dB, rounding the peaks) in place of the master drive, at the 16 bits' level */
@@ -2936,6 +3142,18 @@ static void sanitize_fmx(int x[NFM][NFMX])
             x[v][i] = clampi(x[v][i], fmx_params[i].min, fmx_params[i].max);
 }
 
+static void sanitize_moves(Mover mv[NV][NMOVE])
+{
+    for (int v = 0; v < NV; v++)
+        for (int k = 0; k < NMOVE; k++) {
+            Mover *m = &mv[v][k];
+            m->shape = (uint8_t)clampi(m->shape, 0, NSHAPE - 1);
+            m->rate = (uint8_t)clampi(m->rate, 0, NRATE - 1);
+            m->target = (uint8_t)clampi(m->target, 0, move_targets(v) - 1);
+            m->depth = (int8_t)clampi(m->depth, -100, 100);
+        }
+}
+
 static void sanitize_cell(Cell *c)
 {
     c->on = !!c->on;
@@ -2965,7 +3183,7 @@ int song_load(const char *path)
     fclose(f);
     /* a test build's: the same but for its FM extras, six a voice; ATTACK is gone */
     enum { OLD_FMX = 6, OLD_FM = NFM * OLD_FMX * (int)sizeof(int), NEW_FM = NFM * NFMX * (int)sizeof(int) };
-    if (s.magic == SONG_MAGIC_V13 && got == sizeof s - (1 + NKIT) * (NEW_FM - OLD_FM)) {
+    if (s.magic == SONG_MAGIC_V13 && got == SONG_V14_SIZE - (1 + NKIT) * (NEW_FM - OLD_FM)) {
         static Song old; /* (the UI thread's only) */
         old = s;
         const char *from = (const char *)&old + offsetof(Song, fm_x);
@@ -2974,9 +3192,9 @@ int song_load(const char *path)
             memset(to, 0, NFMX * sizeof(int));
             memcpy(to, from, FX_MICRO * sizeof(int));
         }
-        memcpy(to, from, (size_t)((char *)&s + sizeof s - to));
-        s.magic = SONG_MAGIC;
-        got = sizeof s;
+        memcpy(to, from, (size_t)((char *)&s + SONG_V14_SIZE - to));
+        s.magic = SONG_MAGIC_V14;
+        got = SONG_V14_SIZE;
     }
     if (got == SONG_V1_SIZE && s.magic == SONG_MAGIC_V1)
         fill_defaults(&s, SONG_V1_SIZE);
@@ -3004,6 +3222,8 @@ int song_load(const char *path)
         fill_defaults(&s, SONG_V11_SIZE);
     else if (got == SONG_V12_SIZE && s.magic == SONG_MAGIC_V12)
         fill_defaults(&s, SONG_V12_SIZE);
+    else if (got == SONG_V14_SIZE && s.magic == SONG_MAGIC_V14)
+        fill_defaults(&s, SONG_V14_SIZE);
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
     for (int v = 0; v < NV; v++) {
@@ -3084,6 +3304,11 @@ int song_load(const char *path)
     sanitize_fmx(s.fm_x);
     for (int k = 0; k < NKIT; k++)
         sanitize_fmx(s.kit_fm_x[k]);
+    sanitize_moves(s.mv);
+    for (int k = 0; k < NKIT; k++)
+        sanitize_moves(s.kit_mv[k]);
+    s.morph_to = clampi(s.morph_to, 0, NKIT);
+    s.morph = clampi(s.morph, 0, 100);
     sanitize_steps(&s.st, s.cell);
     for (int i = 0; i < NSLOT; i++)
         sanitize_steps(&s.slot_st[i], s.slot_cell[i]);
@@ -3119,5 +3344,5 @@ void engine_init(int sample_rate)
     rng = 0x9e3779b9u;
     sps = sr * 15.f / song.bpm;
     for (int v = 0; v < NV; v++)
-        set_pan(&vox[v], def_pan[v] / 100.f);
+        set_pan(&vox[v], def_pan[v] / 100.f), vox[v].lv = vox[v].m_rate = 1.f;
 }

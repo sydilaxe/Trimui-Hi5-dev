@@ -4,6 +4,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "motion.h"
 
 /* the app offers any release newer than this. Release builds set it from the tag
  * (make VERSION=x.y.z, which CI does); this is the version of a plain build. */
@@ -160,6 +161,10 @@ typedef struct {
     int fm_x[NFM][NFMX];
     int kit_fm_x[NKIT][NFM][NFMX];
     StepLanes st, slot_st[NSLOT];
+    /* TrimUI, MOTION: each voice's modulators, and in the kits; the kit the sounds and the mix are blended into (1 to
+     * NKIT, 0 none; an empty one is none) and how far, 0..100. All 0 in older songs */
+    Mover mv[NV][NMOVE], kit_mv[NKIT][NV][NMOVE];
+    int morph_to, morph;
 } Song;
 
 /* where the audio input goes: nowhere, every FM voice, or one (the hat is a
@@ -194,6 +199,7 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V10_SIZE offsetof(Song, in_route)
 #define SONG_V11_SIZE offsetof(Song, in_src)
 #define SONG_V12_SIZE offsetof(Song, fm_x)
+#define SONG_V14_SIZE offsetof(Song, mv)
 
 typedef struct {
     float *data;
@@ -255,6 +261,7 @@ typedef struct {
     volatile int cur_slot;      /* slot the pattern was last loaded from / saved to, or -1 */
     volatile int cur_kit;       /* same for kits */
     volatile int chain_pos, chain_bar;
+    volatile float move_out[NV][NMOVE]; /* the modulators where they stand, -1..1 (FOLLOW 0..1), for the screen */
     volatile float in_meter; /* the audio input's peak, after IN GAIN (0..1+), for the audio pop-up's GAIN row */
 } Live;
 
@@ -273,6 +280,10 @@ void param_format(int v, int p, char *buf, int n);
 
 /* ready-made sounds for the FM voices (TrimUI): fm_sound_load sets everything but STUTTR and GLITCH */
 #define NSOUND 8
+/* what a voice's modulator can move (TG_*): 0 to move_targets(v) - 1 */
+int move_targets(int v);
+const char *move_target_name(int v, int t);
+
 int fm_sound_now(int v); /* the ready-made sound the voice is set to, or -1: one of its own */
 const char *fm_sound_name(int v, int i);
 void fm_sound_load(int v, int i);

@@ -98,7 +98,12 @@ static const struct { const char *name; int fm, hat; } macros[NMACRO] = {
     {"SOUND", -1, H_SAMPLE},    {"PITCH", P_TUNE, H_PITCH},           {"BRIGHT", P_INDEX, H_TONE},
     {"LENGTH", P_DECAY, P_DECAY}, {"GRAINS", NPARAM + FX_MICRO, H_LOOP}, {"KEYS", NPARAM + FX_CLICK, NPARAM + HX_SHINE},
     {"CHAOS", P_GLITCH, P_GLITCH}};
-static int syn_full, syn_m;
+enum { SYN_SIMPLE, SYN_ALL, SYN_MOTION, NSYN }; /* the SYNTH page's views, R2 + Y goes round them */
+static int syn_view, syn_m;
+/* MOTION: four settings for each of a voice's modulators, then the kit morph across the bottom */
+enum { MO_MOVES, MO_SHAPE, MO_RATE, MO_DEPTH, NMOROW };
+#define MO_MORPH (NMOVE * NMOROW)
+static int mo_r;
 /* the PLAY page. The thumbs' order: the low drums under the left one, the high ones under the right; and three buttons that
  * change the drums being held, or with none held the whole beat (with a mutator each) */
 static const int drum_btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
@@ -151,7 +156,7 @@ void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void)) { aud_toggle
 static void update_fx(void);
 int ui_page(void) { return page; }
 void ui_set_page(int p) { page = p, sp_open = 0; }
-void ui_synth_full(int on) { syn_full = on; }
+void ui_synth_full(int on) { syn_view = on ? SYN_ALL : SYN_SIMPLE; }
 
 int ui_take_changed(void)
 {
@@ -764,7 +769,7 @@ static void sound_step(int dir)
 }
 
 /* the setting under the SYNTH page's cursor: a param, or -1 for the ready-made sound */
-static int syn_at(void) { return syn_full ? syn_p : syn_v == V_HAT ? macros[syn_m].hat : macros[syn_m].fm; }
+static int syn_at(void) { return syn_view ? syn_p : syn_v == V_HAT ? macros[syn_m].hat : macros[syn_m].fm; }
 
 static void play_opened(int v)
 {
@@ -1099,6 +1104,69 @@ int ui_play_level(int set)
     return live.play_level < 1 ? 1 : live.play_level;
 }
 
+/* the MOTION view: X / B on what is chosen */
+static void motion_adjust(Mover *m, int row, int dir, int repeats)
+{
+    switch (row) {
+    case MO_MOVES:
+        m->target = (uint8_t)wrap(m->target + dir, move_targets(syn_v));
+        if (m->target && !m->depth) /* heard at once */
+            m->depth = 30, m->rate = m->rate ? m->rate : 2;
+        break;
+    case MO_SHAPE: m->shape = (uint8_t)wrap(m->shape + dir, NSHAPE); break;
+    case MO_RATE: m->rate = (uint8_t)clampi(m->rate + dir, 0, NRATE - 1); break;
+    case MO_DEPTH: m->depth = (int8_t)clampi(m->depth + dir * (repeats > 12 ? 5 : 1), -100, 100); break;
+    }
+}
+
+static int morph_kit(void) { return song.morph_to && song.kit_used[song.morph_to - 1]; }
+
+static void motion_button(int b, int repeats)
+{
+    int row = mo_r % NMOROW, dir = b == BTN_X ? 1 : -1;
+    Mover *m = mo_r < MO_MORPH ? &song.mv[syn_v][mo_r / NMOROW] : NULL;
+    switch (b) {
+    case BTN_UP:
+    case BTN_DOWN: mo_r = wrap(mo_r + (b == BTN_DOWN ? 1 : -1), MO_MORPH + 1); return;
+    case BTN_LEFT:
+    case BTN_RIGHT: syn_v = wrap(syn_v + (b == BTN_RIGHT ? 1 : -1), NV); syn_p = syn_p < nparam(syn_v) ? syn_p : nparam(syn_v) - 1; return;
+    }
+    if (m) {
+        if (b != BTN_A)
+            live.cur_kit = -1; /* no longer the kit's */
+        if (b == BTN_A)
+            engine_audition(syn_v);
+        else if (b == BTN_X || b == BTN_B)
+            motion_adjust(m, row, dir, repeats);
+        else if (b == BTN_Y && !repeats) {
+            if (row == MO_DEPTH)
+                m->depth = (int8_t)-m->depth;
+            else if (row == MO_SHAPE)
+                m->seed++, say(m->shape >= SH_RANDOM && m->shape <= SH_PATTERN ? "NEW NUMBERS" : "RANDOM, DRIFT AND PATTERN HAVE NUMBERS TO ROLL");
+            else if (row == MO_RATE)
+                m->rate = (uint8_t)(rand() % NRATE);
+            else
+                motion_adjust(m, MO_MOVES, 1 + rand() % (move_targets(syn_v) - 1), 0);
+        }
+        return;
+    }
+    if (b == BTN_A && !repeats) { /* the next kit there is, then none */
+        int i = song.morph_to;
+        do
+            i = wrap(i + 1, NKIT + 1);
+        while (i && !song.kit_used[i - 1]);
+        song.morph_to = i;
+        if (!i)
+            say("NO KIT  (THEY ARE SAVED ON SONG)");
+    }
+    else if (!morph_kit())
+        say("A CHOOSES A KIT TO MORPH TO");
+    else if (b == BTN_Y && !repeats)
+        song.morph = song.morph < 50 ? 100 : 0;
+    else if (b == BTN_X || b == BTN_B)
+        song.morph = clampi(song.morph + dir * (repeats > 12 ? 5 : 1), 0, 100);
+}
+
 static void action(int b, int repeats)
 {
     if (held[BTN_R2] && is_dpad(b))
@@ -1142,7 +1210,7 @@ static void action(int b, int repeats)
     }
     if (page == PAGE_SYNTH && held[BTN_R2] && b == BTN_Y) {
         if (!repeats)
-            syn_full = !syn_full, say(syn_full ? "EVERY SETTING" : "SIMPLE");
+            syn_view = wrap(syn_view + 1, NSYN), say("%s", syn_view == SYN_ALL ? "EVERY SETTING" : syn_view ? "MOTION" : "SIMPLE");
         return;
     }
     if (page == PAGE_SYNTH && held[BTN_R2] && (b == BTN_A || b == BTN_B)) {
@@ -1252,11 +1320,13 @@ static void action(int b, int repeats)
         case BTN_Y: if (!repeats) dice_fx(); break; /* the dice */
         }
     }
+    else if (syn_view == SYN_MOTION)
+        motion_button(b, repeats);
     else {
         switch (b) {
         case BTN_UP:
         case BTN_DOWN:
-            if (syn_full)
+            if (syn_view)
                 syn_p = wrap(syn_p + (b == BTN_DOWN ? 1 : -1), nparam(syn_v));
             else
                 syn_m = wrap(syn_m + (b == BTN_DOWN ? 1 : -1), NMACRO);
@@ -1602,9 +1672,9 @@ static void draw_footer(void)
         "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP B+START:STEPS",
         "<>:VOICE ^v:ADJUST A:NEXT ROW Y:MUTE X:SOLO",
 #ifdef HI5_BRICKPRO
-        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:ALL HOME:RANDOM",
+        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:VIEW HOME:RANDOM",
 #else
-        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:ALL SWITCH:RANDOM",
+        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:VIEW SWITCH:RAND",
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
@@ -1620,6 +1690,11 @@ static void draw_footer(void)
                : sp_row == 1 + ROW_HIT && held[BTN_R2] ? "R2+  A:COPY THE LOCKS  X:PASTE  Y:PASTE ON EVERY STEP"
                : sp_row ? "<>:STEP A:SET X/Y:CHANGE SELECT:WHAT R1:TAP L1:ERASE B:CLOSE"
                         : "A OR <>: EUCLID / STEPS  ^v:ROW  R1:TAP L1:ERASE B:CLOSE";
+    if (page == PAGE_SYNTH && syn_view == SYN_MOTION)
+        hint = mo_r == MO_MORPH ? "X/B:HOW FAR  A:THE NEXT KIT  Y:STRAIGHT ACROSS  R2+Y:VIEW"
+               : mo_r % NMOROW == MO_DEPTH ? "X/B:+/-  Y:TURN IT ROUND  A:HIT  R2+Y:VIEW"
+               : mo_r % NMOROW == MO_SHAPE ? "X/B:+/-  Y:NEW RANDOM NUMBERS  A:HIT  R2+Y:VIEW"
+                                           : "X/B:+/-  Y:DICE  A:HIT  R2+Y:VIEW";
     if (page == PAGE_SONG)
         hint = sg_cur == SG_SYNC    ? "^v:OFF/AUTO/LEAD/FOLLOW  (WIFI MUST BE ON)"
                : sg_cur == SG_MIDI  ? "^v:MIDI CLOCK AUTO/SEND/FOLLOW/OFF  (USB)"
@@ -1961,6 +2036,85 @@ static void draw_synth_simple(void)
         }
 }
 
+/* the MOTION view: each voice's two modulators, what they move first, their shape as it runs over them; the morph below */
+static void draw_motion(void)
+{
+    const int y0 = BODY_Y + 26, rh = 30, scope = 40, ph = scope + NMOROW * rh + 6;
+    static const char *const names[NMOROW] = {"", "", "RATE", "DEPTH"};
+    for (int v = 0; v < NV; v++)
+        for (int k = 0; k < NMOVE; k++) {
+            const Mover *m = &song.mv[v][k];
+            int x = v * 128 + 3, w = 122, y = y0 + k * ph, on = m->target != 0;
+            uint32_t col = on ? vcol[v] : C_LINE;
+            /* one cycle of it (eight of the held values' steps), a dot where it stands */
+            gfx_fill(x, y, w, scope - 4, C_PANEL);
+            gfx_fill(x + 6, y + (scope - 4) / 2, w - 12, 1, C_LINE);
+            float mid = y + (scope - 4) * 0.5f, amp = 13.f, last = 0.f;
+            int runs = m->shape == SH_RANDOM || m->shape == SH_DRIFT;
+            if (m->shape < SH_FOLLOW)
+                for (int i = 0; i <= w - 24; i++) {
+                    float at = move_shape(m, (double)i / (w - 23) * (runs ? 8 : 1));
+                    float yy = mid - amp * at;
+                    if (i)
+                        gfx_fill(x + 6 + i, (int)fminf(yy, last), 2, (int)fabsf(yy - last) + 2, gfx_mix(C_PANEL, col, 0.7f));
+                    last = yy;
+                }
+            else {
+                char s[16];
+                snprintf(s, sizeof s, "%s", voice_names[m->shape - SH_FOLLOW]);
+                gfx_text(x + 6, y + 8, s, on ? vcol[m->shape - SH_FOLLOW] : C_DIM, FONT_SMALL);
+            }
+            if (on)
+                gfx_disc(x + w - 9, mid - amp * live.move_out[v][k], 4.f, 0xffffff);
+
+            for (int r = 0; r < NMOROW; r++) {
+                int yy = y + scope - 2 + r * rh, h = rh - 3, sel = v == syn_v && mo_r == k * NMOROW + r;
+                gfx_fill(x, yy, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.2f) : C_PANEL);
+                char s[16];
+                if (r == MO_MOVES)
+                    snprintf(s, sizeof s, "%s", on ? move_target_name(v, m->target) : "MOVES -");
+                else if (r == MO_SHAPE)
+                    snprintf(s, sizeof s, "%s", move_shape_name(m->shape));
+                else if (r == MO_RATE)
+                    move_rate_name(m, s, sizeof s);
+                else
+                    snprintf(s, sizeof s, m->depth ? "%+d%%" : "0%%", m->depth);
+                uint32_t tc = !on ? C_DIM : r == MO_MOVES ? vcol[v] : C_TEXT;
+                if (r == MO_DEPTH) {
+                    int cx = x + w / 2, dx = m->depth * (w / 2 - 6) / 100;
+                    gfx_fill(x + 6, yy + h - 5, w - 12, 2, C_LINE);
+                    gfx_fill(dx < 0 ? cx + dx : cx, yy + h - 5, abs(dx) + 1, 2, on ? vcol[v] : C_DIM);
+                }
+                int ty = yy + (r == MO_DEPTH ? 0 : 3);
+                if (names[r][0]) {
+                    gfx_text(x + 6, ty, r == MO_RATE && m->shape >= SH_FOLLOW ? "FALL" : names[r], sel ? vcol[v] : C_DIM, FONT_SMALL);
+                    gfx_text(x + w - 6 - gfx_text_w(s, FONT_SMALL), ty, s, tc, FONT_SMALL);
+                }
+                else
+                    gfx_text(x + 6, ty, s, tc, FONT_SMALL);
+                if (sel)
+                    gfx_rect(x, yy, w, h, 2, vcol[v]);
+            }
+        }
+
+    int y = y0 + NMOVE * ph + 2, h = FOOTER_Y - 4 - y, sel = mo_r == MO_MORPH, there = morph_kit();
+    gfx_fill(3, y, SCREEN_W - 9, h, sel ? gfx_mix(C_PANEL2, C_ACCENT, 0.2f) : C_PANEL);
+    if (sel)
+        gfx_rect(3, y, SCREEN_W - 9, h, 2, C_ACCENT);
+    int ty = y + (h - gfx_font_h(FONT_SMALL)) / 2, bx = 250, bw = 310;
+    gfx_text(12, ty, "MORPH TO", sel ? C_TEXT : C_DIM, FONT_SMALL);
+    char s[16];
+    snprintf(s, sizeof s, there ? "KIT %d" : "NO KIT", song.morph_to);
+    gfx_text(120, ty, s, there ? C_TEXT : C_DIM, FONT_SMALL);
+    gfx_fill(bx, y + h / 2 - 3, bw, 6, C_LINE);
+    if (there) {
+        gfx_fill(bx, y + h / 2 - 3, bw * song.morph / 100, 6, C_ACCENT);
+        gfx_disc(bx + bw * song.morph / 100, y + h / 2, 6.f, 0xffffff);
+        snprintf(s, sizeof s, "%d%%", song.morph);
+        gfx_text(SCREEN_W - 16 - gfx_text_w(s, FONT_SMALL), ty, s, C_TEXT, FONT_SMALL);
+    }
+}
+
 /* the PLAY page: the world, and as few words as will do */
 /* a button on the screen: its letter or arrow in a ring, lit while it is down; a drum's in the shape it has (v, or -1) */
 static void draw_key(int cx, int cy, int btn, uint32_t c, int down, int v)
@@ -2037,8 +2191,11 @@ static void draw_play(void)
 static void draw_synth(void)
 {
     draw_voice_headers(syn_v);
-    if (!syn_full) {
-        draw_synth_simple();
+    if (syn_view != SYN_ALL) {
+        if (syn_view == SYN_MOTION)
+            draw_motion();
+        else
+            draw_synth_simple();
         return;
     }
     const int y0 = BODY_Y + 24;
@@ -2367,12 +2524,12 @@ void ui_draw_loading(uint32_t *fb, const char *msg)
  * bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
  * the kit. A CC's 0-127 spans the setting's range; an on / off is on from 64. */
 enum { CCK_VOICE, CCK_PARAM, CCK_LEVEL, CCK_PAN, CCK_DRIVE, CCK_SEND, CCK_MUTE, CCK_SOLO, CCK_BPM, CCK_MASTER,
-       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT, CCK_IN_ROUTE, CCK_IN_DEPTH };
+       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT, CCK_IN_ROUTE, CCK_IN_DEPTH, CCK_MORPH };
 typedef struct {
     unsigned char cc, kind, a, b; /* a, b: the param, or the row and field (0 on, 1 steps, 2 hits, 3 rotate) */
 } CcMap;
 static const CcMap cc_map[] = {
-    {2, CCK_VOICE, 0, 0},
+    {1, CCK_MORPH, 0, 0},   {2, CCK_VOICE, 0, 0},
     {14, CCK_PARAM, 0, 0},  {15, CCK_PARAM, 1, 0},  {16, CCK_PARAM, 2, 0},  {17, CCK_PARAM, 3, 0},
     {18, CCK_PARAM, 4, 0},  {19, CCK_PARAM, 5, 0},  {20, CCK_PARAM, 6, 0},  {21, CCK_PARAM, 7, 0},
     {22, CCK_PARAM, 8, 0},  {23, CCK_PARAM, 9, 0},  {24, CCK_PARAM, 10, 0},
@@ -2470,6 +2627,7 @@ int ui_midi_cc(int ch, int cc, int v)
     }
     case CCK_IN_ROUTE: song.in_route = v * NINROUTE / 128; break;
     case CCK_IN_DEPTH: song.in_depth = cc_scale(v, 0, 100); break;
+    case CCK_MORPH: song.morph = cc_scale(v, 0, 100); break;
     }
     changed = 1;
     ui_unlock();
@@ -2518,7 +2676,8 @@ void ui_midi_chart(FILE *f)
     static const char *const names[] = {"VOICE: the one the voice CCs act on", "", "Voice LEVEL", "Voice PAN",
                                         "Voice DRIVE", "Voice SEND (reverb)", "Voice MUTE", "Voice SOLO", "BPM",
                                         "MASTER", "MASTER DRIVE", "REVERB type", "REVERB TIME", "REVERB TONE", "",
-                                        "Pattern SLOT", "KIT", "Audio input ROUTE", "Audio input DEPTH"};
+                                        "Pattern SLOT", "KIT", "Audio input ROUTE", "Audio input DEPTH",
+                                        "MORPH: how far into MOTION's kit"};
     static const char *const rows[NROW] = {"HIT", "STUT", "GLITCH"}, *const fields[4] = {"ON", "STEPS", "HITS", "ROTATE"};
     fprintf(f, "| CC | Setting | Range |\n|---|---|---|\n");
     for (int i = 0; i < NCC_MAP; i++) {

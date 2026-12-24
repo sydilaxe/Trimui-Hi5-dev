@@ -149,7 +149,7 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   selects, X / B are + / - (hold them to keep going, faster the longer you hold), Y rolls the dice on the selected
   setting and A plays the voice. **R2 + A / R2 + B** load the voice's next / previous ready-made sound wherever the
   cursor is.
-  - **R2 + Y** shows every setting, and back. The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
+  - **R2 + Y** goes round three views: these seven, every setting, and [MOTION](#motion). The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
     (DRIVE on SUB), STUTTR and GLITCH, then ALGO, RATIO2, C.WAVE, M.WAVE, M.DEC, MICRO and CLICK (see
     [The FM voices](#the-fm-voices)). The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT, RESO and SHINE. In the simple
     view BRIGHT is INDEX, LENGTH is DECAY, GRAINS is MICRO, KEYS is CLICK and CHAOS is GLITCH.
@@ -238,6 +238,29 @@ The ready-made sounds:
 HI5 SUB, KICK, SNARE and PERC, and OHMDRIFT, PRESSURN, PRISMASH and GLASSEL, are the original engine's pure
 two-operator FM, with everything above off. The kits keep these settings, and random sounds roll them too.
 
+### MOTION
+
+The SYNTH page's third view (**R2 + Y** twice): two **modulators** for each voice, and a **morph** into another kit.
+
+| Row | Does |
+| --- | --- |
+| (the first) | What it moves: LEVEL, PAN, SEND (reverb), MORPH, or any of the voice's settings; - is off |
+| (the second) | Its shape: SINE, TRIANGLE, RISE, FALL, SQUARE; **RANDOM** (a new value each time round), **DRIFT** (a slow wander), **PATTERN** (eight values that loop); or **BY** a drum: how loud it is. Y rolls RANDOM, DRIFT and PATTERN new numbers |
+| RATE | 4 bars to 1/32 on the beat, with 11/16, 7/16 and 5/16 to run across the bar, then 0.1 to 25 Hz. BY a drum it is FALL, how slowly it lets go |
+| DEPTH | How far, -100 to +100 % of the setting's range (TUNE and PITCH: two octaves). Y turns it round |
+
+**TUNE** (the hat's PITCH), **INDEX**, **LEVEL** and **SEND** go on moving while the sound rings. Everything else is taken
+as a hit is struck, so choices such as ALGO, the waveforms and the hat's SAMPLE can change from hit to hit.
+The beat's rates follow the song's place, so a pattern plays the same each time. The settings themselves are never
+changed.
+
+Some to try: SUB's LEVEL, BY KICK, at -70 (the bass ducks under the kick, a muted kick too); SUB's INDEX on a SINE at
+1/8; PERC's TUNE on a PATTERN; SNARE's RATIO2 at RANDOM, 1/16; the hat's SAMPLE at RANDOM.
+
+**MORPH TO**, at the bottom, blends the sounds and the mix into a saved kit: A chooses it, X / B go further in or back, Y
+goes straight across. Numbers glide, choices change half way. A voice's modulator can move its own MORPH, and a
+keyboard's modulation wheel (CC 1) moves everyone's. The modulators are kept in the kits; both are kept in the song.
+
 ## Brick Pro: the sticks
 
 The Brick Pro build adds the two analog sticks, for playing live. They spring back when let
@@ -323,7 +346,7 @@ clock times the clock both ways and the link between Bricks.
   and its phase is held by trimming the playback speed, as Wi-Fi sync does. START plays from the
   first step, CONTINUE and song position pick up where they say, STOP stops.
 - **Settings by MIDI CC:** the important voice, mixer, pattern and play settings each have a CC, on
-  any channel: CC 2 chooses the voice, 14-24 its params (31, 118, 119 and 3 the FM voices' last four), 25-30 its level, pan, drive, send, mute and
+  any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119 and 3 the FM voices' last four), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
   the kit, 116-117 the audio input's ROUTE and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40

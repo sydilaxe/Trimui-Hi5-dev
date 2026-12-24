@@ -1162,7 +1162,7 @@ static void test_steps(const char *out, uint32_t *fb)
     fwrite(&song, offsetof(Song, fm_x), 1, sf);
     for (int i = 0; i < (1 + NKIT) * NFM; i++)
         fwrite((int *)&song.fm_x[0][0] + i * NFMX, sizeof(int), 6, sf);
-    fwrite((char *)&song + offsetof(Song, st), sizeof song - offsetof(Song, st), 1, sf);
+    fwrite((char *)&song + offsetof(Song, st), SONG_V14_SIZE - offsetof(Song, st), 1, sf);
     fclose(sf);
     song_default();
     kept &= song_load(path13) && song.st.lock[V_HAT][31].skip == 25 && song.fm_x[V_PERC][FX_MWAVE] == 3 &&
@@ -1864,6 +1864,223 @@ static void test_play(const char *out)
     song_default();
 }
 
+/* ---- MOTION: the modulators and the kit morph (motion.h) */
+/* n frames from the top of the song, the voices and the random numbers as at the start; lanes: each voice alone */
+static void from_top(float *o, float *lanes, int n)
+{
+    static float quiet[2 * RATE];
+    static const int off[NV];
+    static const float *const none[NV];
+    for (int run = 0; run < 2; run++) { /* the first lets the faders and the last sound's remains settle: then it is exact */
+        engine_set_playing(0);
+        for (int i = 0; i < 5; i++)
+            engine_render_io(NULL, quiet, RATE);
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < n; i += 441)
+            engine_render_mc(none, off, o + 2 * i, lanes ? lanes + NLANE * i : NULL, 0, 0, 441);
+    }
+    engine_set_playing(0);
+}
+static void only(int v) /* a plain hit of v alone, each beat */
+{
+    song_default();
+    for (int u = 0; u < NV; u++)
+        for (int r = 0; r < NROW; r++)
+            song.cell[u][r].on = u == v && r == ROW_HIT;
+    song.cell[v][ROW_HIT] = (Cell){1, 4, 1, 0};
+    song.bpm = 120.f;
+}
+static double lane_rms(const float *l, int v, int from, int n)
+{
+    double e = 0;
+    for (int i = from; i < from + n; i++)
+        e += (double)l[i * NLANE + v] * l[i * NLANE + v];
+    return sqrt(e / n);
+}
+static void test_motion(const char *out)
+{
+    enum { BEAT = RATE / 2, FR = 200 * 441 }; /* a beat at 120 BPM; four of them */
+    static float a[2 * FR], b[2 * FR], la[NLANE * FR], lb[NLANE * FR];
+    char path[512], s[24];
+
+    /* the shapes: in range, always the same, PATTERN round after eight; the names there */
+    int shapes = 1;
+    for (int k = 0; k < NSHAPE; k++) {
+        Mover m = {.shape = (uint8_t)k, .seed = 3};
+        for (int i = 0; i < 400; i++) {
+            float x = move_shape(&m, i * 0.037);
+            shapes &= x >= -1.f && x <= 1.f && x == move_shape(&m, i * 0.037);
+        }
+        for (int r = 0; r < NRATE; r++)
+            m.rate = (uint8_t)r, move_rate_name(&m, s, sizeof s), shapes &= s[0] != 0;
+    }
+    Mover pat = {.shape = SH_PATTERN};
+    for (int i = 0; i < 8; i++)
+        shapes &= move_shape(&pat, i / 8.0) == move_shape(&pat, 5 + i / 8.0);
+
+    /* taken at the hit: PERC's DECAY at random, each beat's length its own; the same from the top again; the song's own
+     * settings untouched, and none of it once off */
+    only(V_PERC);
+    from_top(a, la, FR);
+    song.mv[V_PERC][0] = (Mover){.shape = SH_RANDOM, .rate = 7, .target = TG_PARAM + P_DECAY, .depth = 80};
+    from_top(b, lb, FR);
+    double e[4], lo = 9, hi = 0;
+    for (int i = 0; i < 4; i++) {
+        e[i] = lane_rms(lb, V_PERC, i * BEAT, BEAT);
+        lo = fmin(lo, e[i]), hi = fmax(hi, e[i]);
+    }
+    static float c[2 * FR];
+    from_top(c, NULL, FR);
+    int hit = hi > 1.3 * lo && !memcmp(b, c, sizeof b) && song.param[V_PERC][P_DECAY] == 26;
+    song.mv[V_PERC][0].target = TG_NONE;
+    from_top(b, NULL, FR);
+    int off = !memcmp(a, b, sizeof a);
+
+    /* as it sounds: SUB's TUNE and INDEX in one long note, half a cycle apart: another pitch, another brightness */
+    int live_ok = 1;
+    for (int k = 0; k < 2; k++) {
+        only(V_SUB);
+        song.param[V_SUB][P_DECAY] = 100, song.param[V_SUB][P_SWEEP] = 0, song.param[V_SUB][P_INDEX] = 30;
+        song.cell[V_SUB][ROW_HIT] = (Cell){1, 16, 1, 0};
+        song.mv[V_SUB][0] = (Mover){.shape = SH_SQUARE, .rate = 4, .target = TG_PARAM + (k ? P_INDEX : P_TUNE), .depth = k ? 30 : 50};
+        from_top(b, lb, FR);
+        int up[2] = {0, 0}; /* the first half and the second of the 1/2 note: its crossings, its edge */
+        double edge[2] = {0, 0}, lev[2];
+        for (int h = 0; h < 2; h++) {
+            for (int i = h * BEAT + 4000; i < (h + 1) * BEAT; i++) {
+                float x = lb[(i - 1) * NLANE + V_SUB], y = lb[i * NLANE + V_SUB];
+                up[h] += x < 0.f && y >= 0.f, edge[h] += fabsf(y - x);
+            }
+            lev[h] = lane_rms(lb, V_SUB, h * BEAT + 4000, BEAT - 4000);
+        }
+        live_ok &= k ? edge[0] / lev[0] > 1.3 * edge[1] / lev[1] : up[0] > 3 * up[1]; /* two octaves apart: four times */
+    }
+
+    /* LEVEL by the kick, turned round: SUB draws back under it, a muted one too */
+    only(V_SUB);
+    song.param[V_SUB][P_DECAY] = 100;
+    song.cell[V_KICK][ROW_HIT] = (Cell){1, 4, 1, 2};
+    song.mute[V_KICK] = 1;
+    from_top(a, la, FR);
+    song.mv[V_SUB][1] = (Mover){.shape = SH_FOLLOW + V_KICK, .rate = 4, .target = TG_LEVEL, .depth = -100};
+    from_top(b, lb, FR);
+    double under = lane_rms(lb, V_SUB, BEAT / 2 + 200, 2000) / lane_rms(la, V_SUB, BEAT / 2 + 200, 2000);
+    double clear = lane_rms(lb, V_SUB, BEAT / 2 - 4000, 3000) / lane_rms(la, V_SUB, BEAT / 2 - 4000, 3000);
+    int duck = under < 0.4 && clear > 0.98;
+
+    /* the kit morph: at 0 the song, at 100 the kit, sample for sample, between them neither; an empty kit is none */
+    song_default();
+    for (int v = 0; v < NFM; v++)
+        fm_sound_load(v, 3 + v);
+    song.vol[V_KICK] = 50, song.pan[V_PERC] = -80, song.drive[V_SNARE] = 40, song.master_drive = 30, song.hat_x[HX_SHINE] = 50;
+    kit_save(4);
+    Song other = song;
+    from_top(a, NULL, FR);
+    song_default();
+    from_top(b, NULL, FR);
+    memcpy(song.kit_param, other.kit_param, sizeof song.kit_param), memcpy(song.kit_fm_x, other.kit_fm_x, sizeof song.kit_fm_x);
+    memcpy(song.kit_hat_x, other.kit_hat_x, sizeof song.kit_hat_x), memcpy(song.kit_vol, other.kit_vol, sizeof song.kit_vol);
+    memcpy(song.kit_pan, other.kit_pan, sizeof song.kit_pan), memcpy(song.kit_drive, other.kit_drive, sizeof song.kit_drive);
+    memcpy(song.kit_master_drive, other.kit_master_drive, sizeof song.kit_master_drive), song.kit_used[4] = 1;
+    song.morph_to = 5;
+    from_top(c, NULL, FR);
+    int morph = !memcmp(b, c, sizeof b);
+    song.morph = 50;
+    from_top(c, NULL, FR);
+    morph &= rms_diff(b, c, FR) > 0.01 && rms_diff(a, c, FR) > 0.01;
+    song.morph = 100;
+    from_top(c, NULL, FR);
+    double far = rms_diff(a, c, FR);
+    morph &= far < 1e-3;
+    song.morph_to = 6;
+    from_top(c, NULL, FR);
+    morph &= rms_diff(b, c, FR) < 1e-5; /* (the faders have been there and back: their last bit may differ) */
+
+    /* everything at once, as far as it goes: no more than full scale, nothing that isn't a number */
+    int sane = 1;
+    song.morph_to = 5;
+    srand(5);
+    for (int i = 0; i < 120; i++) {
+        for (int v = 0; v < NV; v++)
+            for (int k = 0; k < NMOVE; k++)
+                song.mv[v][k] = (Mover){.shape = (uint8_t)(rand() % NSHAPE), .rate = (uint8_t)(rand() % NRATE), .seed = (uint8_t)i,
+                                        .target = (uint8_t)(rand() % move_targets(v)), .depth = (int8_t)(rand() & 1 ? 100 : -100)};
+        engine_set_playing(1);
+        engine_render_io(NULL, c, BEAT);
+        for (int n = 0; n < 2 * BEAT; n++)
+            sane &= c[n] >= -1.f && c[n] <= 1.f;
+    }
+    engine_set_playing(0);
+
+    /* kept in a kit and in the song; a song from before has none */
+    kit_save(1);
+    Song was = song;
+    memset(song.mv, 0, sizeof song.mv);
+    kit_load(1);
+    snprintf(path, sizeof path, "%s/motion.sav", out);
+    int kept = !memcmp(song.mv, was.mv, sizeof was.mv) && song_save(path);
+    song_default();
+    kept &= song_load(path) && !memcmp(song.mv, was.mv, sizeof was.mv) && song.morph_to == 5 && song.morph == 100;
+    song.magic = 0x4849350eu;
+    FILE *f = fopen(path, "wb");
+    fwrite(&song, SONG_V14_SIZE, 1, f);
+    fclose(f);
+    song_default();
+    int old = song_load(path) && song.kit_used[4] && !song.mv[0][0].target && !song.kit_mv[1][0][0].target && !song.morph_to;
+
+    /* the page: R2 + Y twice from the simple view; X chooses, a target is heard at once; Y turns the depth round; the morph */
+    song_default();
+    kit_save(2);
+    ui_set_page(PAGE_SYNTH), ui_synth_full(0);
+    ui_button(BTN_R2, 1), press(BTN_Y), press(BTN_Y), ui_button(BTN_R2, 0);
+    for (int v = 0; v < NV; v++) /* wherever the script left the cursor */
+        press(BTN_LEFT);
+    press(BTN_X), press(BTN_X);
+    int at = -1;
+    for (int v = 0; v < NV; v++)
+        if (song.mv[v][0].target == TG_PAN && song.mv[v][0].depth == 30)
+            at = v;
+    press(BTN_DOWN), press(BTN_X), press(BTN_DOWN), press(BTN_X), press(BTN_DOWN), press(BTN_Y);
+    int page = at >= 0 && song.mv[at][0].shape == SH_TRIANGLE && song.mv[at][0].rate == 3 && song.mv[at][0].depth == -30;
+    for (int i = 0; i < 4; i++)
+        press(BTN_UP);
+    press(BTN_A), press(BTN_Y);
+    page &= song.morph_to == 3 && song.morph == 100;
+    press(BTN_A);
+    page &= song.morph_to == 0;
+    page &= ui_midi_cc(0, 1, 64) && song.morph == 50;
+
+    /* a picture of it at work */
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    song.morph_to = 3, song.morph = 35;
+    memset(song.mv, 0, sizeof song.mv);
+    song.mv[V_SUB][0] = (Mover){.shape = SH_FOLLOW + V_KICK, .rate = 7, .target = TG_LEVEL, .depth = -70};
+    song.mv[V_SUB][1] = (Mover){.shape = SH_SINE, .rate = 9, .target = TG_PARAM + P_INDEX, .depth = 45};
+    song.mv[V_KICK][0] = (Mover){.shape = SH_RISE, .rate = 1, .target = TG_PARAM + P_DECAY, .depth = 25};
+    song.mv[V_SNARE][0] = (Mover){.shape = SH_RANDOM, .rate = 11, .seed = 2, .target = TG_PARAM + NPARAM + FX_RATIO2, .depth = 60};
+    song.mv[V_SNARE][1] = (Mover){.shape = SH_DRIFT, .rate = 13, .seed = 1, .target = TG_SEND, .depth = 40};
+    song.mv[V_PERC][0] = (Mover){.shape = SH_PATTERN, .rate = 2, .seed = 4, .target = TG_PARAM + P_TUNE, .depth = 50};
+    song.mv[V_PERC][1] = (Mover){.shape = SH_TRIANGLE, .rate = 6, .target = TG_PAN, .depth = 80};
+    song.mv[V_HAT][0] = (Mover){.shape = SH_RANDOM, .rate = 11, .target = TG_PARAM + H_SAMPLE, .depth = 100};
+    engine_set_playing(1);
+    ui_tick(2000);
+    for (int i = 0; i < 45; i++)
+        engine_render_io(NULL, a, RATE / 30), ui_tick(33), ui_draw(fb);
+    engine_set_playing(0);
+    snprintf(path, sizeof path, "%s/synth_motion.ppm", out);
+    write_ppm(path, fb);
+
+    printf("motion: shapes %d; at each hit, the same from the top %d, off the sound as it was %d; as it rings %d; the kick ducks "
+           "the bass %d (%.2f, clear %.2f); morph %d (%.5f); all at once in range %d; kept %d, an older song has none %d; the page "
+           "%d (want 1: %d)\n", shapes, hit, off, live_ok, duck, under, clear, morph, far, sane, kept, old, page,
+           shapes && hit && off && live_ok && duck && morph && sane && kept && old && page);
+    ui_synth_full(1);
+    ui_set_page(PAGE_PATTERN);
+    song_default();
+    engine_init(RATE);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--midi-chart")) { /* the CC table of docs/MIDI.md */
@@ -1892,6 +2109,10 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "--play-pairs")) {
         play_pairs(out);
+        return 0;
+    }
+    if (argc > 3 && !strcmp(argv[3], "--motion")) { /* that check alone */
+        test_motion(out);
         return 0;
     }
     ui_synth_full(1); /* (the script and the checks below work through every setting) */
@@ -2936,6 +3157,7 @@ int main(int argc, char **argv)
                opened, effects_off, bright, rings, bar, beat, others, dark && back);
         unsetenv(LED_PREFIX "_LED_FRAME");
     }
+    test_motion(out);
     free(pcm);
     return 0;
 }
