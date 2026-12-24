@@ -562,13 +562,13 @@ You need [zig](https://ziglang.org/) 0.14 for the cross-compile: `zig` on the pa
 make              # cross-compile build/brick/hi5 and build/brickpro/hi5
 make package      # the MustardOS .muxapps, as CI does
 make test         # host harness: screenshots, audio and checks into build/test
-make update-test  # the self-update end to end, against tools/fake_github.py
+make update-test  # the self-update end to end, against lib/brickio/tools/fake_github.py
 make install SD=/path/to/mounted/sdcard [DEVICE=brickpro]
 make build/hi5_synctest   # host-side Wi-Fi sync interop check
 ```
 
 Both builds are aarch64 for glibc 2.28, for the Cortex-A53. They link against a stand-in
-`libSDL2-2.0.so.0` made by `tools/mksdlstub.py`; the device's own SDL2 is used at run time.
+`libSDL2-2.0.so.0` made by `lib/brickio/tools/mksdlstub.py`; the device's own SDL2 is used at run time.
 `-DHI5_BRICKPRO` adds the sticks and makes the updater fetch the Brick Pro's packages.
 
 At run time the app reads MustardOS's "muOS-Keys" controller (its numbering is MustardOS's own,
@@ -595,7 +595,7 @@ the next release's manual with nothing else to do.
 
 `build/hi5_update APP_DIR [--force]` (built by `make update-test`) checks for a newer release
 and installs it into `APP_DIR`, the way the app does. Point `HI5_UPDATE_API` at
-`tools/fake_github.py` (`http://127.0.0.1:8766/latest.json`) to test an update without
+`lib/brickio/tools/fake_github.py` (`http://127.0.0.1:8766/latest.json`) to test an update without
 publishing one.
 
 The updater's HTTPS comes from [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.7, which
@@ -612,7 +612,7 @@ in statically.
 | `src/gfx.c`, `src/font_data.h` | Framebuffer drawing and the font |
 | `src/sync.c` | Wi-Fi sync (Columbia Street's) |
 | `lib/brickio/aclock.c` | Audio clock: where the music is at the speaker, for Wi-Fi sync (brickio's, as in the sibling apps) |
-| `src/update.c`, `src/net.c` | Self-update: GitHub's latest release, the download and unzip; HTTPS |
+| `src/update.c` | Self-update: which release is HI5's and which files are yours; the rest is brickio's `appupdate` and `https` |
 | `src/main_trimui.c` | Device entry point (SDL2: video scaled 1.6x, buttons, sticks, USB audio) |
 | `src/midi.c` | USB MIDI clock in and out (ALSA raw MIDI) |
 | `src/link.c` | The clock link between Bricks (the follower's bottom port as a USB gadget) |
@@ -622,10 +622,10 @@ in statically.
 | `src/main_synctest.c` | Host sync interop test |
 | `src/main_update.c` | Host updater (`build/hi5_update`) for tests |
 | `install.sh` | The one-line installer, over SSH |
-| `tools/fake_github.py`, `tools/update_test.sh` | A local GitHub stand-in and the update test |
+| `lib/brickio/tools/fake_github.py`, `tools/update_test.sh` | A local GitHub stand-in and the update test |
 | `tools/manual.py` | The PDF manual each release attaches (`make manual`) |
-| `tools/mbedtls.mk` | Builds Mbed TLS for each toolchain |
-| `tools/mksdlstub.py` | The stand-in SDL2 library to link against |
+| `lib/brickio/tools/mbedtls.mk` | Builds Mbed TLS for each toolchain |
+| `lib/brickio/tools/mksdlstub.py` | The stand-in SDL2 library to link against |
 | `dist/HI5/` | The app folder as installed on the card (`sysinfo.sh`: the system report) |
 | `dist/mustardos/` | What the MustardOS package adds: `mux_launch.sh`, `wake_screen.sh`, the list glyph |
 

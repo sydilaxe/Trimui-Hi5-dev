@@ -38,9 +38,8 @@
 #include "gfx.h"
 #include "mcroute.h"
 #include "hi5midi.h"
-#include "net.h"
+#include "https.h"
 #include "perflog.h"
-#include "record.h"
 #include "ringleds.h"
 #include "safefile.h"
 #include "shown.h"
@@ -49,6 +48,7 @@
 #include "uapanel.h"
 #include "update.h"
 #include "usbaudio.h"
+#include "wavrec.h"
 
 #ifdef HI5_BRICKPRO
 #define DEVICE_NAME "TrimUI Brick Pro"
@@ -123,7 +123,7 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
     aclock_request(t0, len / 4);
     engine_render((int16_t *)stream, len / 4);
     aclock_made(len / 4, engine_position(), engine_steps_per_frame());
-    rec_push((const int16_t *)stream, len / 4, rate, engine_position(), engine_steps_per_frame());
+    wr_push((const int16_t *)stream, len / 4, rate, engine_position(), engine_steps_per_frame());
     perf_audio_output((const int16_t *)stream, len / 4); /* JUMP: a click made here */
     ringleds_audio((const int16_t *)stream, len / 4);   /* the Brick Pro's top bar meter */
     perf_audio_end(t0);
@@ -189,7 +189,7 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
             s16[j] = (int16_t)(x > 32767.f ? 32767.f : x < -32768.f ? -32768.f : x);
         }
         perf_audio_output(s16, k);
-        rec_push(s16, k, rate, engine_position() - (frames - i - k) * engine_steps_per_frame(), engine_steps_per_frame());
+        wr_push(s16, k, rate, engine_position() - (frames - i - k) * engine_steps_per_frame(), engine_steps_per_frame());
         ringleds_audio(s16, k);
     }
     perf_audio_end(t0);
@@ -1269,7 +1269,8 @@ int main(int argc, char **argv)
         hi5_midi_start(lock, unlock);
     int update_auto = env_int("HI5_UPDATE", 1) != 0, update_tries = 0;
     if (update_auto) {
-        net_init(CA_BUNDLE);
+        update_setup(&hi5_release);
+        https_init("HI5/" HI5_VERSION " (TrimUI Brick)", CA_BUNDLE);
         ui_set_update(update_status(), install_update);
         fprintf(stderr, "updates from %s\n", update_asset());
     }
@@ -1354,7 +1355,7 @@ int main(int argc, char **argv)
         SDL_Delay(2);
     }
 
-    rec_close(); /* one under way ends here, whole */
+    wr_close(); /* one under way ends here, whole */
     asave_end(1); /* (the same .tmp) */
     if (!song_save(SAVE_PATH))
         perf_log("SAVE", "could not save %s (%s): the one from before is kept", SAVE_PATH, strerror(errno));

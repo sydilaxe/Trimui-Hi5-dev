@@ -90,8 +90,8 @@ jobs:
           done
           # the two builds differ by the Brick Pro's sticks (and the package each updates from)
           if cmp -s build/brick/hi5 build/brickpro/hi5; then echo "::error::the two builds are the same"; exit 1; fi
-          strings build/brick/hi5 | grep -qx "/HI5-mustardos-brick.muxapp"
-          strings build/brickpro/hi5 | grep -qx "/HI5-mustardos-brickpro.muxapp"
+          strings build/brick/hi5 | grep -qx "HI5-mustardos-brick.muxapp"
+          strings build/brickpro/hi5 | grep -qx "HI5-mustardos-brickpro.muxapp"
           # the version the binaries were built as, which the updater compares with the release
           strings build/brick/hi5 | grep -qx "THIS IS V$v"
           strings build/brickpro/hi5 | grep -qx "THIS IS V$v"

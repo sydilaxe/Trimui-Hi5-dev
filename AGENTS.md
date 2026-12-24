@@ -43,7 +43,7 @@ Where the code comes from:
   widens the older rows (`FMX_LESS`).
 - UNDO (`src/undo.c`): whatever changes the song by hand goes between `undo_begin` and `undo_end` (`by_hand` in `src/ui.c`
   does it for the buttons). `Song` alone is kept, so a setting outside it can't be undone.
-- RECORD (`src/record.c`): the audio thread only calls `rec_push`; the file is the writer thread's.
+- RECORD (brickio's `wavrec`): the audio thread only calls `wr_push`; the file is the writer thread's.
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
   lotus on its water, each drum the petals over its button, in the thumbs' order, going between pools of colour and the drums' waveforms. Keep it simple and calm: what is done to a drum shows on
   its petals, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
@@ -72,7 +72,7 @@ Where the code comes from:
   `in_vdepth`) are the song's. `engine_render_mc` and the RATIO / FEEDBACK targets are TrimUI additions: with
   them unused, the engine is the Miyoo's sample for sample. Don't grow an audio page of HI5's own again: a row every app wants
   goes into brickio.
-- `src/main_trimui.c`, `src/midi.c`, `src/link.c`, `src/update.c`, `src/net.c`, `install.sh`, `tools/`,
+- `src/main_trimui.c`, `src/midi.c`, `src/link.c`, `src/update.c`, `install.sh`, `tools/`,
   `dist/mustardos/`: Columbia Street's TrimUI platform layer, renamed for HI5. `src/link.c` is the
   clock link between Bricks (a follower's bottom port as a USB gadget through configfs and
   FunctionFS, found and driven by the leader through usbfs); keep it and the link's messages in
@@ -88,8 +88,8 @@ When you change a control or a screen, update the README's Controls section (and
 table for the sticks) and the footer hints in `src/ui.c`. When you change the engine, run `make
 test` and keep its checks passing (CI greps for them in `.github/workflows/build.yml`).
 
-The app updates itself from the latest GitHub release of this repo (`src/update.c`, HTTPS through
-Mbed TLS): each build fetches its own `.muxapp` (`HI5-mustardos-brick.muxapp` or `-brickpro.muxapp`).
+The app updates itself from the latest GitHub release of this repo (brickio's `appupdate`, told by
+`src/update.c` which release and which files are the player's; HTTPS through Mbed TLS): each build fetches its own `.muxapp` (`HI5-mustardos-brick.muxapp` or `-brickpro.muxapp`).
 Only MustardOS is built for: no TrimUI OS or Knulli packages. Releases take
 their version from the tag (CI builds with `make VERSION=<tag without v>`, compiled in as
 `HI5_VERSION`); `HI5_VERSION` in `src/engine.h` is the default for plain builds. Set it, and the README's **Latest release** line, to the new version before tagging (CI checks both, and that neither is behind the newest tag). When you
