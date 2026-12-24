@@ -1,5 +1,10 @@
 #include "ui.h"
 
+#include <errno.h>
+
+#include "record.h"
+#include "undo.h"
+
 #include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
@@ -291,7 +296,9 @@ void ui_tap_tempo(void)
     if (upd_open)
         return;
     ui_lock();
+    undo_begin();
     tap_tempo();
+    undo_end(1 + BTN_X, page, now_ms);
     changed = 1;
     ui_unlock();
 }
@@ -301,15 +308,17 @@ void ui_randomize_sounds(void)
     if (upd_open)
         return;
     ui_lock();
+    undo_begin();
     for (int v = 0; v < NV; v++)
         for (int p = 0; p < nparam(v); p++) {
             int lo = param_def(v, p)->min, hi = param_max(v, p);
             *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
         }
     live.cur_kit = -1; /* the sounds are no longer the kit's */
+    undo_end(0, PAGE_SYNTH, now_ms);
     changed = 1;
     ui_unlock();
-    say("SOUNDS RANDOMIZED");
+    say("SOUNDS RANDOMIZED   R2+L1:UNDO");
 }
 
 static void adjust_param(int v, int p, int dir, int repeats)
@@ -1480,6 +1489,51 @@ static void update_action(int b)
     }
 }
 
+/* R2 + L1 / R1: back a change, and forth again. R2 + START: record, and end it. On every page */
+static int global_button(int b)
+{
+    char m[600];
+    if (!held[BTN_R2] || (b != BTN_L1 && b != BTN_R1 && b != BTN_START))
+        return 0;
+    if (b == BTN_START) {
+        if (rec_poll(m, sizeof m)) /* (one that has just ended, not said yet) */
+            say("%s", m);
+        if (rec_state() == REC_ENDING)
+            say("STILL WRITING THE LAST RECORDING");
+        else if (rec_state() != REC_OFF)
+            rec_stop();
+        else if (!rec_start("rec"))
+            say("CAN'T RECORD: %s", strerror(errno));
+        else if (live.playing)
+            say("RECORDS FROM THE NEXT BAR   R2+START ENDS IT");
+        else {
+            engine_set_playing(1);
+            say("RECORDING   R2+START ENDS IT");
+        }
+        return 1;
+    }
+    int p = undo_step(b == BTN_L1 ? -1 : 1);
+    if (p < 0)
+        say(b == BTN_L1 ? "NOTHING TO UNDO" : "NOTHING TO REDO");
+    else {
+        say("%s: %s", b == BTN_L1 ? "UNDONE" : "REDONE", page_names[p]);
+        changed = 1;
+        if (sp_open && !song.st.seq[sp_v])
+            sp_row = 0;
+    }
+    return 1;
+}
+
+/* a press, and what it changed kept for UNDO: each roll of the dice, switch and ready-made sound by itself, an adjustment
+ * as one */
+static void by_hand(int b, int repeats)
+{
+    int single = b == BTN_Y || b == BTN_A || (b == BTN_B && held[BTN_R2]);
+    undo_begin();
+    action(b, repeats);
+    undo_end(single ? 0 : 1 + b, page, now_ms);
+}
+
 static int repeatable(int b)
 {
     if (is_dpad(b))
@@ -1509,8 +1563,8 @@ void ui_button(int b, int down)
         if (down)
             update_action(b);
     }
-    else if (down)
-        action(b, 0);
+    else if (down && !global_button(b))
+        by_hand(b, 0);
     update_fx(); /* also picks up FX type edits */
     ui_unlock();
 }
@@ -1526,6 +1580,9 @@ void ui_tick(int ms)
         update_fx(); /* the prompt lets go of any effect held */
         ui_unlock();
     }
+    char done[600];
+    if (rec_poll(done, sizeof done))
+        say("%s", done);
     if (pad_ready) {
         PnAction r[8];
         int n = pn_tick(&pad, (unsigned)now_ms, r, 8);
@@ -1534,14 +1591,16 @@ void ui_tick(int ms)
             if (!held[b] || !repeatable(b) || upd_open)
                 continue;
             ui_lock();
-            action(b, r[i].repeat);
+            by_hand(b, r[i].repeat);
             update_fx();
             ui_unlock();
         }
     }
-    if (sp_open && held[BTN_L1] && live.playing && song.st.seq[sp_v] && !upd_open) {
+    if (sp_open && held[BTN_L1] && !held[BTN_R2] && live.playing && song.st.seq[sp_v] && !upd_open) {
         ui_lock();
+        undo_begin();
         step_erase();
+        undo_end(1 + BTN_L1, page, now_ms);
         ui_unlock();
     }
     ui_lock();
@@ -1650,7 +1709,15 @@ static void draw_header(void)
             snprintf(s, sizeof s, "SONG");
         badge(&bx, s, C_PLAY, 0x000000);
     }
-    if (live.playing)
+    int rec = rec_state();
+    if (rec == REC_ON || rec == REC_ARMED) { /* a red light by the tempo, blinking till the bar line; the time where there is room */
+        char s[16];
+        snprintf(s, sizeof s, "%d:%02d", rec_seconds() / 60, rec_seconds() % 60);
+        if (rec == REC_ON && bx - gfx_text_w(s, FONT_SMALL) - 12 > x)
+            badge(&bx, s, C_MUTE, 0xffffff);
+        gfx_disc(ix + 8, 22, 9.f, rec == REC_ON || now_ms / 250 % 2 ? C_MUTE : C_LINE);
+    }
+    else if (live.playing)
         play_icon(ix, 12, 20, C_PLAY);
     else {
         gfx_fill(ix, 12, 6, 20, C_DIM);
@@ -2567,6 +2634,7 @@ int ui_midi_cc(int ch, int cc, int v)
     v = clampi(v, 0, 127);
     int on = v >= 64;
     ui_lock();
+    undo_begin();
     switch (m->kind) {
     case CCK_VOICE: {
         int nv = v * NV / 128;
@@ -2634,6 +2702,7 @@ int ui_midi_cc(int ch, int cc, int v)
     case CCK_MORPH: song.morph = cc_scale(v, 0, 100); break;
     }
     changed = 1;
+    undo_end(100 + cc, m->kind == CCK_PARAM || m->kind == CCK_MORPH || m->kind == CCK_KIT ? PAGE_SYNTH : page, now_ms);
     ui_unlock();
     return 1;
 }

@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGES = [
     ("pattern", "PATTERN: the HIT, STUT and GLCH cells of the five voices"),
     ("mix", "MIX: levels, pans, drive and reverb"),
-    ("synth_simple", "SYNTH: the seven settings of a voice"),
+    ("synth_simple", "SYNTH: the eight settings of a voice"),
     ("fx_repeat", "FX: the four punch-in slots"),
     ("song", "SONG: patterns, kits, the chain, MIDI and sync"),
     ("play", "PLAY: the lotus"),
@@ -38,8 +38,10 @@ PAGES = [
 SECTION_SHOTS = {
     "controls": [("steps", "The SEQUENCER pop-up (B + START): a voice as steps"),
                  ("filter", "The filter sweep, L2 held")],
-    "the-fm-voices": [("synth", "SYNTH with every setting (R2 + Y)")],
+    "the-fm-voices": [("synth", "SYNTH with every setting (R2 + Y)"),
+                      ("synth_more", "Further down: waveforms, grains, SNAP, FM.BY and SCAN")],
     "motion": [("synth_motion", "MOTION: two modulators and the morph")],
+    "recording": [("recording", "Recording: the red light and the time")],
     "usb-midi-clock-and-audio": [("song_midi", "MIDI on the SONG page")],
     "routing": [("routing", "The routing page")],
 }

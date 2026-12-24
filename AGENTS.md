@@ -41,6 +41,9 @@ Where the code comes from:
   their grains, not other kinds of synthesis.
 - An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `song_load`
   widens the older rows (`FMX_LESS`).
+- UNDO (`src/undo.c`): whatever changes the song by hand goes between `undo_begin` and `undo_end` (`by_hand` in `src/ui.c`
+  does it for the buttons). `Song` alone is kept, so a setting outside it can't be undone.
+- RECORD (`src/record.c`): the audio thread only calls `rec_push`; the file is the writer thread's.
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
   lotus on its water, each drum the petals over its button, in the thumbs' order, going between pools of colour and the drums' waveforms. Keep it simple and calm: what is done to a drum shows on
   its petals, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the
