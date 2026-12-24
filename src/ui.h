@@ -61,6 +61,8 @@ void ui_tap_tempo(void);
  * extras included) set at random; the mix, the patterns and the FX stay.
  * The Brick Pro's HOME key, the Brick's side switch. */
 void ui_randomize_sounds(void);
+/* R2 + START records each drum and the reverb as well as the mix (the RECORD row; kept with ui_play_save's line) */
+int ui_rec_tracks(void);
 void ui_set_page(int p); /* for the test harness */
 
 /* The audio settings are brickio's shared pop-up (uapanel.h: hold MENU, or
@@ -73,7 +75,7 @@ void ui_set_page(int p); /* for the test harness */
  *     ui_lock itself. Main thread only. */
 void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void));
 /* the rows: ROUTING (brickio's routing page, mcroute.h), then with every voice in the main mix ROUTE, TARGET,
- * DEPTH, GAIN, or with any on an output of its own each FM voice's IN and MOD, GAIN. Which rows they are
+ * DEPTH, GAIN, or with any on an output of its own each FM voice's IN and MOD, GAIN; and RECORD. Which rows they are
  * follows mcr_per_voice (mcroute.h): hand them over again when it changes */
 const UapRow *ui_input_rows(int *n);
 /* the interface's channels each way (0: no input), for the rows' "NOT ON THIS INTERFACE" */

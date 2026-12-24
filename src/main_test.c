@@ -9,8 +9,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -622,10 +624,10 @@ static int test_multichannel(const char *out)
     const UapRow *ir = ui_input_rows(&nr);
     char v[80];
     ir[0].value(v, sizeof v, ir[0].ud);
-    int rows = nr == 5 && !strcmp(ir[0].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
+    int rows = nr == 6 && !strcmp(ir[0].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
     ir[0].adjust(+1, ir[0].ud);
     ir = ui_input_rows(&nr);
-    rows &= uar_page_which(&mcr_page) == MCR_P_STEMS && nr == 10 && !strcmp(ir[1].label, "SUB IN") &&
+    rows &= uar_page_which(&mcr_page) == MCR_P_STEMS && nr == 11 && !strcmp(ir[10].label, "RECORD") && !strcmp(ir[1].label, "SUB IN") &&
             !strcmp(ir[2].label, "SUB MOD") && !strcmp(ir[8].label, "PERC MOD") && !strcmp(ir[9].label, "GAIN");
     ir[3].press(ir[3].ud);      /* KICK IN: OFF -> IN 1-2 */
     ir[1].adjust(-1, ir[1].ud); /* SUB IN: OFF -> PERC (the last) */
@@ -663,7 +665,7 @@ static int test_multichannel(const char *out)
     rows &= !uar_page_is_open(&mcr_page);
     ir[0].adjust(-1, ir[0].ud);
     ir = ui_input_rows(&nr);
-    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 5 && !strcmp(ir[1].label, "ROUTE");
+    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 6 && !strcmp(ir[1].label, "ROUTE");
     ui_set_channels(2, 2);
     song_default();
     printf("multichannel saved: kept %d, a v0.0.12 save loads with them off %d; routing rows %d\n", kept, old, rows);
@@ -782,11 +784,11 @@ static void test_audio_input(const char *out, uint32_t *fb)
     ui_button(BTN_R2, 0);
     int closed = !fake_open && fake_toggles == 2 && song.sweep_rate == sweep && !memcmp(&c0, &song.cell[0][0], sizeof c0);
     int nr;
-    const UapRow *ir = ui_input_rows(&nr); /* ROUTING (MIX ONLY), ROUTE, TARGET, DEPTH, GAIN */
+    const UapRow *ir = ui_input_rows(&nr); /* ROUTING (MIX ONLY), ROUTE, TARGET, DEPTH, GAIN, RECORD */
     ir[1].adjust(+1, ir[1].ud); /* ROUTE: OFF -> ALL FM */
     ir[2].adjust(+1, ir[2].ud); /* TARGET: CARRIER -> MODULATOR */
     ir[3].adjust(+1, ir[3].ud), ir[3].adjust(+1, ir[3].ud); /* DEPTH 40 -> 50 */
-    int routed = nr == 5 && !strcmp(ir[0].label, "ROUTING") && song.in_route == IN_ALL &&
+    int routed = nr == 6 && !strcmp(ir[0].label, "ROUTING") && song.in_route == IN_ALL &&
                  song.in_target == INT_MODULATOR && song.in_depth == 50;
     ir[1].press(ir[1].ud);
     int off = song.in_route == IN_OFF;
@@ -1938,7 +1940,7 @@ static void test_motion(const char *out)
     from_top(b, lb, FR);
     double e[4], lo = 9, hi = 0;
     for (int i = 0; i < 4; i++) {
-        e[i] = lane_rms(lb, V_PERC, i * BEAT, BEAT);
+        e[i] = lane_rms(lb, V_PERC, i * BEAT, i < 3 ? BEAT : FR - 3 * BEAT);
         lo = fmin(lo, e[i]), hi = fmax(hi, e[i]);
     }
     static float c[2 * FR];
@@ -2374,6 +2376,110 @@ static void test_names(const char *out)
     song_default(), undo_reset(), ui_set_page(PAGE_PATTERN);
 }
 
+/* RECORD on MIX + EACH DRUM: the sound is the one without the lanes, to the bit (made beside it in a process of its own),
+ * and the six files are the lanes, each a mono file from the mix's first frame to its last; the row, and that it is kept */
+static void test_tracks(const char *out)
+{
+    enum { B = 512, FR = 4 * RATE / B * B };
+    static float lanes[NLANE * FR], in[2 * FR], mix[2 * FR];
+    static int16_t pcm[2 * FR], got[2 * FR];
+    int nr;
+    char v[32], line[160], here[512], path[512], msg[600];
+    const UapRow *row = ui_input_rows(&nr) + nr - 1;
+    ui_play_load("4");
+    row->value(v, sizeof v, row->ud);
+    int kept = !strcmp(row->label, "RECORD") && !strcmp(v, "MIX") && !ui_rec_tracks();
+    row->press(row->ud), row->value(v, sizeof v, row->ud);
+    kept &= !strcmp(v, "MIX + EACH DRUM") && ui_rec_tracks();
+    ui_play_save(line, sizeof line), row->adjust(1, row->ud), kept &= !ui_rec_tracks();
+    ui_play_load(line), kept &= ui_rec_tracks();
+
+    song_default(), song.bpm = 120.f, song.send[V_SNARE] = 50, song.master_drive = 40, song.in_route = IN_ALL;
+    engine_set_playing(0), engine_init(RATE);
+    for (int i = 0; i < 2 * FR; i++)
+        in[i] = 0.4f * sinf(0.04f * (float)(i / 2));
+    size_t room = sizeof pcm + sizeof mix;
+    char *aside = mmap(NULL, room, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    int same = aside != MAP_FAILED;
+    fflush(stdout);
+    for (int fl = 0; fl < 2 && same; fl++) { /* in 16 bits, and in float with an input */
+        pid_t p = fork();
+        if (!p) {
+            engine_set_playing(1);
+            for (int n = 0; n < FR; n += B)
+                if (fl)
+                    engine_render_io(in + 2 * n, (float *)(aside + sizeof pcm) + 2 * n, B);
+                else
+                    engine_render((int16_t *)aside + 2 * n, B);
+            _exit(0);
+        }
+        int st = 1;
+        same &= p > 0 && waitpid(p, &st, 0) == p && !st;
+        if (fl) {
+            p = fork(); /* (so that the recording below starts from the same place) */
+            if (!p) {
+                engine_set_playing(1);
+                for (int n = 0; n < FR; n += B)
+                    engine_render_tracks(in + 2 * n, NULL, mix + 2 * n, lanes + NLANE * n, B);
+                _exit(memcmp(mix, aside + sizeof pcm, sizeof mix) != 0);
+            }
+            same &= p > 0 && waitpid(p, &st, 0) == p && !st;
+        }
+    }
+    int files = getcwd(here, sizeof here) != NULL && chdir(out) == 0;
+    mkdir("tracks", 0755);
+    files &= chdir("tracks") == 0;
+    static const char *const name[] = {"", "_SUB", "_KICK", "_SNARE", "_PERC", "_HAT", "_REVERB"};
+    for (int k = 0; k < 7; k++)
+        snprintf(path, sizeof path, "rec/HI5_001%s.wav", name[k]), unlink(path);
+    int none = !wr_track_count();
+    chord(BTN_START);
+    files &= wr_track_count() == NLANE && live.playing;
+    for (int n = 0; n < FR; n += B) {
+        if (n == FR / B / 2 * B)
+            row->press(row->ud); /* (the one under way goes on as it began) */
+        float *l = wr_track_count() ? lanes + NLANE * n : NULL;
+        engine_render_tracks(NULL, pcm + 2 * n, NULL, l, B);
+        wr_push_tracks(pcm + 2 * n, l, NLANE, B, RATE, engine_position(), engine_steps_per_frame());
+        if (n % (32 * B) == 0)
+            usleep(2000);
+    }
+    same &= !memcmp(pcm, aside, sizeof pcm);
+    chord(BTN_START);
+    for (int i = 0; i < 400 && !wr_poll(msg, sizeof msg); i++)
+        usleep(5000);
+    files &= !strncmp(msg, "SAVED rec/HI5_001.wav + 6 TRACKS", 32);
+    int heard = 0;
+    for (int k = 0; k < 7; k++) {
+        snprintf(path, sizeof path, "rec/HI5_001%s.wav", name[k]);
+        FILE *f = fopen(path, "rb");
+        uint8_t h[44] = {0};
+        int ch = k ? 1 : 2;
+        files &= f && fread(h, 1, 44, f) == 44 && h[22] == ch && fread(got, 2 * (size_t)ch, FR, f) == FR && fgetc(f) == EOF;
+        if (f)
+            fclose(f);
+        int loud = 0;
+        for (int n = 0; k && n < FR; n++) {
+            files &= abs(got[n] - (int)(lanes[n * NLANE + k - 1] * 32768.f)) <= 1;
+            loud |= abs(got[n]) > 300;
+        }
+        heard += loud;
+        files &= k || !memcmp(got, pcm, sizeof pcm);
+    }
+    files &= heard == 6;
+    chord(BTN_START), none &= wr_state() != WR_OFF && !wr_track_count(), chord(BTN_START); /* back on MIX: no lanes made */
+    for (int i = 0; i < 400 && !wr_poll(msg, sizeof msg); i++)
+        usleep(5000);
+    engine_set_playing(0);
+    files &= chdir(here) == 0;
+    if (aside != MAP_FAILED)
+        munmap(aside, room);
+    printf("tracks: the sound the same with them %d, six files the lanes from the mix's first frame %d (%d heard), none "
+           "on MIX %d, the row kept %d (want 1: %d)\n", same, files, heard, none, kept, same && files && none && kept);
+    song_default(), undo_reset(), ui_play_load("4");
+    engine_init(RATE);
+}
+
 static void test_undo(const char *out)
 {
     static uint32_t fb[SCREEN_W * SCREEN_H];
@@ -2440,6 +2546,13 @@ static void test_undo(const char *out)
     one &= deep == 32;
     ui_midi_cc(0, 20, 5), s2 = song, ui_midi_cc(0, 20, 90), ui_midi_cc(0, 20, 70); /* a knob's sweep: one */
     chord(BTN_L1), one &= song.param[V_SUB][P_DECAY] != s2.param[V_SUB][P_DECAY] || memcmp(&song, &s2, sizeof s2);
+
+    song_default(), undo_reset(), ui_set_page(PAGE_SYNTH), ui_synth_full(1);
+    s0 = song;
+    /* a leader's tempo moving in the middle of a turn is no part of it */
+    press(BTN_X), ui_tick(50), song.bpm = 101.f, press(BTN_X), ui_tick(1000);
+    s0.bpm = 101.f;
+    one &= memcmp(&song, &s0, sizeof s0) != 0, chord(BTN_L1), one &= !memcmp(&song, &s0, sizeof s0);
 
     /* RECORD: from stop, the first frame is the song's first; playing, from the next bar line; the file is the sound, frame
      * for frame; the tail after STOP is in it; no file is written over */
@@ -2564,6 +2677,7 @@ int main(int argc, char **argv)
         test_motion(out);
         test_perc(out);
         test_undo(out);
+        test_tracks(out);
         return 0;
     }
     ui_synth_full(1); /* (the script and the checks below work through every setting) */
@@ -3677,6 +3791,7 @@ int main(int argc, char **argv)
     test_motion(out);
     test_perc(out);
     test_undo(out);
+    test_tracks(out);
     free(pcm);
     return 0;
 }

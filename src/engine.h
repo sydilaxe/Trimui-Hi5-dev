@@ -320,6 +320,9 @@ void engine_render(int16_t *out, int frames);
  * in is stereo interleaved, or NULL for none. With no input, or IN ROUTE off, the
  * sound is engine_render's, sample for sample */
 void engine_render_io(const float *in, float *out, int frames);
+/* for a recording with a track a drum (TrimUI): engine_render_io's sound (or engine_render's, to the bit), in out or in
+ * o16 (the other NULL), and the lanes below */
+void engine_render_tracks(const float *in, int16_t *o16, float *out, float *lanes, int frames);
 /* MULTICHANNEL (TrimUI): each FM voice's own modulator (Song.in_src: an input, mono in vin[v] where vin_on[v],
  * or another voice), with its own in_vtarget and in_vdepth; out the stereo mix, as engine_render_io's.
  * lanes (NLANE a frame, interleaved, or NULL): each voice alone (post-fader, pre-pan, through MASTER and a

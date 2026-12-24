@@ -303,6 +303,12 @@ light by the tempo blinks), so a recording drops onto a DAW's grid. **R2 + START
 tails are kept. It can go on for hours, about 11 MB a minute. If the battery or the card gives out, what was written until
 a few seconds before still plays. An update leaves the folder alone.
 
+For **a file for each drum** as well, set **RECORD** to MIX + EACH DRUM on the audio pop-up (hold MENU), under HI5. Beside
+the mix, `HI5_001.wav`, come `HI5_001_SUB.wav`, `_KICK`, `_SNARE`, `_PERC`, `_HAT` and `_REVERB`: mono, begun on the same frame and as
+long, so they line up in a DAW. Each has its drum's level, drive and MUTE, and the reverb is apart. PAN, the L2 sweep, the
+punch-in FX and the master's drive are in the mix only. All together it is about 45 MB a minute. (In MONO + CLOCK with
+the clock on an output of its own, REVERB's file has the clock.) HI5 remembers the choice.
+
 ## Brick Pro: the sticks
 
 The Brick Pro build adds the two analog sticks, for playing live. They spring back when let
@@ -432,6 +438,7 @@ runs: the path, the hardware's format, the latency, dropouts and underruns.
 | TARGET | With every voice in the main mix: what it modulates in each voice it reaches (otherwise each voice's MOD row chooses its own): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero); **RATIO** the modulator's ratio, opened by the input's level towards the next harmonic step (louder, more inharmonic and bell-like); **FEEDBACK** the modulator's self-feedback, opened by the input's level (from a pure tone to FM grit) |
 | DEPTH | With every voice in the main mix: how much, 0-100, in steps of 5 |
 | GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
+| RECORD | What **R2 + START** records: MIX, or MIX + EACH DRUM (see [Recording](#recording)) |
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
 **CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply:

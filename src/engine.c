@@ -3052,6 +3052,11 @@ void engine_render_io(const float *in, float *out, int frames)
     clock_lane_now = 0;
     render(in, NULL, NULL, NULL, out, NULL, 0, frames);
 }
+void engine_render_tracks(const float *in, int16_t *o16, float *out, float *lanes, int frames)
+{
+    clock_lane_now = 0;
+    render(in, NULL, NULL, o16, out, lanes, 0, frames);
+}
 void engine_render_mc(const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, unsigned leave,
                       int clock_lane, int frames)
 {

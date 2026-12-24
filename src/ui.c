@@ -140,8 +140,44 @@ static void say(const char *fmt, ...)
     toast_ms = 1400;
 }
 
+/* UNDO (brickio's): the song, and the kit and the slot it says it is, as they were before a hand changed them; hand_begin
+ * and hand_end go round whatever may, under the lock. What the song does by itself (a chain, a leader's tempo) isn't in it */
+#define UNDO_DEPTH 32
+typedef struct {
+    Song song;
+    int kit, slot; /* (last: these alone are no change) */
+} Hand;
+static Hand hand_was, hand_now;
+static void hand_get(Hand *h) { h->song = song, h->kit = live.cur_kit, h->slot = live.cur_slot; }
+static void hand_begin(void) { hand_get(&hand_was); }
+/* key: which control it was, 0 for a change of its own; at: the page it was made on */
+static void hand_end(int key, int at, uint32_t ms)
+{
+    hand_get(&hand_now);
+    if (!memcmp(&hand_was.song, &hand_now.song, sizeof song))
+        hand_now = hand_was;
+    undo_note(&hand_was, &hand_now, key, at, ms);
+}
+/* back (-1) or forth: the page it was made on, or -1 when there is none */
+static int hand_step(int dir)
+{
+    hand_get(&hand_now);
+    int at = undo_step(dir, &hand_now);
+    if (at < 0)
+        return at;
+    song = hand_now.song, live.cur_kit = hand_now.kit, live.cur_slot = hand_now.slot;
+    for (int v = 0; v < NV; v++) /* a pattern the chain has changed since: still one that can be played */
+        for (int r = 0; r < NROW; r++) {
+            Cell *k = &song.cell[v][r];
+            k->hits = k->hits > k->steps ? k->steps : k->hits;
+            k->rot %= k->steps;
+        }
+    return at;
+}
+
 void ui_init(void)
 {
+    undo_init(sizeof(Hand), UNDO_DEPTH);
     for (int v = 0; v < NV; v++)
         seen_trig[v] = live.trig_count[v];
     for (int v = 0; v < NV; v++)
@@ -299,9 +335,9 @@ void ui_tap_tempo(void)
     if (upd_open)
         return;
     ui_lock();
-    undo_begin();
+    hand_begin();
     tap_tempo();
-    undo_end(1 + BTN_X, page, now_ms);
+    hand_end(1 + BTN_X, page, now_ms);
     changed = 1;
     ui_unlock();
 }
@@ -311,14 +347,14 @@ void ui_randomize_sounds(void)
     if (upd_open)
         return;
     ui_lock();
-    undo_begin();
+    hand_begin();
     for (int v = 0; v < NV; v++)
         for (int p = 0; p < nparam(v); p++) {
             int lo = param_def(v, p)->min, hi = param_max(v, p);
             *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
         }
     live.cur_kit = -1; /* the sounds are no longer the kit's */
-    undo_end(0, PAGE_SYNTH, now_ms);
+    hand_end(0, PAGE_SYNTH, now_ms);
     changed = 1;
     ui_unlock();
     say("SOUNDS RANDOMIZED   R2+L1:UNDO");
@@ -1126,6 +1162,9 @@ static void play_tick(int ms)
     call_tick();
 }
 
+static int rec_tracks; /* a recording: 0 the mix, 1 each lane beside it */
+int ui_rec_tracks(void) { return rec_tracks; }
+
 void ui_play_save(char *line, int size)
 {
     int n = snprintf(line, size, "%d", ui_play_level(0));
@@ -1133,6 +1172,7 @@ void ui_play_save(char *line, int size)
         n += snprintf(line + n, size - n, " %d", i < NTIMB ? form.rank[i] : form.on[i - NTIMB]);
     for (int i = 0; i < NV + NBOND; i++)
         n += snprintf(line + n, size - n, " %d", i < NV ? form.set[i] : form.pair[i - NV]);
+    snprintf(line + n, size - n, " %d", rec_tracks);
 }
 
 void ui_play_load(const char *line)
@@ -1151,6 +1191,7 @@ void ui_play_load(const char *line)
     }
     for (int i = 0; i < NV + NBOND; i++)
         *(i < NV ? &form.set[i] : &form.pair[i - NV]) = strtol(end, &end, 10) > 0;
+    rec_tracks = strtol(end, &end, 10) > 0;
 }
 
 int ui_play_level(int set)
@@ -1419,8 +1460,8 @@ static void action(int b, int repeats)
  * (mcroute.h; left / right step its presets, A opens it). With every voice in the main mix (MIX ONLY): ROUTE,
  * TARGET, DEPTH and GAIN, the input into the FM voices as before. With any on an output of its own: each FM
  * voice's own modulator (SUB IN ... PERC IN: an input or another voice) and what it does (SUB MOD ...: its
- * target, A, and depth, left / right), then GAIN */
-enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_SRC0, IR_MOD0 = IR_SRC0 + MCR_NFM };
+ * target, A, and depth, left / right), then GAIN. Last RECORD, what R2 + START records: the setup's, not the song's */
+enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_REC, IR_SRC0, IR_MOD0 = IR_SRC0 + MCR_NFM };
 static int in_chans = 2; /* the interface's inputs, from the platform (ui_set_channels) */
 void ui_set_channels(int in_ch, int out_ch) { in_chans = in_ch, (void)out_ch; }
 static void in_value(char *v, int n, void *ud)
@@ -1441,6 +1482,7 @@ static void in_value(char *v, int n, void *ud)
     case IR_ROUTE: snprintf(v, (size_t)n, "%s", in_route_name(song.in_route)); break;
     case IR_TARGET: snprintf(v, (size_t)n, "%s", in_target_name(song.in_target)); break;
     case IR_DEPTH: snprintf(v, (size_t)n, "%d", song.in_depth); break;
+    case IR_REC: snprintf(v, (size_t)n, "%s", rec_tracks ? "MIX + EACH DRUM" : "MIX"); break;
     case IR_GAIN: {
         /* the input's level after the gain, peak dBFS */
         float m = in_disp;
@@ -1464,6 +1506,7 @@ static void in_adjust(int dir, void *ud)
     case IR_ROUTE: song.in_route = wrap(song.in_route + dir, NINROUTE); break;
     case IR_TARGET: song.in_target = wrap(song.in_target + dir, NINTARGET); break;
     case IR_DEPTH: song.in_depth = clampi(song.in_depth + dir * 5, 0, 100); break;
+    case IR_REC: rec_tracks = !rec_tracks; break;
     case IR_GAIN: song.in_gain = clampi(song.in_gain + dir, IN_GAIN_MIN, IN_GAIN_MAX); break;
     }
     changed = 1;
@@ -1485,6 +1528,7 @@ static void in_src_press(void *ud) /* A: off, or the first pair */
     changed = 1;
     ui_unlock();
 }
+static void in_rec_press(void *ud) { in_adjust(1, ud); }
 static void in_mod_press(void *ud) /* A: the next target */
 {
     int v = (int)(intptr_t)ud - IR_MOD0;
@@ -1497,7 +1541,7 @@ static void in_mod_press(void *ud) /* A: the next target */
 #define ROUTING {"ROUTING", uar_row_value, uar_row_adjust, uar_row_press, &mcr_page, 0}
 static const UapRow in_rows[] = {
     ROUTING, ROW("ROUTE", IR_ROUTE, in_route_press), ROW("TARGET", IR_TARGET, NULL),
-    ROW("DEPTH", IR_DEPTH, NULL), ROW("GAIN", IR_GAIN, NULL),
+    ROW("DEPTH", IR_DEPTH, NULL), ROW("GAIN", IR_GAIN, NULL), ROW("RECORD", IR_REC, in_rec_press),
 };
 static const UapRow in_rows_mc[] = {
     ROUTING,
@@ -1510,6 +1554,7 @@ static const UapRow in_rows_mc[] = {
     ROW("PERC IN", IR_SRC0 + V_PERC, in_src_press),
     ROW("PERC MOD", IR_MOD0 + V_PERC, in_mod_press),
     ROW("GAIN", IR_GAIN, NULL),
+    ROW("RECORD", IR_REC, in_rec_press),
 };
 #undef ROW
 #undef ROUTING
@@ -1545,21 +1590,24 @@ static int global_button(int b)
     if (b == BTN_START) {
         if (wr_poll(m, sizeof m)) /* (one that has just ended, not said yet) */
             say("%s", m);
+        const char *trk[MCR_NLANE]; /* the lanes engine_render_tracks makes, by the routing page's names */
+        for (int l = 0; l < MCR_NLANE; l++)
+            trk[l] = mcr_lane_info[l].name;
         if (wr_state() == WR_ENDING)
             say("STILL WRITING THE LAST RECORDING");
         else if (wr_state() != WR_OFF)
             wr_stop();
-        else if (!wr_start("rec", "HI5", 16))
+        else if (wr_tracks(trk, rec_tracks ? MCR_NLANE : 0), !wr_start("rec", "HI5", 16))
             say("CAN'T RECORD: %s", strerror(errno));
         else if (live.playing)
             say("RECORDS FROM THE NEXT BAR   R2+START ENDS IT");
         else {
             engine_set_playing(1);
-            say("RECORDING   R2+START ENDS IT");
+            say("RECORDING%s   R2+START ENDS IT", rec_tracks ? " EACH DRUM" : "");
         }
         return 1;
     }
-    int p = undo_step(b == BTN_L1 ? -1 : 1);
+    int p = hand_step(b == BTN_L1 ? -1 : 1);
     if (p < 0)
         say(b == BTN_L1 ? "NOTHING TO UNDO" : "NOTHING TO REDO");
     else {
@@ -1583,9 +1631,9 @@ void ui_midi_gone(void)
 static void by_hand(int b, int repeats)
 {
     int single = b == BTN_Y || b == BTN_A || (b == BTN_B && held[BTN_R2]);
-    undo_begin();
+    hand_begin();
     action(b, repeats);
-    undo_end(single ? 0 : 1 + b, page, now_ms);
+    hand_end(single ? 0 : 1 + b, page, now_ms);
 }
 
 static int repeatable(int b)
@@ -1621,10 +1669,10 @@ void ui_button(int b, int down)
             update_action(b);
     }
     else if (np_is_open()) {
-        undo_begin();
+        hand_begin();
         if (down)
             name_button(b);
-        undo_end(0, page, now_ms);
+        hand_end(0, page, now_ms);
     }
     else if (down && !global_button(b))
         by_hand(b, 0);
@@ -1664,9 +1712,9 @@ void ui_tick(int ms)
     }
     if (sp_open && held[BTN_L1] && !held[BTN_R2] && live.playing && song.st.seq[sp_v] && !upd_open) {
         ui_lock();
-        undo_begin();
+        hand_begin();
         step_erase();
-        undo_end(1 + BTN_L1, page, now_ms);
+        hand_end(1 + BTN_L1, page, now_ms);
         ui_unlock();
     }
     ui_lock();
@@ -2727,7 +2775,7 @@ int ui_midi_cc(int ch, int cc, int v)
         ui_unlock();
         return 1;
     }
-    undo_begin();
+    hand_begin();
     switch (m->kind) {
     case CCK_VOICE: {
         int nv = v * NV / 128;
@@ -2795,7 +2843,7 @@ int ui_midi_cc(int ch, int cc, int v)
     case CCK_MORPH: song.morph = cc_scale(v, 0, 100); break;
     }
     changed = 1;
-    undo_end(100 + cc, m->kind == CCK_PARAM || m->kind == CCK_MORPH || m->kind == CCK_KIT ? PAGE_SYNTH : page, now_ms);
+    hand_end(100 + cc, m->kind == CCK_PARAM || m->kind == CCK_MORPH || m->kind == CCK_KIT ? PAGE_SYNTH : page, now_ms);
     ui_unlock();
     return 1;
 }
