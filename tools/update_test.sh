@@ -1,7 +1,7 @@
 #!/bin/sh
 # The self-update end to end, without the internet (make update-test; CI runs it).
 #
-# tools/fake_github.py serves a v9.9.9 release the way GitHub does: the API's JSON, a
+# lib/brickio/tools/fake_github.py serves a v9.9.9 release the way GitHub does: the API's JSON, a
 # ~1000-character signed redirect, then the MustardOS package (.muxapp, a zip).
 # build/hi5_update installs it over an older app folder, as the app does when you press
 # A. First, the same release with a damaged zip must fail and leave the folder as it was.
@@ -13,7 +13,7 @@ rm -rf $T
 mkdir -p "$T/rel/HI5/samples/KIT" $T/bad $T/app/samples
 
 # the release: launch.sh, mux_launch.sh and friends, a binary, two samples (one in a
-# folder), and a hi5.sav that must never reach the user's folder
+# folder), and a hi5.sav and a recording that must never reach the user's folder
 R="$T/rel/HI5"
 cp dist/HI5/launch.sh dist/HI5/cacert.pem dist/mustardos/mux_launch.sh "$R/"
 cp build/hi5_update "$R/hi5"
@@ -21,6 +21,7 @@ echo 9.9.9 > "$R/VERSION"
 head -c 300000 /dev/urandom > "$R/samples/LOOP.wav"
 head -c 20000 /dev/urandom > "$R/samples/KIT/001.wav"
 echo theirs > "$R/hi5.sav"
+mkdir "$R/rec" && echo theirs > "$R/rec/HI5_001.wav"
 Z=HI5-mustardos-brick.muxapp
 (cd $T/rel && zip -qr $Z "HI5")
 
@@ -33,6 +34,7 @@ echo old > $A/hi5
 echo old > $A/launch.sh
 echo 0.1.0 > $A/VERSION
 echo mine > $A/hi5.sav
+mkdir $A/rec && echo mine > $A/rec/HI5_001.wav
 head -c 1000 /dev/urandom > $A/samples/MINE.wav
 cp "$R/samples/LOOP.wav" $A/samples/
 touch -t 200101010000 $A/samples/LOOP.wav
@@ -45,9 +47,9 @@ z = zipfile.ZipFile(sys.argv[1]); i = z.getinfo("HI5/hi5")
 print(i.header_offset + 30 + len(i.filename) + len(i.extra) + i.compress_size // 2)' $T/bad/$Z)
 printf 'XXXXXXXX' | dd of=$T/bad/$Z bs=1 seek="$off" conv=notrunc 2>/dev/null
 
-python3 tools/fake_github.py $T/rel --port $PORT --tag v9.9.9 --asset $Z &
+python3 lib/brickio/tools/fake_github.py $T/rel --port $PORT --tag v9.9.9 --asset $Z &
 good=$!
-python3 tools/fake_github.py $T/bad --port $((PORT + 1)) --tag v9.9.9 --asset $Z &
+python3 lib/brickio/tools/fake_github.py $T/bad --port $((PORT + 1)) --tag v9.9.9 --asset $Z &
 bad=$!
 trap 'kill $good $bad 2>/dev/null || true' EXIT
 for i in $(seq 1 50); do
@@ -81,6 +83,7 @@ test -x $A/mux_launch.sh || fail "mux_launch.sh isn't executable"
 test "$(cat $A/VERSION)" = 9.9.9 || fail "VERSION isn't 9.9.9"
 cmp -s $A/samples/KIT/001.wav "$R/samples/KIT/001.wav" || fail "a sample folder wasn't made"
 test "$(cat $A/hi5.sav)" = mine || fail "the user's song was overwritten"
+test "$(cat $A/rec/HI5_001.wav)" = mine || fail "the user's recording was overwritten"
 test -f $A/samples/MINE.wav || fail "the user's sample is gone"
 test "$(date -r $A/samples/LOOP.wav +%Y)" = 2001 || fail "an unchanged sample was rewritten"
 test -z "$(find $A -name '*.new')" || fail ".new files were left behind"

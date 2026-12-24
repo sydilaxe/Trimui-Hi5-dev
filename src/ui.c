@@ -1,11 +1,7 @@
 #include "ui.h"
 
-#include <errno.h>
-
-#include "record.h"
-#include "undo.h"
-
 #include <ctype.h>
+#include <errno.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -22,9 +18,11 @@
 #include "link.h" /* brickio's: link_follow_state */
 #include "mcroute.h"
 #include "sync.h"
+#include "undo.h"
 #include "update.h"
 #include "visual.h"
 #include "form.h"
+#include "wavrec.h"
 
 static const char *const sync_mode_names[NSYNCMODE] = {"OFF", "AUTO", "LEAD", "FOLLOW"};
 static const char *const midi_mode_names[NMIDIMODE] = {"AUTO", "SEND", "FOLLOW", "OFF"};
@@ -1496,13 +1494,13 @@ static int global_button(int b)
     if (!held[BTN_R2] || (b != BTN_L1 && b != BTN_R1 && b != BTN_START))
         return 0;
     if (b == BTN_START) {
-        if (rec_poll(m, sizeof m)) /* (one that has just ended, not said yet) */
+        if (wr_poll(m, sizeof m)) /* (one that has just ended, not said yet) */
             say("%s", m);
-        if (rec_state() == REC_ENDING)
+        if (wr_state() == WR_ENDING)
             say("STILL WRITING THE LAST RECORDING");
-        else if (rec_state() != REC_OFF)
-            rec_stop();
-        else if (!rec_start("rec"))
+        else if (wr_state() != WR_OFF)
+            wr_stop();
+        else if (!wr_start("rec", "HI5", 16))
             say("CAN'T RECORD: %s", strerror(errno));
         else if (live.playing)
             say("RECORDS FROM THE NEXT BAR   R2+START ENDS IT");
@@ -1581,7 +1579,7 @@ void ui_tick(int ms)
         ui_unlock();
     }
     char done[600];
-    if (rec_poll(done, sizeof done))
+    if (wr_poll(done, sizeof done))
         say("%s", done);
     if (pad_ready) {
         PnAction r[8];
@@ -1709,13 +1707,13 @@ static void draw_header(void)
             snprintf(s, sizeof s, "SONG");
         badge(&bx, s, C_PLAY, 0x000000);
     }
-    int rec = rec_state();
-    if (rec == REC_ON || rec == REC_ARMED) { /* a red light by the tempo, blinking till the bar line; the time where there is room */
+    int rec = wr_state();
+    if (rec == WR_ON || rec == WR_ARMED) { /* a red light by the tempo, blinking till the bar line; the time where there is room */
         char s[16];
-        snprintf(s, sizeof s, "%d:%02d", rec_seconds() / 60, rec_seconds() % 60);
-        if (rec == REC_ON && bx - gfx_text_w(s, FONT_SMALL) - 12 > x)
+        snprintf(s, sizeof s, "%d:%02d", wr_seconds() / 60, wr_seconds() % 60);
+        if (rec == WR_ON && bx - gfx_text_w(s, FONT_SMALL) - 12 > x)
             badge(&bx, s, C_MUTE, 0xffffff);
-        gfx_disc(ix + 8, 22, 9.f, rec == REC_ON || now_ms / 250 % 2 ? C_MUTE : C_LINE);
+        gfx_disc(ix + 8, 22, 9.f, rec == WR_ON || now_ms / 250 % 2 ? C_MUTE : C_LINE);
     }
     else if (live.playing)
         play_icon(ix, 12, 20, C_PLAY);

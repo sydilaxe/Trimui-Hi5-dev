@@ -16,7 +16,7 @@
 
 #include "aclock.h"
 #include "engine.h"
-#include "record.h"
+#include "wavrec.h"
 #include "undo.h"
 #include "gfx.h"
 #include "hi5midi.h"
@@ -2344,21 +2344,21 @@ static void test_undo(const char *out)
         int n = 0, frames = 0, end = 0;
         for (; n < FR; n += B) {
             if (n == (k ? 20 * B : 0))
-                chord(BTN_START), rec &= rec_state() == REC_ARMED && live.playing;
+                chord(BTN_START), rec &= wr_state() == WR_ARMED && live.playing;
             if (n >= 4 * RATE && live.playing)
                 engine_set_playing(0);
             if (n >= 5 * RATE && !end)
                 chord(BTN_START), end = n;
             engine_render(pcm + 2 * n, B);
-            rec_push(pcm + 2 * n, B, RATE, engine_position(), engine_steps_per_frame());
+            wr_push(pcm + 2 * n, B, RATE, engine_position(), engine_steps_per_frame());
             if (k && n == 3 * RATE / B * B)
                 ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "../recording.ppm"), write_ppm(path, fb);
             if (n % (32 * B) == 0)
                 usleep(2000);
         }
-        for (int i = 0; i < 400 && !rec_poll(msg, sizeof msg); i++)
+        for (int i = 0; i < 400 && !wr_poll(msg, sizeof msg); i++)
             usleep(5000);
-        rec &= !strncmp(msg, "SAVED rec/HI5_00", 16) && rec_state() == REC_OFF;
+        rec &= !strncmp(msg, "SAVED rec/HI5_00", 16) && wr_state() == WR_OFF;
         snprintf(path, sizeof path, "rec/HI5_%03d.wav", k + 1);
         FILE *f = fopen(path, "rb");
         uint8_t h[44] = {0};
@@ -2378,7 +2378,7 @@ static void test_undo(const char *out)
     engine_set_playing(1);
     engine_render(pcm, B);
     chord(BTN_START), chord(BTN_START);
-    for (int i = 0; i < 400 && !rec_poll(msg, sizeof msg); i++)
+    for (int i = 0; i < 400 && !wr_poll(msg, sizeof msg); i++)
         usleep(5000);
     int off = !strcmp(msg, "RECORDING CALLED OFF") && access("rec/HI5_003.wav", F_OK);
     struct rlimit lim, small;
@@ -2390,9 +2390,9 @@ static void test_undo(const char *out)
     setrlimit(RLIMIT_FSIZE, &small);
     chord(BTN_START);
     for (int n = 0; n < 2 * RATE; n += B)
-        engine_render(pcm, B), rec_push(pcm, B, RATE, engine_position(), engine_steps_per_frame());
+        engine_render(pcm, B), wr_push(pcm, B, RATE, engine_position(), engine_steps_per_frame());
     msg[0] = 0;
-    for (int i = 0; i < 400 && !rec_poll(msg, sizeof msg); i++)
+    for (int i = 0; i < 400 && !wr_poll(msg, sizeof msg); i++)
         usleep(5000);
     setrlimit(RLIMIT_FSIZE, &lim);
     struct stat st;
