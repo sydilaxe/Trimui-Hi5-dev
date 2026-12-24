@@ -2,6 +2,8 @@
  * audio, PPM screenshots of each page, and times the DSP.
  *
  * usage: hi5_test OUTDIR [SAMPLE_DIR] */
+#include <dirent.h>
+#include <errno.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -14,6 +16,8 @@
 
 #include "aclock.h"
 #include "engine.h"
+#include "record.h"
+#include "undo.h"
 #include "gfx.h"
 #include "hi5midi.h"
 #include "link.h" /* brickio's */
@@ -2248,6 +2252,162 @@ static void test_perc(const char *out)
     engine_init(RATE);
 }
 
+/* ---- UNDO and RECORD */
+static void chord(int b) { ui_button(BTN_R2, 1), press(b), ui_button(BTN_R2, 0); }
+static void test_undo(const char *out)
+{
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    static Song was[33];
+    char path[512];
+    engine_set_playing(0);
+
+    /* whatever is pressed, on every page, every change comes back one by one, and goes forth again */
+    int fuzz = 1, seen = 0;
+    srand(7);
+    static const int keys[] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y, BTN_SELECT, BTN_L1, BTN_R1};
+    for (int run = 0; run < 60; run++) {
+        song_default(), undo_reset();
+        ui_set_page(run % PAGE_PLAY), ui_synth_full(run & 1);
+        int n = 0;
+        was[0] = song;
+        for (int i = 0; i < 400 && n < 32; i++) {
+            int b = keys[rand() % (int)(sizeof keys / sizeof *keys)];
+            if (rand() % 5 == 0 && (b == BTN_Y || b == BTN_A || b == BTN_X || b == BTN_B))
+                chord(b);
+            else
+                press(b);
+            engine_set_playing(0);
+            ui_tick(1000); /* (so that no two presses are one change) */
+            if (memcmp(&song, &was[n], sizeof song))
+                was[++n] = song;
+        }
+        seen += n;
+        for (int i = n - 1; i >= 0; i--)
+            chord(BTN_L1), fuzz &= !memcmp(&song, &was[i], sizeof song);
+        chord(BTN_L1), fuzz &= !memcmp(&song, &was[0], sizeof song); /* nothing left */
+        for (int i = 1; i <= n; i++)
+            chord(BTN_R1), fuzz &= !memcmp(&song, &was[i], sizeof song);
+    }
+
+    /* a value turned is one change, each roll of the dice one; a new change after an undo is the end of what was undone;
+     * what the song did by itself stays; the deck's oldest goes when it is full */
+    song_default(), undo_reset();
+    ui_set_page(PAGE_SYNTH), ui_synth_full(1);
+    for (int v = 0; v < NV; v++)
+        press(BTN_LEFT);
+    static Song s0, s1, s2;
+    s0 = song;
+    for (int i = 0; i < 5; i++)
+        press(BTN_X), ui_tick(100);
+    s1 = song;
+    int one = memcmp(&s0, &s1, sizeof s0) != 0;
+    ui_tick(1000);
+    chord(BTN_L1), one &= !memcmp(&song, &s0, sizeof s0);
+    chord(BTN_R1), one &= !memcmp(&song, &s1, sizeof s1);
+    ui_randomize_sounds(), s2 = song, ui_randomize_sounds();
+    song.bpm = 99.f, song.cell[V_HAT][ROW_HIT].rot = 3; /* (as a leader and the chain do) */
+    chord(BTN_L1);
+    s2.bpm = 99.f, s2.cell[V_HAT][ROW_HIT].rot = 3;
+    one &= !memcmp(&song, &s2, sizeof s2);
+    ui_randomize_sounds(), s2 = song;
+    chord(BTN_R1), one &= !memcmp(&song, &s2, sizeof s2);
+    for (int i = 0; i < 40; i++)
+        ui_randomize_sounds();
+    int deep = 0;
+    for (int i = 0; i < 40; i++)
+        s2 = song, chord(BTN_L1), deep += memcmp(&song, &s2, sizeof s2) != 0;
+    one &= deep == 32;
+    ui_midi_cc(0, 20, 5), s2 = song, ui_midi_cc(0, 20, 90), ui_midi_cc(0, 20, 70); /* a knob's sweep: one */
+    chord(BTN_L1), one &= song.param[V_SUB][P_DECAY] != s2.param[V_SUB][P_DECAY] || memcmp(&song, &s2, sizeof s2);
+
+    /* RECORD: from stop, the first frame is the song's first; playing, from the next bar line; the file is the sound, frame
+     * for frame; the tail after STOP is in it; no file is written over */
+    enum { FR = 6 * RATE, B = 512 };
+    static int16_t pcm[2 * (FR + B)], got[2 * (FR + B)];
+    char here[512], dir[512], msg[600];
+    int home = getcwd(here, sizeof here) != NULL;
+    snprintf(dir, sizeof dir, "%s/recording", out);
+    mkdir(dir, 0755);
+    int rec = home && chdir(dir) == 0;
+    DIR *d = opendir("rec");
+    for (struct dirent *e; d && (e = readdir(d));) /* what this check left there last time */
+        if (!strncmp(e->d_name, "HI5_", 4))
+            snprintf(path, sizeof path, "rec/%.200s", e->d_name), unlink(path);
+    if (d)
+        closedir(d);
+    int starts[2] = {-1, -1};
+    for (int k = 0; k < 2; k++) {
+        song_default(), song.bpm = 120.f;
+        engine_set_playing(0), engine_init(RATE);
+        if (k)
+            engine_set_playing(1);
+        int n = 0, frames = 0, end = 0;
+        for (; n < FR; n += B) {
+            if (n == (k ? 20 * B : 0))
+                chord(BTN_START), rec &= rec_state() == REC_ARMED && live.playing;
+            if (n >= 4 * RATE && live.playing)
+                engine_set_playing(0);
+            if (n >= 5 * RATE && !end)
+                chord(BTN_START), end = n;
+            engine_render(pcm + 2 * n, B);
+            rec_push(pcm + 2 * n, B, RATE, engine_position(), engine_steps_per_frame());
+            if (k && n == 3 * RATE / B * B)
+                ui_draw(fb), snprintf(path, sizeof path, "../recording.ppm"), write_ppm(path, fb);
+            if (n % (32 * B) == 0)
+                usleep(2000);
+        }
+        for (int i = 0; i < 400 && !rec_poll(msg, sizeof msg); i++)
+            usleep(5000);
+        rec &= !strncmp(msg, "SAVED rec/HI5_00", 16) && rec_state() == REC_OFF;
+        snprintf(path, sizeof path, "rec/HI5_%03d.wav", k + 1);
+        FILE *f = fopen(path, "rb");
+        uint8_t h[44] = {0};
+        if (f) {
+            rec &= fread(h, 1, 44, f) == 44;
+            frames = (int)fread(got, 4, FR, f);
+            fclose(f);
+        }
+        uint32_t bytes = h[40] | h[41] << 8 | h[42] << 16 | (uint32_t)h[43] << 24, hz = h[24] | h[25] << 8 | h[26] << 16;
+        starts[k] = end - frames;
+        rec &= !memcmp(h, "RIFF", 4) && !memcmp(h + 36, "data", 4) && (int)bytes == 4 * frames && hz == RATE && frames > 0 &&
+               starts[k] >= 0 && !memcmp(got, pcm + 2 * starts[k], (size_t)frames * 4);
+    }
+    rec &= starts[0] == 0 && abs(starts[1] - 2 * RATE) <= 1;
+
+    /* called off before the bar line: no file; a full card: said, and what fitted is a whole file */
+    engine_set_playing(1);
+    engine_render(pcm, B);
+    chord(BTN_START), chord(BTN_START);
+    for (int i = 0; i < 400 && !rec_poll(msg, sizeof msg); i++)
+        usleep(5000);
+    int off = !strcmp(msg, "RECORDING CALLED OFF") && access("rec/HI5_003.wav", F_OK);
+    struct rlimit lim, small;
+    fflush(stdout);
+    signal(SIGXFSZ, SIG_IGN);
+    getrlimit(RLIMIT_FSIZE, &lim);
+    small = lim, small.rlim_cur = 100000;
+    engine_set_playing(0);
+    setrlimit(RLIMIT_FSIZE, &small);
+    chord(BTN_START);
+    for (int n = 0; n < 2 * RATE; n += B)
+        engine_render(pcm, B), rec_push(pcm, B, RATE, engine_position(), engine_steps_per_frame());
+    msg[0] = 0;
+    for (int i = 0; i < 400 && !rec_poll(msg, sizeof msg); i++)
+        usleep(5000);
+    setrlimit(RLIMIT_FSIZE, &lim);
+    struct stat st;
+    off &= strstr(msg, "KEPT") != NULL && !stat("rec/HI5_003.wav", &st) && st.st_size > 44 && st.st_size <= 100000;
+    engine_set_playing(0);
+    rec &= chdir(here) == 0;
+
+    printf("undo: %d changes on every page back and forth %d; one turn one change, the song's own kept %d\n", seen, fuzz, one);
+    printf("record: starts on the bar to the frame, the file the sound %d (%d, %d); called off, a full card %d; undo and record "
+           "(want 1: %d)\n", rec, starts[0], starts[1] - 2 * RATE, off, fuzz && one && seen > 600 && rec && off);
+    song_default(), undo_reset();
+    ui_set_page(PAGE_PATTERN), ui_synth_full(1);
+    engine_init(RATE);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--midi-chart")) { /* the CC table of docs/MIDI.md */
@@ -2281,6 +2441,7 @@ int main(int argc, char **argv)
     if (argc > 3 && !strcmp(argv[3], "--motion")) { /* that check alone */
         test_motion(out);
         test_perc(out);
+        test_undo(out);
         return 0;
     }
     ui_synth_full(1); /* (the script and the checks below work through every setting) */
@@ -3327,6 +3488,7 @@ int main(int argc, char **argv)
     }
     test_motion(out);
     test_perc(out);
+    test_undo(out);
     free(pcm);
     return 0;
 }

@@ -106,6 +106,8 @@ These work on every page:
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
 | R2 + d-pad | Play the punch-in FX in slots 1-4 (up, down, left, right) |
 | R2 + X | Tap tempo |
+| R2 + L1 / R2 + R1 | **Undo / redo**: the last 32 changes to the song, whichever page they were made on (see [Undo](#undo)) |
+| R2 + START | **Record** the sound to the card, and end it (see [Recording](#recording)) |
 | MENU (hold), or R2 + SELECT | The audio pop-up, the one every sydilaxe app shares (brickio's): the audio devices, and HI5's own rows for the audio input into the FM voices (see [Audio input into the FM voices](#audio-input-into-the-fm-voices)) |
 | Side switch (Brick), HOME (Brick Pro) | Random sounds: every voice's synth parameters (the hat's sample too) set at random. Flip the switch either way, or press HOME. The mix, the patterns and the FX stay; save a result you like to a kit on the SONG page |
 | MENU (tap) | Quit |
@@ -273,6 +275,22 @@ Some to try: SUB's LEVEL, BY KICK, at -70 (the bass ducks under the kick, a mute
 **MORPH TO**, at the bottom, blends the sounds and the mix into a saved kit: A chooses it, X / B go further in or back, Y
 goes straight across. Numbers glide, choices change half way. A voice's modulator can move its own MORPH, and a
 keyboard's modulation wheel (CC 1) moves everyone's. The modulators are kept in the kits; both are kept in the song.
+
+### Undo
+
+**R2 + L1** takes back the last change to the song and **R2 + R1** makes it again, 32 deep: settings, dice, random sounds,
+ready-made sounds, steps, the mix, the FX, and loading, saving or clearing a pattern slot or a kit. MIDI control changes count
+too. A setting held or tapped along is one change; each roll of the dice is one of its own. The message names the page
+the change was made on. What the song does by itself stays (the chain's next pattern, a sync leader's tempo). The list
+starts empty each time HI5 is opened. The audio pop-up's settings are not in it.
+
+### Recording
+
+**R2 + START** records what you hear in the mix to `rec/HI5_001.wav` and on, in HI5's folder: 16-bit stereo, nothing
+ever written over. Stopped, it starts the song and records from its first step. Playing, it waits for the next bar line (the red
+light by the tempo blinks), so a recording drops onto a DAW's grid. **R2 + START** again ends it. STOP doesn't, so the
+tails are kept. It can go on for hours, about 11 MB a minute. If the battery or the card gives out, what was written until
+a few seconds before still plays. An update leaves the folder alone.
 
 ## Brick Pro: the sticks
 

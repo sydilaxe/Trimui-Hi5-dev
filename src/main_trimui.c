@@ -40,6 +40,7 @@
 #include "hi5midi.h"
 #include "net.h"
 #include "perflog.h"
+#include "record.h"
 #include "ringleds.h"
 #include "safefile.h"
 #include "shown.h"
@@ -122,6 +123,7 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
     aclock_request(t0, len / 4);
     engine_render((int16_t *)stream, len / 4);
     aclock_made(len / 4, engine_position(), engine_steps_per_frame());
+    rec_push((const int16_t *)stream, len / 4, rate, engine_position(), engine_steps_per_frame());
     perf_audio_output((const int16_t *)stream, len / 4); /* JUMP: a click made here */
     ringleds_audio((const int16_t *)stream, len / 4);   /* the Brick Pro's top bar meter */
     perf_audio_end(t0);
@@ -187,6 +189,7 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
             s16[j] = (int16_t)(x > 32767.f ? 32767.f : x < -32768.f ? -32768.f : x);
         }
         perf_audio_output(s16, k);
+        rec_push(s16, k, rate, engine_position() - (frames - i - k) * engine_steps_per_frame(), engine_steps_per_frame());
         ringleds_audio(s16, k);
     }
     perf_audio_end(t0);
@@ -1351,6 +1354,7 @@ int main(int argc, char **argv)
         SDL_Delay(2);
     }
 
+    rec_close(); /* one under way ends here, whole */
     asave_end(1); /* (the same .tmp) */
     if (!song_save(SAVE_PATH))
         perf_log("SAVE", "could not save %s (%s): the one from before is kept", SAVE_PATH, strerror(errno));
