@@ -85,7 +85,7 @@ The app updates itself from the latest GitHub release of this repo (`src/update.
 Mbed TLS): each build fetches its own `.muxapp` (`HI5-mustardos-brick.muxapp` or `-brickpro.muxapp`).
 Only MustardOS is built for: no TrimUI OS or Knulli packages. Releases take
 their version from the tag (CI builds with `make VERSION=<tag without v>`, compiled in as
-`HI5_VERSION`); `HI5_VERSION` in `src/engine.h` is only the default for plain builds: keep it, and the README's **Latest release** line, at the latest release (CI checks the two match). When you
+`HI5_VERSION`); `HI5_VERSION` in `src/engine.h` is the default for plain builds. Set it, and the README's **Latest release** line, to the new version before tagging (CI checks both, and that neither is behind the newest tag). When you
 change the updater or the package layout, run `make update-test`.
 
 ## Identity
