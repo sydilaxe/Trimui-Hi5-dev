@@ -23,7 +23,8 @@
 #define SONG_MAGIC_V12 0x4849350cu /* no FM extras, no step sequencer */
 #define SONG_MAGIC_V13 0x4849350du /* test builds only: six FM extras, the last an ATTACK */
 #define SONG_MAGIC_V14 0x4849350eu /* no modulators, no kit morph */
-#define SONG_MAGIC 0x4849350fu
+#define SONG_MAGIC_V15 0x4849350fu /* seven FM extras a voice */
+#define SONG_MAGIC 0x48493510u
 #define TWO_PI 6.28318531f
 
 static int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -64,7 +65,8 @@ static const float ratio2_table[] = {0.25f, 0.5f, 0.75f, 1.f,  1.01f, 1.19f, 1.3
 #define NRATIO2 (int)(sizeof ratio2_table / sizeof ratio2_table[0])
 static const ParamDef fmx_params[NFMX] = {{"ALGO", 0, NALGO - 1},   {"RATIO2", 0, NRATIO2 - 1}, {"C.WAVE", 0, NWAVE - 1},
                                           {"M.WAVE", 0, NWAVE - 1}, {"M.DEC", -50, 50},         {"MICRO", 0, NMICRO - 1},
-                                          {"CLICK", 0, 100}};
+                                          {"CLICK", 0, 100},        {"SNAP", 0, 100},           {"FM.BY", 0, NV},
+                                          {"FM.AMT", 0, 100},       {"SCAN", 0, 100}};
 static const char *const algo_names[NALGO] = {"2-OP", "STACK", "TWIN", "PAIR", "RING", "LOOP", "METAL", "S+H", "GLASS", "RESO"};
 static const char *const wave_names[NWAVE] = {"SINE", "HALF", "RECT", "PULSE", "DOUBL", "TRI", "SAW", "SQUAR"};
 static const int micro_div[NMICRO] = {0, 2, 3, 4, 5, 7, 9, 11, 16, 23, 32, 48, 64}; /* grains a 16th */
@@ -126,7 +128,7 @@ static const char *const rev_speed_names[] = {"0.5x", "1x", "2x"};
 static const int ppqn_values[NPPQN] = {1, 2, 4, 8, 16, 24, 32};
 
 /* ready-made sounds (TrimUI): TUNE RATIO INDEX DECAY SWEEP FEEDBK NOISE (SUB: DRIVE), then ALGO RATIO2 C.WAVE M.WAVE
- * M.DEC MICRO CLICK; the first is the voice as HI5 starts. One more in each bank (all 0 after its own
+ * M.DEC MICRO CLICK SNAP FM.BY FM.AMT SCAN; the first is the voice as HI5 starts. One more in each bank (all 0 after its own
  * params) is the original engine's plain two-operator FM */
 typedef struct {
     const char *name;
@@ -141,7 +143,11 @@ static const FmSound fm_sounds[NFM][NSOUND] = {
                {"UNDERTIK", {3, 4, 30, 80, 6, 0, 10}, {ALG_2OP, 0, 0, WAVE_PULSE, -45, 4, 75}},
                {"BITDEEP", {0, 0, 36, 70, 24, 0, 25}, {ALG_STACK, 10, 0, WAVE_SQUARE, -32, 3, 35}},
                {"GRAVION", {-4, 5, 24, 84, 30, 0, 10}, {ALG_GLASS, 13, 0, 0, -20, 1, 25}},
-               {"OHMDRIFT", {5, 2, 26, 84, 8, 10, 0}, {0}}},
+               {"OHMDRIFT", {5, 2, 26, 84, 8, 10, 0}, {0}},
+               {"DUKTIDE", {0, 1, 32, 82, 10, 0, 20}, {ALG_2OP, 0, 0, WAVE_HALF, 10, 0, 0, 25}},
+               {"KNELLOW", {0, 1, 22, 80, 18, 0, 10}, {ALG_PAIR, 4, 0, 0, -15, 0, 0, 20, V_KICK + 1, 60}},
+               {"WARPLODE", {-3, 2, 34, 74, 30, 15, 30}, {ALG_STACK, 5, 0, 0, 0, 0, 0, 55}},
+               {"SCANDEEP", {0, 5, 40, 78, 26, 0, 15}, {ALG_2OP, 0, 0, 0, -10, 5, 0, 40, 0, 0, 30}}},
     /* punchy, then skipping */
     [V_KICK] = {{"HI5 KICK", {0, 1, 38, 50, 72, 12, 6}, {0}},
                 {"KNOCKGLASS", {0, 5, 26, 64, 50, 0, 0}, {ALG_GLASS, 16, 0, 0, -25, 1, 40}},
@@ -150,7 +156,11 @@ static const FmSound fm_sounds[NFM][NSOUND] = {
                 {"CORELET", {5, 1, 52, 62, 34, 20, 0}, {ALG_RESO, 17, WAVE_TRI, WAVE_SAW, -5, 3, 30}},
                 {"SKIPMASS", {-4, 4, 30, 72, 88, 0, 0}, {ALG_PAIR, 4, 0, WAVE_TRI, -20, 2, 50}},
                 {"PLINTHIC", {7, 9, 34, 64, 26, 0, 6}, {ALG_GLASS, 9, WAVE_TRI, WAVE_HALF, -12, 4, 50}},
-                {"FRACTHUD", {0, 2, 44, 62, 64, 15, 0}, {ALG_LOOP, 14, 0, WAVE_DOUBLE, -20, 5, 25}}},
+                {"FRACTHUD", {0, 2, 44, 62, 64, 15, 0}, {ALG_LOOP, 14, 0, WAVE_DOUBLE, -20, 5, 25}},
+                {"SNAPCORE", {0, 1, 24, 52, 66, 0, 0}, {ALG_2OP, 0, 0, 0, -30, 0, 0, 85}},
+                {"CLASHMASS", {-2, 2, 34, 56, 58, 10, 0}, {ALG_TWIN, 11, 0, 0, -25, 0, 0, 55, V_SNARE + 1, 70}},
+                {"STEPFORGE", {0, 4, 40, 54, 48, 15, 0}, {ALG_RING, 6, 0, 0, -20, 0, 0, 45}},
+                {"GRANITHUD", {-3, 3, 44, 66, 80, 0, 4}, {ALG_2OP, 0, 0, WAVE_TRI, -10, 6, 0, 60, 0, 0, 12}}},
     /* a typewriter's keys, over metal, glass and grit */
     [V_SNARE] = {{"HI5 SNARE", {0, 2, 45, 44, 28, 35, 62}, {0}},
                  {"TYPOLITE", {12, 9, 40, 52, 6, 0, 6}, {ALG_GLASS, 12, 0, 0, -30, 2, 100}},
@@ -159,7 +169,11 @@ static const FmSound fm_sounds[NFM][NSOUND] = {
                  {"CRINKLITE", {14, 8, 44, 66, 0, 0, 6}, {ALG_SH, 20, 0, 0, -6, 5, 95}},
                  {"VITRASP", {0, 2, 58, 64, 22, 35, 12}, {ALG_RESO, 19, 0, WAVE_SAW, 12, 9, 40}},
                  {"ERRATIK", {17, 12, 62, 68, 50, 0, 0}, {ALG_STACK, 17, WAVE_HALF, 0, -34, 6, 100}},
-                 {"ANODUST", {9, 7, 36, 72, 0, 0, 4}, {ALG_METAL, 14, 0, 0, -14, 8, 60}}},
+                 {"ANODUST", {9, 7, 36, 72, 0, 0, 4}, {ALG_METAL, 14, 0, 0, -14, 8, 60}},
+                 {"ROLLMETAL", {5, 6, 46, 56, 8, 20, 18}, {ALG_METAL, 11, 0, 0, -5, 0, 0, 60}},
+                 {"RIVETIX", {3, 8, 40, 48, 20, 10, 24}, {ALG_RING, 12, 0, 0, -20, 0, 0, 70, V_KICK + 1, 65}},
+                 {"TINSTRIKE", {10, 5, 50, 46, 12, 30, 12}, {ALG_TWIN, 16, 0, WAVE_TRI, -18, 0, 0, 90}},
+                 {"SHARDEN", {7, 10, 52, 62, 24, 25, 20}, {ALG_STACK, 13, 0, 0, 0, 8, 0, 75, 0, 0, 35}}},
     /* melodic bells, on the root, the fifth and the octaves: they play together */
     [V_PERC] = {{"HI5 PERC", {0, 7, 62, 26, 22, 45, 0}, {0}},
                 {"GLASSEL", {12, 9, 26, 82, 0, 0, 0}, {0}},
@@ -168,8 +182,35 @@ static const FmSound fm_sounds[NFM][NSOUND] = {
                 {"DROPLINK", {7, 4, 34, 72, 0, 0, 0}, {ALG_RESO, 13, WAVE_HALF, 0, -34, 4, 30}},
                 {"CHIMERAL", {12, 9, 30, 78, 0, 0, 0}, {ALG_TWIN, 18, 0, 0, -16, 1, 50}},
                 {"ORBITINE", {0, 2, 40, 80, 0, 15, 0}, {ALG_GLASS, 9, 0, WAVE_DOUBLE, 10, 6, 15}},
-                {"QUASIMET", {7, 1, 36, 78, 0, 0, 0}, {ALG_RESO, 16, 0, 0, 10, 5, 45}}},
+                {"QUASIMET", {7, 1, 36, 78, 0, 0, 0}, {ALG_RESO, 16, 0, 0, 10, 5, 45}},
+                {"SHIFTBELL", {0, 8, 36, 70, 0, 0, 0}, {ALG_GLASS, 12, 0, 0, -10, 0, 0, 25}},
+                {"CROSSTINE", {7, 6, 28, 72, 0, 0, 0}, {ALG_PAIR, 7, 0, 0, -20, 0, 0, 35, V_SNARE + 1, 75}},
+                {"TILTGONG", {-12, 7, 44, 80, 4, 10, 0}, {ALG_METAL, 9, 0, 0, 5, 0, 0, 40}},
+                {"FROZINE", {12, 9, 46, 74, 10, 0, 0}, {ALG_TWIN, 17, 0, 0, 0, 7, 0, 50, 0, 0, 20}}},
 };
+/* the modulators of the ones after NSOUND_STILL: shape, rate, target, seed, depth */
+#define OF(p) (TG_PARAM + (p))
+#define OFX(x) (TG_PARAM + NPARAM + (x))
+static const Mover fm_moves[NFM][NSOUND - NSOUND_STILL][NMOVE] = {
+    [V_SUB] = {{{SH_FOLLOW + V_KICK, 7, TG_LEVEL, 0, -80, {0}}, {SH_SINE, 7, OF(P_INDEX), 0, 25, {0}}},
+               {{SH_DRIFT, 4, OF(P_INDEX), 3, 20, {0}}},
+               {{SH_FALL, 8, OF(P_INDEX), 0, 40, {0}}, {SH_PATTERN, 2, OFX(FX_RATIO2), 5, 35, {0}}},
+               {{SH_TRIANGLE, 1, OFX(FX_SCAN), 0, 30, {0}}}},
+    [V_KICK] = {{{SH_RANDOM, 7, OFX(FX_SNAP), 2, 15, {0}}},
+                {{SH_PATTERN, 2, OFX(FX_AMT), 1, 30, {0}}},
+                {{SH_PATTERN, 2, OF(P_RATIO), 6, 30, {0}}, {SH_RISE, 2, OF(P_DECAY), 0, 12, {0}}},
+                {{SH_PATTERN, 2, OFX(FX_SCAN), 2, 20, {0}}}},
+    [V_SNARE] = {{{SH_TRIANGLE, 3, OFX(FX_RATIO2), 0, 45, {0}}, {SH_DRIFT, 5, OF(P_DECAY), 4, 20, {0}}},
+                 {{SH_RANDOM, 11, OF(P_INDEX), 1, 20, {0}}},
+                 {{SH_PATTERN, 4, OF(P_RATIO), 3, 35, {0}}, {SH_RANDOM, 11, OFX(FX_SNAP), 5, 30, {0}}},
+                 {{SH_RISE, 2, OFX(FX_SCAN), 0, 40, {0}}, {SH_RANDOM, 7, OFX(FX_MICRO), 7, 20, {0}}}},
+    [V_PERC] = {{{SH_PATTERN, 2, OFX(FX_RATIO2), 2, 40, {0}}, {SH_SINE, 1, TG_PAN, 0, 40, {0}}},
+                {{SH_RANDOM, 9, OF(P_RATIO), 4, 20, {0}}},
+                {{SH_DRIFT, 5, OF(P_INDEX), 6, 35, {0}}, {SH_TRIANGLE, 1, OFX(FX_RATIO2), 0, 25, {0}}},
+                {{SH_PATTERN, 4, OFX(FX_SCAN), 9, 40, {0}}, {SH_RANDOM, 9, OF(P_RATIO), 8, 15, {0}}}},
+};
+#undef OF
+#undef OFX
 const char *fm_sound_name(int v, int i) { return fm_sounds[v][i].name; }
 int fm_sound_now(int v)
 {
@@ -191,6 +232,13 @@ void fm_sound_load(int v, int i)
         song.param[v][p] = fm_sounds[v][i].p[p];
     for (int k = 0; k < NFMX; k++)
         song.fm_x[v][k] = fm_sounds[v][i].x[k];
+    /* its modulators with it, unless the voice has some set by hand: those stay */
+    static const Mover none[NMOVE];
+    int own = memcmp(song.mv[v], none, sizeof none) != 0;
+    for (int k = 0; k < NSOUND - NSOUND_STILL; k++)
+        own &= memcmp(song.mv[v], fm_moves[v][k], sizeof none) != 0;
+    if (!own)
+        memcpy(song.mv[v], i < NSOUND_STILL ? none : fm_moves[v][i - NSOUND_STILL], sizeof none);
     live.cur_kit = -1; /* the sound is no longer the kit's */
 }
 
@@ -243,6 +291,7 @@ void param_format(int v, int p, char *b, int n)
         case FX_MWAVE: snprintf(b, n, "%s", wave_names[x]); return;
         case FX_MDEC: snprintf(b, n, x ? "%+d" : "0", x); return;
         case FX_MICRO: snprintf(b, n, x ? "x%d" : "OFF", micro_div[x]); return;
+        case FX_BY: snprintf(b, n, "%s", x ? voice_names[x - 1] : "OFF"); return;
         default: snprintf(b, n, x ? "%d" : "OFF", x); return;
         }
     }
@@ -596,6 +645,12 @@ typedef struct {
     /* TrimUI, the modulators: semitones over the note, the hat's speed for them; INDEX as it was struck, 0..1, and what a
      * glitch made of it; the level's factor, gliding */
     float m_semi, m_rate, m_ix, m_ixg, lv, lv_step;
+    float snap, snap_env, snap_k; /* SNAP: its depth, 0..1; the burst, gone in 6 ms */
+    int by;                       /* FM.BY: the drum (from 1) whose sound bends this one's carrier; how far, in turns */
+    float by_amt;
+    float scan;                   /* SCAN: how fast the grains go through the hit they are cut from, 0 off */
+    int cap_n, sc_len, sc_age, sc_on; /* how much of it is kept; the grain's length and age; it is cut from there */
+    float sc_p, sc_r;             /* where the grain reads, and its step */
     /* micro-loop sampler */
     const Sample *smp;
     float ph, rate, drift;
@@ -610,6 +665,8 @@ typedef struct {
 } Voice;
 
 static Voice vox[NV];
+#define CAP_N 65536
+static float cap_buf[NFM][CAP_N]; /* SCAN: each FM voice's hit, as it was struck */
 static float gain_cur[NV];
 #define WEAVE_N 4096
 static float weave_buf[NV][WEAVE_N]; /* the timbres' short delays */
@@ -715,6 +772,11 @@ static void fm_start(Voice *o, int v, const int *P, const int *X, int glitch, fl
     o->g_n = 0, o->g_fb = 0.f, o->g_sw = o->g_gate = 1.f, o->g_hold = 0.f;
     o->g_wild = P[P_GLITCH] / 100.f;
     o->ck = X[FX_CLICK] / 100.f;
+    o->snap = X[FX_SNAP] / 100.f, o->snap_env = 1.f, o->snap_k = expf(-4.6f / (0.006f * sr));
+    o->by = X[FX_AMT] ? X[FX_BY] : 0;
+    o->by_amt = X[FX_AMT] * X[FX_AMT] * (0.9f / 10000.f);
+    o->scan = o->micro ? X[FX_SCAN] / 100.f : 0.f;
+    o->cap_n = o->sc_on = 0;
     o->whole = v == V_SUB;
     o->ck_env = o->ck_body = 0.f;
     o->ck_back = 0;
@@ -962,7 +1024,7 @@ static void perf_sound(int v, int *P, int *X)
     }
     else {
         if (on & 1 << PF_SWAP) {
-            const FmSound *f = &fm_sounds[v][xr() % NSOUND];
+            const FmSound *f = &fm_sounds[v][xr() % NSOUND_STILL];
             for (int i = 0; i < P_STUT; i++)
                 P[i] = f->p[i];
             for (int i = 0; i < NFMX; i++)
@@ -1043,7 +1105,7 @@ static float mixed(int v, const int *here, int (*kit)[NV])
 static int morph_param(int v, int p, int a, int b, float t)
 {
     int f = p - NPARAM;
-    int choice = v == V_HAT ? p == H_SAMPLE : f == FX_ALGO || f == FX_CWAVE || f == FX_MWAVE;
+    int choice = v == V_HAT ? p == H_SAMPLE : f == FX_ALGO || f == FX_CWAVE || f == FX_MWAVE || f == FX_BY;
     return choice ? (t < 0.5f ? a : b) : (int)lrintf((float)a + (float)(b - a) * t);
 }
 
@@ -1494,6 +1556,39 @@ static inline float weave_hat(Voice *o, float y)
     return y * (1.f - 0.55f * d) + 1.1f * d * y * c * (o->weave == 8 ? 1.f - 0.8f * o->g_env : 0.4f + 0.6f * o->g_env);
 }
 
+/* SCAN: MICRO's grains cut from the voice's own FM hit, kept as it rings, in place of made anew. Slower than the hit
+ * itself they stretch it, at 1 they hold its attack, at 100 they keep up. GLITCH's pitches read faster or slower, and
+ * turn some round. (The PLAY page's timbres work on the core's grains: they come first) */
+static inline int scanning(const Voice *o) { return o->scan > 0.f && !o->weave; }
+static void scan_grain(Voice *o, int rest)
+{
+    float r = o->g_mul, need = r * (float)o->g_cd, far = fmaxf(0.f, (float)o->cap_n - 1.f - need);
+    o->sc_p = far * (o->scan - 0.01f) * (1.f / 0.99f);
+    o->sc_r = r;
+    if (o->g_wild > 0.f && frand() < 0.3f * o->g_wild)
+        o->sc_p += need, o->sc_r = -r;
+    o->sc_len = o->g_cd, o->sc_age = 0, o->sc_on = 1;
+    if (!rest && o->ck > 0.f)
+        key_strike(o, 1.f);
+}
+/* the core's sample c kept, and the grain's */
+static inline float scan_tick(Voice *o, float c)
+{
+    float *b = cap_buf[o - vox];
+    if (o->cap_n < CAP_N)
+        b[o->cap_n++] = c;
+    if (!o->sc_on)
+        return c;
+    float p = fmaxf(0.f, fminf(o->sc_p, (float)(o->cap_n - 1)));
+    int i = (int)p, j = i + 1 < o->cap_n ? i + 1 : i;
+    float y = b[i] + (b[j] - b[i]) * (p - (float)i);
+    int left = o->sc_len - o->sc_age; /* (its ends rounded off: it starts anywhere in the wave) */
+    y *= fminf(1.f, (float)(o->sc_age < left ? o->sc_age : left) * (1.f / 12.f));
+    o->sc_age++;
+    o->sc_p += o->sc_r;
+    return o->whole ? 0.65f * c + 0.55f * o->g_env * y : y;
+}
+
 /* MICRO: each grain is made by the FM core as it stood when the last one ended: the modulator's swing there opens or
  * closes its index, the carrier's walks the operators' ratios up and down the harmonics, and the modulators run on, so no
  * two start alike; inside a grain the index falls with it. The next grain. The operators start again, the index and the pitch sweep partly so, and it ticks if the voice
@@ -1518,6 +1613,10 @@ static void grain_next_fm(Voice *o, int first)
     o->g_k = first && !o->weave ? 1.f : expf(-1.8f / o->g_cd); /* the hit itself lands whole: the drum first, then its grains */
     if (first)
         return;
+    if (scanning(o)) {
+        scan_grain(o, rest);
+        return;
+    }
     static const float walk[] = {1.f, 1.5f, 2.f, 2.5f, 3.f, 4.f, 5.f};
     o->g_walk += o->g_c > 0.f ? 1 : o->g_walk ? -1 : 2;
     o->g_walk = o->g_walk > 6 ? 3 : o->g_walk;
@@ -1549,24 +1648,30 @@ static inline float fm_tick(Voice *o, const InMod *im)
         grain_next_fm(o, o->env >= 1.f);
     if (--o->ctl <= 0) {
         o->ctl = 16;
-        float f = o->basef * exp2f((o->base_semi + o->m_semi + o->sweep * o->penv) * (1.f / 12.f));
-        if (o->micro)
+        int cut = scanning(o); /* the core plays the hit whole: the grains are cut from it */
+        float burst = o->snap * o->snap_env;
+        if (burst > 0.02f)
+            o->ctl = 4;
+        float f = o->basef * exp2f((o->base_semi + o->m_semi + o->sweep * o->penv + 30.f * burst) * (1.f / 12.f));
+        if (o->micro && !cut)
             f *= o->g_mul;
         float fc = fminf(f / sr, 0.49f);
         float fm = fminf(f * o->ratio / sr, 0.49f);
         o->inc_c = (uint32_t)(fc * 4294967296.f);
         o->inc_m = (uint32_t)(fm * 4294967296.f);
         o->ieff = o->index * (0.25f + 0.75f * o->ienv) * PM_SCALE;
-        if (o->micro) {
+        if (o->micro && !cut) {
             o->ieff *= o->g_ix * (0.3f + 0.7f * o->g_env);
             o->inc_m = (uint32_t)(fminf(fm * o->g_rat, 0.49f) * 4294967296.f);
             if (o->weave)
                 weave_ctl(o);
         }
+        if (burst > 0.f)
+            o->ieff += 8.f * burst * PM_SCALE;
         o->rinv = 1.f / fmaxf(o->ratio, 0.25f);
         if (o->ext) {
             float f2 = f * o->ratio2 / sr;
-            if (o->micro && o->algo != ALG_GLASS && o->algo != ALG_PAIR) /* (a bell keeps its partials) */
+            if (o->micro && !cut && o->algo != ALG_GLASS && o->algo != ALG_PAIR) /* (a bell keeps its partials) */
                 f2 *= o->g_rat;
             o->inc2 = (uint32_t)(fminf(f2, 0.49f) * 4294967296.f);
             int bar = o->algo == ALG_GLASS; /* a free bar's partials: 2.76, 5.40, 8.93 when RATIO2 is 2.76 */
@@ -1589,7 +1694,13 @@ static inline float fm_tick(Voice *o, const InMod *im)
     o->phm += im->radd == 0.f ? o->inc_m : (uint32_t)(int64_t)((float)o->inc_m * (1.f + im->radd * o->rinv));
     /* PITCH: through zero (the carrier runs backwards) once the input is deep enough */
     o->phc += im->pitch == 1.f ? o->inc_c : (uint32_t)(int64_t)((float)o->inc_c * im->pitch);
+    if (o->scan > 0.f && !o->weave)
+        c = scan_tick(o, c);
     float y = c * o->env;
+    if (o->snap > 0.f) {
+        y *= 1.f + 0.5f * o->snap * o->snap_env;
+        o->snap_env *= o->snap_k;
+    }
     if (o->micro) {
         o->g_c = c;
         if (!o->whole)
@@ -2603,6 +2714,14 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
             if (!o->active && !bodied)
                 continue;
             const InMod *imv = vin ? &imx[v] : in_route == IN_ALL || in_route - IN_SUB == v ? &im : &in_none;
+            InMod clash;
+            if (v != V_HAT && o->by) { /* FM.BY: the other drum's sound, at its own level (muted or not), into the carrier */
+                float x = vox[o->by - 1].last / voice_level[o->by - 1];
+                clash = *imv;
+                clash.pm_c += pm_u32(o->by_amt * x * 4294967296.f);
+                clash.ix *= 1.f + o->by_amt * fabsf(x);
+                imv = &clash;
+            }
             float y = !o->active ? 0.f : o->ld > 0.f ? linked_tick(o, v, imv) : v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
             if (o->weave && o->active)
                 y = weave_fx(o, v, v == V_HAT ? weave_hat(o, y) : y);
@@ -3181,20 +3300,22 @@ int song_load(const char *path)
     Song s = song;
     size_t got = fread(&s, 1, sizeof s, f);
     fclose(f);
-    /* a test build's: the same but for its FM extras, six a voice; ATTACK is gone */
-    enum { OLD_FMX = 6, OLD_FM = NFM * OLD_FMX * (int)sizeof(int), NEW_FM = NFM * NFMX * (int)sizeof(int) };
-    if (s.magic == SONG_MAGIC_V13 && got == SONG_V14_SIZE - (1 + NKIT) * (NEW_FM - OLD_FM)) {
+    /* fewer FM extras a voice: seven, or a test build's six (its sixth, ATTACK, is gone) */
+    int six = s.magic == SONG_MAGIC_V13 && got == offsetof(Song, mv) - FMX_LESS(6);
+    if (six || (s.magic == SONG_MAGIC_V14 && got == SONG_V14_SIZE) || (s.magic == SONG_MAGIC_V15 && got == SONG_V15_SIZE)) {
         static Song old; /* (the UI thread's only) */
         old = s;
         const char *from = (const char *)&old + offsetof(Song, fm_x);
         char *to = (char *)&s + offsetof(Song, fm_x);
-        for (int i = 0; i < (1 + NKIT) * NFM; i++, from += OLD_FMX * sizeof(int), to += NFMX * sizeof(int)) {
+        size_t row = (six ? 6 : 7) * sizeof(int);
+        for (int i = 0; i < (1 + NKIT) * NFM; i++, from += row, to += NFMX * sizeof(int)) {
             memset(to, 0, NFMX * sizeof(int));
-            memcpy(to, from, FX_MICRO * sizeof(int));
+            memcpy(to, from, six ? FX_MICRO * sizeof(int) : row);
         }
-        memcpy(to, from, (size_t)((char *)&s + SONG_V14_SIZE - to));
-        s.magic = SONG_MAGIC_V14;
-        got = SONG_V14_SIZE;
+        size_t rest = got - (size_t)(from - (const char *)&old);
+        memcpy(to, from, rest);
+        fill_defaults(&s, (size_t)(to - (char *)&s) + rest);
+        got = sizeof s;
     }
     if (got == SONG_V1_SIZE && s.magic == SONG_MAGIC_V1)
         fill_defaults(&s, SONG_V1_SIZE);
@@ -3222,8 +3343,6 @@ int song_load(const char *path)
         fill_defaults(&s, SONG_V11_SIZE);
     else if (got == SONG_V12_SIZE && s.magic == SONG_MAGIC_V12)
         fill_defaults(&s, SONG_V12_SIZE);
-    else if (got == SONG_V14_SIZE && s.magic == SONG_MAGIC_V14)
-        fill_defaults(&s, SONG_V14_SIZE);
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
     for (int v = 0; v < NV; v++) {

@@ -37,6 +37,10 @@ Where the code comes from:
   was. It never writes to a voice's settings: `move_hit` works on a hit's own copy, `move_sound` on what goes on moving.
   A place on the beat comes from `clock_steps`, so it repeats and follows a sync leader. `build/hi5_test DIR SAMPLES
   --motion` runs its checks alone.
+- HI5's sound is FM percussion, with microsound (MICRO, SCAN) beside it: new sound features work on the FM voices and
+  their grains, not other kinds of synthesis.
+- An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `song_load`
+  widens the older rows (`FMX_LESS`).
 - The PLAY page is HI5's own, not Columbia Street's fill and remix. `src/form.c` is the picture and its small game: a
   lotus on its water, each drum the petals over its button, in the thumbs' order, going between pools of colour and the drums' waveforms. Keep it simple and calm: what is done to a drum shows on
   its petals, nothing flashes, nothing is there that is not a drum or a control. `play_*` in `src/ui.c` joins it to the

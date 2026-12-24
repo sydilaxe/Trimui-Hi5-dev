@@ -92,11 +92,11 @@ static struct { /* the lane as it was before B took a hit off it, given back whe
     Cell cell[NROW];
     StepLanes st;
 } b_was;
-/* the SYNTH page as it starts: seven settings a voice, by what they do. -1 is the ready-made sound; R2 + Y shows all */
-#define NMACRO 7
+/* the SYNTH page as it starts: eight settings a voice, by what they do. -1 is the ready-made sound; R2 + Y shows all */
+#define NMACRO 8
 static const struct { const char *name; int fm, hat; } macros[NMACRO] = {
     {"SOUND", -1, H_SAMPLE},    {"PITCH", P_TUNE, H_PITCH},           {"BRIGHT", P_INDEX, H_TONE},
-    {"LENGTH", P_DECAY, P_DECAY}, {"GRAINS", NPARAM + FX_MICRO, H_LOOP}, {"KEYS", NPARAM + FX_CLICK, NPARAM + HX_SHINE},
+    {"LENGTH", P_DECAY, P_DECAY}, {"SNAP", NPARAM + FX_SNAP, H_START}, {"GRAINS", NPARAM + FX_MICRO, H_LOOP}, {"KEYS", NPARAM + FX_CLICK, NPARAM + HX_SHINE},
     {"CHAOS", P_GLITCH, P_GLITCH}};
 enum { SYN_SIMPLE, SYN_ALL, SYN_MOTION, NSYN }; /* the SYNTH page's views, R2 + Y goes round them */
 static int syn_view, syn_m;
@@ -2006,16 +2006,16 @@ static void draw_synth_simple(void)
             gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.2f) : C_PANEL);
             if (sel)
                 gfx_rect(x, y, w, h, 2, vcol[v]);
-            const char *name = v == V_HAT && p == NPARAM + HX_SHINE ? "SHINE" : v == V_HAT && p == H_LOOP ? "LOOP" : macros[m].name;
+            const char *name = v == V_HAT && p == NPARAM + HX_SHINE ? "SHINE" : v == V_HAT && p == H_LOOP ? "LOOP" : v == V_HAT && p == H_START ? "START" : macros[m].name;
             char s[16];
             float t;
             int lo = 0;
-            if (p < 0) { /* the ready-made sound: its name across, eight dots */
+            if (p < 0) { /* the ready-made sound: its name across, a dot for each */
                 int now = fm_sound_now(v);
                 snprintf(s, sizeof s, "%s", now < 0 ? "OWN SOUND" : fm_sound_name(v, now));
                 gfx_text(x + 6, y + 2, s, sel ? vcol[v] : C_TEXT, FONT_SMALL);
                 for (int i = 0; i < NSOUND; i++)
-                    gfx_disc(x + 12 + i * 14, y + h - 12, i == now ? 5.f : 2.5f, i == now ? vcol[v] : C_LINE);
+                    gfx_disc(x + 11 + i * (w - 22) / (float)(NSOUND - 1), y + h - 11, i == now ? 4.5f : 2.f, i == now ? vcol[v] : C_LINE);
                 continue;
             }
             param_format(v, p, s, sizeof s);
@@ -2198,23 +2198,26 @@ static void draw_synth(void)
             draw_synth_simple();
         return;
     }
-    const int y0 = BODY_Y + 24;
+    /* two screens of it, the one the cursor is on: the nine every voice has, and the ones after them */
+    const int y0 = BODY_Y + 24, after = syn_p >= NPARAM, rh = (FOOTER_Y - 2 - y0) / NFMX;
+    if (!after)
+        gfx_text(8, y0 + NPARAM * rh + 14, "DOWN: WAVEFORMS, GRAINS, CLICK, SNAP, FM BY ANOTHER DRUM", C_DIM, FONT_SMALL);
     for (int v = 0; v < NV; v++) {
-        int np = nparam(v), rh = (FOOTER_Y - 2 - y0) / np;
-        for (int p = 0; p < np; p++) {
+        int first = after ? NPARAM : 0, np = after ? nparam(v) : NPARAM;
+        for (int p = first; p < np; p++) {
             const ParamDef *d = param_def(v, p);
-            int x = v * 128 + 3, y = y0 + p * rh, w = 122, h = rh - 3;
+            int x = v * 128 + 3, y = y0 + (p - first) * rh, w = 122, h = rh - 3;
             int sel = v == syn_v && p == syn_p;
             gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.15f) : C_PANEL);
             if (sel)
                 gfx_rect(x, y, w, h, 2, vcol[v]);
-            int ty = np > NPARAM + NHATX ? y - 2 : y + 1; /* the FM voices' 16 rows sit closer */
+            int ty = y + 1;
             gfx_text(x + 5, ty, d->name, sel ? vcol[v] : C_DIM, FONT_SMALL);
             char s[16];
             param_format(v, p, s, sizeof s);
             gfx_text(x + w - 5 - gfx_text_w(s, FONT_SMALL), ty, s, C_TEXT, FONT_SMALL);
 
-            int bh = ty < y ? 2 : 5, bx = x + 5, bw = w - 10, by = ty < y ? y + h - 4 : y + h - 9;
+            int bh = 5, bx = x + 5, bw = w - 10, by = y + h - 9;
             gfx_fill(bx, by, bw, bh, C_LINE);
             int hi = param_max(v, p), lo = d->min, val = *param_ptr(v, p);
             float t = hi > lo ? (float)(val - lo) / (hi - lo) : 0.f;
@@ -2533,7 +2536,8 @@ static const CcMap cc_map[] = {
     {14, CCK_PARAM, 0, 0},  {15, CCK_PARAM, 1, 0},  {16, CCK_PARAM, 2, 0},  {17, CCK_PARAM, 3, 0},
     {18, CCK_PARAM, 4, 0},  {19, CCK_PARAM, 5, 0},  {20, CCK_PARAM, 6, 0},  {21, CCK_PARAM, 7, 0},
     {22, CCK_PARAM, 8, 0},  {23, CCK_PARAM, 9, 0},  {24, CCK_PARAM, 10, 0},
-    {31, CCK_PARAM, 11, 0}, {118, CCK_PARAM, 12, 0}, {119, CCK_PARAM, 13, 0}, {3, CCK_PARAM, 14, 0}, {9, CCK_PARAM, 15, 0}, /* FM only */
+    {31, CCK_PARAM, 11, 0}, {118, CCK_PARAM, 12, 0}, {119, CCK_PARAM, 13, 0}, {3, CCK_PARAM, 14, 0}, {9, CCK_PARAM, 15, 0},
+    {80, CCK_PARAM, 16, 0}, {81, CCK_PARAM, 17, 0}, {82, CCK_PARAM, 18, 0}, {83, CCK_PARAM, 19, 0}, /* FM only */
     {25, CCK_LEVEL, 0, 0},  {26, CCK_PAN, 0, 0},    {27, CCK_DRIVE, 0, 0},  {28, CCK_SEND, 0, 0},
     {29, CCK_MUTE, 0, 0},   {30, CCK_SOLO, 0, 0},
     {85, CCK_BPM, 0, 0},    {86, CCK_MASTER, 0, 0}, {87, CCK_MDRIVE, 0, 0}, {88, CCK_VTYPE, 0, 0},
