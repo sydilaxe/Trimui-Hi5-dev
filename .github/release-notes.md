@@ -16,6 +16,12 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New in 0.12**
+- **The audio input is a choice of FM.BY** on SYNTH: what comes in over USB drives a drum's FM as another drum would, FM.AMT how far.
+- **The audio pop-up is one page**: what is set once and left is under **MORE**, and HI5's own rows say what they do.
+- **USB audio** (BrickIO 0.9.11): with the buffer on AUTO, unplugging no longer makes it longer; an interface that stops
+  answering no longer freezes the app; one whose clock drifts far has more held for it.
+
 **New in 0.11**
 - **MIDI program changes** 1-8 load the patterns A-H, and 9-16 the kits 1-8 (`HI5_MIDI_PROGRAM=0` in `launch.sh` ignores them).
 - **PLAY's special sounds are symbols now, not names.** When you find one, rings in its shape go out through the flower.

@@ -196,6 +196,7 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     else
         engine_render_tracks(have_input ? mc_stereo_in : NULL, NULL, out, lanes, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
+    perf_audio_gain(g0, g1, frames); /* (a routing change's dip, made below, is no click) */
     for (int i = 0; i < frames; i += 512) {
         int k = frames - i < 512 ? frames - i : 512;
         for (int j = 0; j < 2 * k; j++) {
