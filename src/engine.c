@@ -893,12 +893,6 @@ static float mixed(int v, const int *here, int (*kit)[NV]);
 static int pf_age[NPERF + NTEX]; /* steps each has been on */
 
 /* the PLAY page's timbres, on a hit's copy of its settings: k its rank, n the hits it has had */
-const char *timb_name(int id)
-{
-    static const char *const names[NTIMB] = {"GLIMM", "FERRIL", "NACREON", "TIKKERN", "THRUMA", "VOLTIC", "SILTANE", "OXBOW",
-        "PRISMATE", "LACUNE", "STATICLE", "AURORAL"};
-    return id >= 0 && id < NTIMB ? names[id] : "";
-}
 /* what each sets up; the rest is weave_grain, weave_ctl and weave_fx. The note is never moved */
 static void timb_sound(int v, int id, int k, int *P, int *X)
 {
@@ -920,13 +914,6 @@ static void timb_sound(int v, int id, int k, int *P, int *X)
 }
 
 /* the PLAY page's textures, on a hit's copy of its settings */
-const char *tex_name(int tex)
-{
-    static const char *const names[1 << NTEX] = {"", "DUST", "SPARK", "STATIC STORM", "BEND", "QUICKSILVER", "VOLTAGE",
-        "TESSERACT", "HOLLOW", "GLASS RAIN", "BELLWIRE", "ION CHOIR", "UNDERTOW", "GRAVITY WELL", "ARC FURNACE", "OVERLOAD"};
-    return names[tex & ((1 << NTEX) - 1)];
-}
-
 int tex_need(int tex)
 {
     static const unsigned char need[1 << NTEX] = {0, 0, 0, 1, 0, 3, 4, 9, 0, 2, 1, 6, 5, 7, 8, 10};
@@ -936,7 +923,7 @@ int tex_need(int tex)
 static void tex_sound(int v, int tex, int *P, int *X)
 {
     enum { D = 1 << TX_DUST, S = 1 << TX_SPARK, B = 1 << TX_BEND, H = 1 << TX_HOLLOW };
-    static const int scale[] = {0, 7, 12, 4, 9, 14, 7, 16}; /* BELLWIRE's tune */
+    static const int scale[] = {0, 7, 12, 4, 9, 14, 7, 16}; /* the struck bells' tune (SPARK + HOLLOW) */
     int age = 1 << 20, low = v <= V_KICK;
     for (int i = 0; i < NTEX; i++)
         if (tex >> i & 1 && pf_age[NPERF + i] < age)
@@ -961,47 +948,47 @@ static void tex_sound(int v, int tex, int *P, int *X)
     case S: X[FX_CLICK] = 100, X[FX_MDEC] = -45, P[P_INDEX] += 30; break;
     case B: P[P_FEEDBK] += 20 + 8 * swing, P[P_INDEX] += 10 + 5 * swing, X[FX_MDEC] = 45 - 10 * swing, P[P_SWEEP] += 18; break;
     case H: X[FX_ALGO] = ALG_RING, X[FX_RATIO2] = 9, X[FX_CWAVE] = WAVE_TRI; break;
-    case D | S: /* STATIC STORM: held noise in finer and finer grains */
+    case D | S: /* held noise in finer and finer grains */
         X[FX_ALGO] = ALG_SH, X[FX_RATIO2] = 12 + age % 8, X[FX_CLICK] = 100, P[P_INDEX] += 35;
         X[FX_MICRO] = 4 + (age < 16 ? age / 2 : 8), P[P_GLITCH] = 70, P[P_DECAY] += 8;
         break;
-    case D | B: /* QUICKSILVER: one resonance, wet and dry, in grains that gather and part */
+    case D | B: /* one resonance, wet and dry, in grains that gather and part */
         X[FX_ALGO] = ALG_RESO, X[FX_RATIO2] = 12, X[FX_MICRO] = 4 + swing / 2;
         X[FX_MDEC] = 40 - 10 * swing, P[P_DECAY] += 20, P[P_INDEX] = 24 + 6 * swing, P[P_FEEDBK] += 6 * swing;
         break;
-    case D | H: /* GLASS RAIN: glass drops, higher and further apart */
+    case D | H: /* glass drops, higher and further apart */
         X[FX_ALGO] = ALG_GLASS, X[FX_RATIO2] = 12, X[FX_MICRO] = 7 - (age < 16 ? age / 4 : 4), P[P_GLITCH] = 90;
         P[P_TUNE] += low ? 0 : 12, P[P_DECAY] += 18, P[P_NOISE] = 0;
         break;
-    case S | B: /* VOLTAGE: the operators in a loop, opened up */
+    case S | B: /* the operators in a loop, opened up */
         X[FX_ALGO] = ALG_LOOP, X[FX_RATIO2] = 9, X[FX_CWAVE] = WAVE_SQUARE, X[FX_CLICK] = 60;
         P[P_FEEDBK] = 40 + (age < 24 ? age * 2 : 48), P[P_INDEX] += 25, P[P_DECAY] += 6;
         break;
-    case S | H: /* BELLWIRE: struck bells that find a tune */
+    case S | H: /* struck bells that find a tune */
         X[FX_ALGO] = ALG_PAIR, X[FX_RATIO2] = 4, X[FX_CWAVE] = X[FX_MWAVE] = 0, X[FX_CLICK] = 50, X[FX_MDEC] = -10;
         P[P_TUNE] = (low ? 0 : 5) + scale[(age + v * 3) % 8] / (low ? 2 : 1), P[P_DECAY] += 24, P[P_NOISE] = 0, P[P_INDEX] = 28;
         break;
-    case B | H: /* UNDERTOW: dense metal, low, opening and closing */
+    case B | H: /* dense metal, low, opening and closing */
         X[FX_ALGO] = ALG_METAL, X[FX_RATIO2] = 14, X[FX_MDEC] = 50, P[P_DECAY] += 26;
         P[P_TUNE] -= low ? 5 : 12, P[P_INDEX] += 6 * swing, P[P_FEEDBK] += 8 * swing;
         break;
-    case D | S | H: /* ION CHOIR: voices of resonance over ringing grains, in tune */
+    case D | S | H: /* voices of resonance over ringing grains, in tune */
         X[FX_ALGO] = ALG_RESO, X[FX_RATIO2] = 11 + age / 2 % 6, X[FX_CWAVE] = WAVE_HALF, X[FX_MICRO] = 3, X[FX_CLICK] = 20;
         P[P_TUNE] = scale[(age / 2 + v) % 8] / (low ? 2 : 1), P[P_DECAY] += 30, P[P_NOISE] = 0, P[P_INDEX] = 34, X[FX_MDEC] = 40;
         break;
-    case D | B | H: /* GRAVITY WELL: grains that slow, each one falling */
+    case D | B | H: /* grains that slow, each one falling */
         X[FX_ALGO] = ALG_GLASS, X[FX_RATIO2] = 9, X[FX_MICRO] = age < 24 ? 10 - age / 3 : 2, X[FX_MDEC] = 20;
         P[P_TUNE] -= low ? 5 : 12, P[P_DECAY] += 28, P[P_INDEX] += 5 * swing, P[P_SWEEP] += 30;
         break;
-    case S | B | H: /* ARC FURNACE: ring modulated metal at full current */
+    case S | B | H: /* ring modulated metal at full current */
         X[FX_ALGO] = age & 4 ? ALG_RING : ALG_METAL, X[FX_RATIO2] = 13 + age % 9, X[FX_MWAVE] = WAVE_SAW, X[FX_CLICK] = 70;
         P[P_FEEDBK] = 75, P[P_INDEX] += 30, X[FX_MDEC] = 25;
         break;
-    case D | S | B: /* TESSERACT: a sound folded into itself, four grains a turn */
+    case D | S | B: /* a sound folded into itself, four grains a turn */
         X[FX_ALGO] = ALG_STACK, X[FX_RATIO2] = 5 + age * 3 % 14, X[FX_CWAVE] = age / 4 % NWAVE, X[FX_MWAVE] = WAVE_TRI;
         X[FX_MICRO] = 3 + age % 4 * 2, X[FX_CLICK] = 40, P[P_INDEX] += 28, P[P_GLITCH] = 60;
         break;
-    default: /* OVERLOAD: every hit wired up another way */
+    default: /* every hit wired up another way */
         X[FX_ALGO] = 1 + (int)(xr() % (NALGO - 1)), X[FX_RATIO2] = (int)(xr() % NRATIO2);
         X[FX_CWAVE] = (int)(xr() % NWAVE), X[FX_MWAVE] = (int)(xr() % NWAVE), X[FX_MICRO] = (int)(xr() % NMICRO);
         X[FX_CLICK] = 80, P[P_INDEX] += 30, P[P_GLITCH] = 80, P[P_DECAY] += 10;
@@ -1369,7 +1356,7 @@ static float fm_ext(Voice *o, const InMod *im)
     case ALG_GLASS: { /* the envelope is squared and more for the higher partials, so they ring out first */
         o->prevm = m = wave_u32(mw, pm + fb);
         uint32_t p = pm_u32(ix * 0.6f * m) + im->pm_c;
-        float e = o->weave == 1 ? fmaxf(o->g_env, 0.7f * o->env * o->env) : o->env, e2 = e * e; /* (GLIMM: each grain strikes the bar again) */
+        float e = o->weave == 1 ? fmaxf(o->g_env, 0.7f * o->env * o->env) : o->env, e2 = e * e; /* (each grain strikes the bar again) */
         c = 0.5f * wave_u32(cw, o->phc + p) + 0.42f * e * wave_u32(cw, o->ph2 + p) +
             0.3f * e2 * wave_u32(cw, o->ph3 + p) + 0.22f * e2 * e * wave_u32(cw, o->ph4 + p);
         break;
@@ -1402,24 +1389,24 @@ static void weave_grain(Voice *o)
     int n = ++o->g_n;
     o->g_mul = o->g_rat = 1.f; /* the note stays, and so does the modulator's */
     switch (o->weave) {
-    case 1: len = 1.4f - 0.8f * d * m; break;                /* GLIMM: the modulator's swing says when the bar is struck again */
-    case 3: {                                                /* NACREON: a grain a cycle: the note is the grains, the core a vowel in them */
+    case 1: len = 1.4f - 0.8f * d * m; break;                /* the modulator's swing says when the bar is struck again */
+    case 3: {                                                /* a grain a cycle: the note is the grains, the core a vowel in them */
         float cycle = sr / fmaxf(20.f, o->basef * exp2f(o->base_semi / 12.f));
         len = cycle * (cycle < 48.f ? 2.f : 1.f) / o->micro;
         if (!o->whole)
             o->g_mul = 1.f + d * (0.6f + 2.4f * o->env);
         break;
     }
-    case 4: len = m > 0.f ? 0.5f : 1.f, o->phm += pm_u32(0.3f * d * c * PM_SCALE); break; /* TIKKERN: a key on the modulator's
+    case 4: len = m > 0.f ? 0.5f : 1.f, o->phm += pm_u32(0.3f * d * c * PM_SCALE); break; /* a key on the modulator's
                                                               * upper half comes early, and each knocks the modulator on */
-    case 6:                                                  /* VOLTIC: each grain shorter and hotter, till the carrier arcs over */
+    case 6:                                                  /* each grain shorter and hotter, till the carrier arcs over */
         if (n > 9 || (n > 3 && c > 0.8f))
             o->g_n = n = 0;
         len = 1.f / (1.f + 0.35f * d * n);
         break;
-    case 7: len = 0.6f + 0.8f * fabsf(c), o->g_ix = 0.2f + 2.f * d * fabsf(m); break; /* SILTANE: the core weighs every speck */
-    case 9: o->g_rat = n % 3 == 1 ? 1.f + 0.5f * d : n % 3 ? 1.f - 0.5f * d : 1.f; break; /* PRISMATE: three grains, three angles */
-    case 11: o->g_hold = fnoise(), len = 0.4f + 1.3f * fabsf(m + o->g_hold) * 0.5f; break; /* STATICLE: noise and core share it out */
+    case 7: len = 0.6f + 0.8f * fabsf(c), o->g_ix = 0.2f + 2.f * d * fabsf(m); break; /* the core weighs every speck */
+    case 9: o->g_rat = n % 3 == 1 ? 1.f + 0.5f * d : n % 3 ? 1.f - 0.5f * d : 1.f; break; /* three grains, three angles */
+    case 11: o->g_hold = fnoise(), len = 0.4f + 1.3f * fabsf(m + o->g_hold) * 0.5f; break; /* noise and core share it out */
     }
     len *= o->g_cd;
     o->g_cd = len < 24.f ? 24 : (int)len;
@@ -1431,17 +1418,17 @@ static void weave_ctl(Voice *o)
     float e = o->g_env, d = o->wd;
     switch (o->weave) {
     case 1: o->ieff *= 0.5f + 0.9f * d * e; break;
-    case 2: o->g_fb = 1.1f * d * e, o->ieff *= 1.2f - 0.5f * e; break;     /* FERRIL: a grain begins as a rasp, ends as a tone */
+    case 2: o->g_fb = 1.1f * d * e, o->ieff *= 1.2f - 0.5f * e; break;     /* a grain begins as a rasp, ends as a tone */
     case 3: o->ieff *= 0.4f + d * o->env; break;
-    case 5: o->ieff *= 0.3f + 2.2f * d * (1.f - e); break;                 /* THRUMA: the growl opens as a grain dies */
+    case 5: o->ieff *= 0.3f + 2.2f * d * (1.f - e); break;                 /* the growl opens as a grain dies */
     case 6: o->g_fb = 0.10f * d * o->g_n; break;
-    case 8:                                                               /* OXBOW: every other grain is played backwards */
+    case 8:                                                               /* every other grain is played backwards */
         if (o->g_n & 1)
             o->inc_c = 0u - o->inc_c;
         break;
     case 10: o->ieff *= 1.f + d * e; break;
     case 11: o->ieff *= 0.3f + 1.8f * d * fabsf(o->g_hold); break;
-    case 12: o->g_sw = 1.f + d * (0.9f * (1.f - e) - 0.35f); break;        /* AURORAL: each grain draws the resonance open */
+    case 12: o->g_sw = 1.f + d * (0.9f * (1.f - e) - 0.35f); break;        /* each grain draws the resonance open */
     }
 }
 /* how loud the grain is there */
@@ -1452,7 +1439,7 @@ static inline float weave_env(Voice *o)
         return 2.6f * e * (1.f - e) * 1.6f; /* a round one */
     if (o->weave == 8 && o->g_n & 1)
         return 1.165f - e;
-    if (o->weave == 10) { /* LACUNE: the modulator cuts holes in it */
+    if (o->weave == 10) { /* the modulator cuts holes in it */
         o->g_gate += ((o->prevm > 0.2f - 0.6f * e ? 1.f : 1.f - d) - o->g_gate) * 0.03f;
         return e * o->g_gate;
     }
@@ -1772,12 +1759,6 @@ static float linked_tick(Voice *o, int v, const InMod *mod)
  * and shut it, and it only sounds while they both do */
 const signed char bond_of[NBOND][2] = {{0, 6}, {1, 4}, {2, 11}, {3, 10}, {5, 9}, {7, 8},
                                          {0, 11}, {1, 3}, {2, 9}, {4, 5}, {6, 8}, {7, 10}};
-const char *bond_name(int id)
-{
-    static const char *const names[NBOND] = {"VITRIME", "OREBLOOM", "SELOUNE", "TACTYLE", "ARCVOID", "KALEIDOW",
-                                             "LUMENAE", "CLANKTIDE", "OUBLIARE", "DYNAVOLE", "SPECTRILT", "RECURSK"};
-    return names[id < 0 || id >= NBOND ? 0 : id];
-}
 static struct {
     int id, a, b, seen, cd, n, chop;
     float turn, lp, hz, depth, env, pa, pb, sa, sb, gate, kick, prev, form, amp[4];
@@ -1788,18 +1769,18 @@ static float body_buf[2 * BODY_N];
 static float body_tick(void)
 {
     static const struct { float r[4], ia, ib, up, down, fold, level; } t[NBOND] = {
-        {{2.f, 5.52f, 10.8f, 17.9f}, 0.15f, 0.10f, 3e-3f, 5e-5f, 0.f, 0.95f},   /* VITRIME: glass, frozen, glinting */
-        {{0.5f, 1.f, 1.41f, 2.73f}, 1.2f, 0.8f, 4e-3f, 1.5e-4f, 1.4f, 0.62f},   /* OREBLOOM: iron from below, folded */
-        {{1.f, 2.f, 3.01f, 4.98f}, 0.3f, 0.3f, 4e-4f, 8e-5f, 0.f, 1.1f},        /* SELOUNE: a voice, nearly */
-        {{4.2f, 6.7f, 9.4f, 13.1f}, 0.8f, 1.6f, 6e-3f, 2e-4f, 0.f, 2.4f},       /* TACTYLE: keys of wire */
-        {{0.75f, 1.5f, 3.1f, 6.3f}, 2.2f, 0.4f, 6e-3f, 2e-4f, 0.9f, 0.85f},     /* ARCVOID: a spark with holes in it */
-        {{1.f, 2.1f, 3.3f, 5.2f}, 0.9f, 0.5f, 3e-3f, 1e-4f, 0.f, 0.95f},        /* KALEIDOW: everything drawn backwards */
-        {{1.f, 1.006f, 3.01f, 3.03f}, 0.2f, 0.15f, 1e-3f, 5e-5f, 0.f, 1.f},     /* LUMENAE: a glow that beats, slowly */
-        {{1.41f, 3.17f, 5.43f, 7.9f}, 0.6f, 0.4f, 6e-3f, 1.2e-4f, 0.6f, 1.1f},  /* CLANKTIDE: plates, struck by every grain */
-        {{1.f, 2.f, 3.f, 5.02f}, 0.4f, 0.2f, 1e-3f, 1e-4f, 0.f, 0.9f},          /* OUBLIARE: half a word, forgotten as it is said */
-        {{0.5f, 0.503f, 1.f, 2.01f}, 1.8f, 0.6f, 4e-3f, 1.5e-4f, 1.8f, 0.6f},   /* DYNAVOLE: a motor under load */
-        {{3.3f, 5.9f, 8.7f, 12.1f}, 0.25f, 0.5f, 2e-3f, 8e-5f, 0.f, 0.8f},      /* SPECTRILT: light sifted through dust */
-        {{1.f, 1.52f, 2.7f, 4.4f}, 0.7f, 0.9f, 3e-3f, 1e-4f, 0.4f, 0.95f}};     /* RECURSK: heard again before it ends, backwards */
+        {{2.f, 5.52f, 10.8f, 17.9f}, 0.15f, 0.10f, 3e-3f, 5e-5f, 0.f, 0.95f},   /* glass, frozen, glinting */
+        {{0.5f, 1.f, 1.41f, 2.73f}, 1.2f, 0.8f, 4e-3f, 1.5e-4f, 1.4f, 0.62f},   /* iron from below, folded */
+        {{1.f, 2.f, 3.01f, 4.98f}, 0.3f, 0.3f, 4e-4f, 8e-5f, 0.f, 1.1f},        /* a voice, nearly */
+        {{4.2f, 6.7f, 9.4f, 13.1f}, 0.8f, 1.6f, 6e-3f, 2e-4f, 0.f, 2.4f},       /* keys of wire */
+        {{0.75f, 1.5f, 3.1f, 6.3f}, 2.2f, 0.4f, 6e-3f, 2e-4f, 0.9f, 0.85f},     /* a spark with holes in it */
+        {{1.f, 2.1f, 3.3f, 5.2f}, 0.9f, 0.5f, 3e-3f, 1e-4f, 0.f, 0.95f},        /* everything drawn backwards */
+        {{1.f, 1.006f, 3.01f, 3.03f}, 0.2f, 0.15f, 1e-3f, 5e-5f, 0.f, 1.f},     /* a glow that beats, slowly */
+        {{1.41f, 3.17f, 5.43f, 7.9f}, 0.6f, 0.4f, 6e-3f, 1.2e-4f, 0.6f, 1.1f},  /* plates, struck by every grain */
+        {{1.f, 2.f, 3.f, 5.02f}, 0.4f, 0.2f, 1e-3f, 1e-4f, 0.f, 0.9f},          /* half a word, forgotten as it is said */
+        {{0.5f, 0.503f, 1.f, 2.01f}, 1.8f, 0.6f, 4e-3f, 1.5e-4f, 1.8f, 0.6f},   /* a motor under load */
+        {{3.3f, 5.9f, 8.7f, 12.1f}, 0.25f, 0.5f, 2e-3f, 8e-5f, 0.f, 0.8f},      /* light sifted through dust */
+        {{1.f, 1.52f, 2.7f, 4.4f}, 0.7f, 0.9f, 3e-3f, 1e-4f, 0.4f, 0.95f}};     /* heard again before it ends, backwards */
     Voice *a = &vox[body.a], *b = &vox[body.b];
     int id = body.id - 1, on = live.bond == body.id;
     float xa = a->last, xb = b->last;

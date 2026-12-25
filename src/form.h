@@ -5,8 +5,8 @@
  * rings away the colour runs back. The shape of a petal is the timbre's. Under it the tide, rings on the water. Slow, no
  * flashing, nothing there that is not a drum or a control.
  *
- * A drum played in time grows, and full, it opens: a level up, and it takes on a timbre (timb_name) that is yours from then
- * on. The same one again is a rank stronger, three at most. Nothing is ever lost.
+ * A drum played in time grows, and full, it opens: a level up, and it takes on a timbre that is yours from then on. It has
+ * no name: its shape is its symbol, and found, the whole flower turns into it for a moment. The same one again is a rank stronger, three at most. Nothing is ever lost.
  *
  * Only the game and the picture: ui.c has the buttons and the sound. */
 #pragma once
@@ -26,6 +26,8 @@ typedef struct {
     int hush;         /* the sheet listens: only what is called is lit */
     int well[NV];     /* its part was answered: it opens a little */
     int plain;        /* the timbres off for now */
+    int show;         /* the shape the whole flower is turning into (form_show), 0 none */
+    float show_t;     /* 0..1, how far that is */
 } Form;
 extern Form form;
 
@@ -46,6 +48,10 @@ void form_draw(double t, const float flash[NV], const float rows[NV][NROW], cons
 #define FORM_X(v) (320 + ((v) - 2) * 120) /* where a drum's button is */
 /* a drum's button, in the shape its section has */
 void form_key(int v, float x, float y, uint32_t c, int down);
+/* a symbol: shape k is a timbre's (from 1), or a secret pair's (NTIMB + it, from 1); deep: its rank */
+void form_sign(int k, float cx, float cy, float size, int deep, uint32_t c);
+void form_fuse(int tex, float cx, float cy, float size, uint32_t c); /* the buttons held together (TX_* bits) */
+void form_show(int k); /* found: the picture turns into it */
 void form_foot(int v, float *x, float *y); /* where a current from it goes in: the edge of its section */
 /* a current from one place to another, drawn with a drum's sound: a button into what it changes */
 void form_wire(float x0, float y0, float x1, float y1, int v, uint32_t c, float light);

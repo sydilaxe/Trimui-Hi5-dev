@@ -225,18 +225,16 @@ typedef struct {
  *   SHATTER  glass, in fast grains off the grid
  *   SWAP     every hit takes another of its voice's ready-made sounds
  * then the textures of the buttons held (TX_*, bits from NPERF up). Two together are neither one: they fuse into a
- * sound of their own (tex_name) that goes on changing while they are held. Each fusion opens at a level (tex_need);
+ * sound of their own that goes on changing while they are held. Each fusion opens at a level (tex_need);
  * before that the textures only add up */
 enum { PF_TRADE, PF_LIMP, PF_MIRROR, PF_SPILL, PF_KEYS, PF_MELT, PF_SHATTER, PF_SWAP, NPERF };
 enum { TX_DUST, TX_SPARK, TX_BEND, TX_HOLLOW, NTEX };
 int tex_need(int tex); /* the level it opens at */
-/* the timbres to collect there: each changes the drum that wears it in its own way, more at rank 2 and 3 */
+/* the timbres to collect there: each changes the drum that wears it in its own way, more at rank 2 and 3. They, the secret
+ * pairs and the fusions have no names: a symbol (form_sign), and what they do to the picture */
 #define NTIMB 12
-const char *timb_name(int id);
 #define NBOND 12 /* the secret pairs: every timbre is in two */
 extern const signed char bond_of[NBOND][2];
-const char *bond_name(int id);
-const char *tex_name(int tex); /* what the textures held (a bit each) make; "" for none */
 
 /* Shared between UI and audio thread. The UI writes these only while holding
  * the audio lock; the audio thread publishes playhead and meters. */

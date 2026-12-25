@@ -1281,10 +1281,10 @@ static void play_demo(const char *out)
             form.rank[id - 1] = 2;
             for (int k = 0; k < NV; k++)
                 form.on[k] = id, form.grow[k] = 0.f;
-            printf("%5.1f s  %s\n", f / 60., timb_name(id - 1));
+            printf("%5.1f s  timbre %d\n", f / 60., id);
         }
         if (f % 20 == 0)
-            ui_notice(id ? timb_name(id - 1) : "THE PLAIN DRUMS");
+            ui_notice(id ? "" : "THE PLAIN DRUMS");
         for (int k = 0; k < NV; k++)
             form.grow[k] = fminf(form.grow[k], 0.7f); /* (none opens here) */
         engine_render_io(NULL, a, RATE / 60);
@@ -1325,7 +1325,7 @@ static void play_pairs(const char *out)
                 form.rank[k] = 2;
             memset(form.on, 0, sizeof form.on);
             form.on[A] = does[i].ta, form.on[B] = does[i].tb;
-            snprintf(s, sizeof s, "%s %s + %s %s", voice_names[A], timb_name(does[i].ta - 1), voice_names[B], timb_name(does[i].tb - 1));
+            snprintf(s, sizeof s, "%s %d + %s %d", voice_names[A], does[i].ta, voice_names[B], does[i].tb);
             printf("%5.1f s  %s\n", f / 60., s);
         }
         if (f % 20 == 0)
@@ -1418,7 +1418,7 @@ static void play_bonds(const char *out)
     for (int f = 0, n = 0; f < total; f++) {
         int d = f / part, i = d + 6, s = f % part * 80 / part, A = at[d][0], B = at[d][1]; /* in 16ths */
         if (f % part == 0) {
-            printf("%5.1f s  %s\n", f / 60., bond_name(i));
+            printf("%5.1f s  secret pair %d\n", f / 60., i + 1);
             for (int k = 0; k < NTIMB; k++)
                 form.rank[k] = 2;
             memset(form.on, 0, sizeof form.on);
@@ -1527,12 +1527,12 @@ static int bonds_ok(void)
                 own += how ? 0. : t[0][n] * t[0][n], turns &= fabsf(t[how][n]) < 1.01f;
             double d = how ? rms_diff(t[how], t[0], N) / sqrt(own / (2 * N)) : 1.;
             if (d < 0.1)
-                turns = 0, printf("  %s with %d on it: %.0f%% changed\n", bond_name(i - 1), how, 100. * d);
+                turns = 0, printf("  secret pair %d with %d on it: %.0f%% changed\n", i, how, 100. * d);
         }
     }
     ok &= turns;
 
-    ui_play_load("4 1 0 0 0 0 0 1"); /* GLIMM and SILTANE found, nothing worn */
+    ui_play_load("4 1 0 0 0 0 0 1"); /* the first and the seventh found, nothing worn */
     ui_set_page(PAGE_PLAY), ui_tick(16);
     ui_button(BTN_Y, 1), press(BTN_R1), ui_tick(16);
     int chose = form.on[V_SNARE] == 1 && live.worn[V_SNARE] == (1 | 1 << 8);
@@ -1704,13 +1704,13 @@ static int timbres_ok(void)
                         one += t[i][n] * t[i][n], ok &= fabsf(t[i][n]) < 1.01f;
                     e += one;
                     if (plain > 0. && one < 0.25 * plain * 0.1) /* and none is swallowed */
-                        ok = 0, printf("  a hit of %s on %s is lost\n", timb_name(i - 1), voice_names[v]);
+                        ok = 0, printf("  a hit of timbre %d on %s is lost\n", i, voice_names[v]);
                 }
                 if (!i)
                     plain = e;
                 db[i] = 10. * log10(e / plain + 1e-9);
                 if (fabs(db[i]) > 7.)
-                    ok = 0, printf("  %s on %s, rank %d: %.1f dB from plain\n", timb_name(i - 1), voice_names[v], k, db[i]);
+                    ok = 0, printf("  timbre %d on %s, rank %d: %.1f dB from plain\n", i, voice_names[v], k, db[i]);
                 for (int j = 0; j < i; j++)
                     if (rms_diff(t[i], t[j], N) < 0.004)
                         ok = 0, printf("  %d and %d alike on %s: %.4f\n", i, j, voice_names[v], rms_diff(t[i], t[j], N));
@@ -1723,6 +1723,50 @@ static int timbres_ok(void)
             }
         }
     memset(live.worn, 0, sizeof live.worn);
+    return ok;
+}
+
+/* what is found has no name, only a symbol and what it does to the picture: the flower turns into its shape and back */
+static int turned_px(const uint32_t *a, const uint32_t *b)
+{
+    int n = 0;
+    for (int i = 90 * SCREEN_W; i < 330 * SCREEN_W; i++)
+        n += abs((int)(a[i] >> 8 & 255) - (int)(b[i] >> 8 & 255)) > 24;
+    return n;
+}
+static int signs_ok(const char *out, uint32_t *fb)
+{
+    static uint32_t mid[2][SCREEN_W * SCREEN_H], still[SCREEN_W * SCREEN_H];
+    char path[512];
+    int ok = 1, least = 1 << 30, back = 1, alike = 0;
+    ui_play_load("9 1 2 3 1 1 2 1 0 1 1 0 1 1 3 7 9 12 1 1 1 1 1 1 0 0 1 0 0 0 1 0 0 0 0");
+    engine_set_playing(0);
+    for (int f = 0; f < 200; f++)
+        ui_draw(fb); /* no time passes: it comes to rest */
+    memcpy(still, fb, sizeof still);
+    for (int k = 1; k <= NTIMB + NBOND; k++) {
+        form_show(k);
+        for (int f = 0; f < 26; f++)
+            ui_draw(mid[k & 1]);
+        if (k == 1 || k == 5 || k == NTIMB + 2) {
+            snprintf(path, sizeof path, "%s/play_found%d.ppm", out, k), write_ppm(path, mid[k & 1]);
+        }
+        int far = turned_px(mid[k & 1], still);
+        least = far < least ? far : least;
+        alike += k > 1 && turned_px(mid[0], mid[1]) < 1500;
+        for (int f = 0; f < 200; f++)
+            ui_draw(fb);
+        back &= !form.show && turned_px(fb, still) < 300;
+    }
+    ok = least > 4000 && !alike && back;
+    printf("play signs: found, the flower turns into the shape, at least %d pixels, none like the one before %d, and back %d (want 1: %d)\n",
+           least, !alike, back, ok);
+    /* the buttons' own, held together */
+    ui_button(BTN_UP, 1), ui_button(BTN_RIGHT, 1), ui_button(BTN_LEFT, 1);
+    for (int f = 0; f < 60; f++)
+        ui_tick(16), ui_draw(fb);
+    snprintf(path, sizeof path, "%s/play_fused.ppm", out), write_ppm(path, fb);
+    ui_button(BTN_UP, 0), ui_button(BTN_RIGHT, 0), ui_button(BTN_LEFT, 0), ui_tick(16);
     return ok;
 }
 
@@ -1846,6 +1890,7 @@ static void test_play(const char *out)
     }
     snprintf(path, sizeof path, "%s/play.ppm", out);
     write_ppm(path, fb);
+    int signs = signs_ok(out, fb);
     for (int k = 0; k < BTN_COUNT; k++)
         ui_button(k, 0);
     for (int v = 0; v < NFM; v++)
@@ -1868,7 +1913,7 @@ static void test_play(const char *out)
     ui_button(BTN_R2, 1), press(BTN_Y), ui_button(BTN_R2, 0);
     press(BTN_UP);
     engine_set_playing(0);
-    int all = differ && sane && back && spill && won && kept && rolls > 100 && tap && roll && tex && keep && song_kept && simple && timbres && links && bonds && calls;
+    int all = signs && differ && sane && back && spill && won && kept && rolls > 100 && tap && roll && tex && keep && song_kept && simple && timbres && links && bonds && calls;
     printf("play: every mutator, fusion, place and timbre changes the beat %d, in range %d, off it is back %d, SPILL fills %d; "
            "played, drums open and take timbres %d, kept in a line %d; a tap sounds %d, held it rolls %d, textures on the drum "
            "held or the beat, by note and stick %d, SELECT and a page away are plain %d, the song untouched %d; every timbre its own on every drum %d, two held play into each other %d, timbres are chosen and the secret pairs lock %d, a call is answered %d; simple SYNTH %d "
