@@ -16,6 +16,12 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New in 0.11**
+- **MIDI program changes** 1-8 load the patterns A-H, and 9-16 the kits 1-8 (`HI5_MIDI_PROGRAM=0` in `launch.sh` ignores them).
+- **PLAY's special sounds are symbols now, not names.** When you find one, rings in its shape go out through the flower.
+- **Fewer dropouts on some USB interfaces**: one that asks for more sound than it sends (a 1010music bluebox, for one) no longer
+  runs the output dry (BrickIO 0.9.7).
+
 **New in 0.10**
 - **FILL**: hold **R2**, then **L2**, on any page, and the beat fills in until you let go of L2. It is made of the song's own beat,
   and nothing in the song changes. CC 69 over MIDI.
