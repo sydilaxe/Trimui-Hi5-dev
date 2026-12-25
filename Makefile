@@ -23,8 +23,8 @@ TARGET := aarch64-linux-gnu.2.28
 CPU    := cortex_a53
 SDL_INC := third_party/SDL2-2.30.9-headers
 
-SRC    := src/engine.c src/motion.c src/ui.c src/ui_play.c src/ui_draw.c src/ui_midi.c src/visual.c src/form.c src/gfx.c src/mcroute.c lib/brickio/sync.c lib/brickio/aclock.c lib/brickio/padnav.c lib/brickio/uaroute.c lib/brickio/wavrec.c lib/brickio/namepop.c lib/brickio/undo.c
-HDR    := src/engine.h src/motion.h src/ui.h src/ui_int.h src/visual.h src/form.h src/gfx.h src/mcroute.h lib/brickio/sync.h lib/brickio/aclock.h lib/brickio/safefile.h lib/brickio/wavrec.h lib/brickio/namepop.h lib/brickio/undo.h src/font_data.h src/update.h
+SRC    := src/engine.c src/motion.c src/ui.c src/ui_play.c src/ui_draw.c src/ui_midi.c src/visual.c src/form.c lib/brickio/gfx.c src/mcroute.c lib/brickio/sync.c lib/brickio/aclock.c lib/brickio/padnav.c lib/brickio/uaroute.c lib/brickio/wavrec.c lib/brickio/namepop.c lib/brickio/undo.c
+HDR    := src/engine.h src/motion.h src/ui.h src/ui_int.h src/visual.h src/form.h lib/brickio/gfx.h lib/brickio/gfx_font.h src/mcroute.h lib/brickio/sync.h lib/brickio/aclock.h lib/brickio/safefile.h lib/brickio/wavrec.h lib/brickio/namepop.h lib/brickio/undo.h src/update.h
 NET    := lib/brickio/https.c lib/brickio/appupdate.c src/update.c # the self-updater, on the device and in build/hi5_update
 PLAT   := src/hi5midi.c lib/brickio/perflog.c src/ringleds.c src/main_trimui.c
 PLATH  := src/hi5midi.h lib/brickio/https.h lib/brickio/perflog.h src/ringleds.h
@@ -58,9 +58,6 @@ FORCE:
 # read by install.sh to tell whether the device is up to date
 $(APP)/VERSION: build/version
 	cp $< $@
-
-src/font_data.h: tools/mkfont.py
-	python3 tools/mkfont.py /usr/share/fonts/google-noto/NotoSansMono-Bold.ttf $@
 
 # a stand-in for the device's libSDL2-2.0.so.0, to link against (the device has the real one)
 build/sdl2/libSDL2-2.0.so.0: lib/brickio/tools/mksdlstub.py src/main_trimui.c $(BKSRC)

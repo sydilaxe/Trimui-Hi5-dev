@@ -440,7 +440,7 @@ void draw_play(void)
         if (drums >> v & 1)
             form_wire(x, 345, fx, fy, v, gfx_mix(vcol[v], C_TEXT, 0.5f), 1.f);
         else
-            gfx_line(x, 344, fx, fy, 1.f, gfx_mix(C_BG, vcol[v], 0.35f));
+            gfx_stroke(x, 344, fx, fy, 1.f, gfx_mix(C_BG, vcol[v], 0.35f));
         draw_key(x, 362, drum_btn[v], vcol[v], drums >> v & 1, v);
         text_c(x, 383, voice_names[v], id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
     }

@@ -23,7 +23,8 @@ is the same in Jaffedrone, Columbia Street, HI5, RadioScan and Conduit; keep the
 
 Where the code comes from:
 
-- `src/engine.c`, `src/ui.c`, `src/gfx.c`: the Miyoo version's (`src/ui.c` is split here: `src/ui_play.c`,
+- The drawing and the font are brickio's (`lib/brickio/gfx.c`), the same in Columbia Street and Jaffedrone.
+- `src/engine.c`, `src/ui.c`: the Miyoo version's (`src/ui.c` is split here: `src/ui_play.c`,
   `src/ui_draw.c`, `src/ui_midi.c`, and `src/ui_int.h`, what they share). Keep the engine the same sound as there: with the sticks at rest, `build/test/session.wav` matches the Miyoo harness's sample for
   sample. The TrimUI additions are small and marked (the audio clock hooks, the Brick Pro's
   `live.sweep_hand`, 64-bit ARM flush-to-zero, the update prompt).
