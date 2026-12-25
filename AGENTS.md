@@ -3,7 +3,7 @@
 HI5 is a 5-voice FM glitch beat generator for the TrimUI Brick, Brick Hammer and Brick Pro running
 MustardOS (Allwinner A133P: four Cortex-A53 cores, 1 GB, a 1024x768 screen), ported from the Miyoo
 Mini Plus version (mercurious/hi5) the way Columbia Street was (sydilaxe/Trimui-Columbiastreet-dev).
-Four FM percussion voices and a Four FM percussion voices and a micro-loop hat sampler, each sequenced by three Euclidean cells
+Four FM percussion voices and a micro-loop hat sampler, each sequenced by three Euclidean cells
 (HIT, STUT, GLCH) or, a voice at a time, by steps.
 
 `make` cross-compiles two builds with zig (aarch64, glibc 2.28) against the device's SDL2:
