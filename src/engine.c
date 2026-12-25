@@ -67,7 +67,7 @@ static const float ratio2_table[] = {0.25f, 0.5f, 0.75f, 1.f,  1.01f, 1.19f, 1.3
 #define NRATIO2 (int)(sizeof ratio2_table / sizeof ratio2_table[0])
 static const ParamDef fmx_params[NFMX] = {{"ALGO", 0, NALGO - 1},   {"RATIO2", 0, NRATIO2 - 1}, {"C.WAVE", 0, NWAVE - 1},
                                           {"M.WAVE", 0, NWAVE - 1}, {"M.DEC", -50, 50},         {"MICRO", 0, NMICRO - 1},
-                                          {"CLICK", 0, 100},        {"SNAP", 0, 100},           {"FM.BY", 0, NV},
+                                          {"CLICK", 0, 100},        {"SNAP", 0, 100},           {"FM.BY", 0, BY_INPUT},
                                           {"FM.AMT", 0, 100},       {"SCAN", 0, 100}};
 static const char *const algo_names[NALGO] = {"2-OP", "STACK", "TWIN", "PAIR", "RING", "LOOP", "METAL", "S+H", "GLASS", "RESO"};
 static const char *const wave_names[NWAVE] = {"SINE", "HALF", "RECT", "PULSE", "DOUBL", "TRI", "SAW", "SQUAR"};
@@ -268,6 +268,9 @@ int param_max(int v, int p)
     return param_def(v, p)->max;
 }
 
+/* as far as dice, random sounds and the modulators go: never to FM.BY's INPUT, which is silent with nothing plugged in */
+int param_dice_max(int v, int p) { return v != V_HAT && p == NPARAM + FX_BY ? NV : param_max(v, p); }
+
 int nparam(int v) { return v == V_HAT ? NPARAM + NHATX : NPARAM + NFMX; }
 
 int *param_ptr(int v, int p)
@@ -293,7 +296,7 @@ void param_format(int v, int p, char *b, int n)
         case FX_MWAVE: snprintf(b, n, "%s", wave_names[x]); return;
         case FX_MDEC: snprintf(b, n, x ? "%+d" : "0", x); return;
         case FX_MICRO: snprintf(b, n, x ? "x%d" : "OFF", micro_div[x]); return;
-        case FX_BY: snprintf(b, n, "%s", x ? voice_names[x - 1] : "OFF"); return;
+        case FX_BY: snprintf(b, n, "%s", x == BY_INPUT ? "INPUT" : x ? voice_names[x - 1] : "OFF"); return;
         default: snprintf(b, n, x ? "%d" : "OFF", x); return;
         }
     }
@@ -648,7 +651,7 @@ typedef struct {
      * glitch made of it; the level's factor, gliding */
     float m_semi, m_rate, m_ix, m_ixg, lv, lv_step;
     float snap, snap_env, snap_k; /* SNAP: its depth, 0..1; the burst, gone in 6 ms */
-    int by;                       /* FM.BY: the drum (from 1) whose sound bends this one's carrier; how far, in turns */
+    int by;                       /* FM.BY: the drum (from 1), or BY_INPUT, whose sound bends this one's carrier; how far, in turns */
     float by_amt;
     float scan;                   /* SCAN: how fast the grains go through the hit they are cut from, 0 off */
     int cap_n, sc_len, sc_age, sc_on; /* how much of it is kept; the grain's length and age; it is cut from there */
@@ -1130,7 +1133,9 @@ static float move_hit(int v, int *P, int *E)
             pan += 100.f * x;
         if (p < 0 || p >= np || move_live(v, m->target))
             continue;
-        int lo = param_def(v, p)->min, hi = param_max(v, p), *q = p < NPARAM ? &P[p] : &E[p - NPARAM];
+        int lo = param_def(v, p)->min, hi = param_dice_max(v, p), *q = p < NPARAM ? &P[p] : &E[p - NPARAM];
+        if (*q > hi) /* FM.BY on the INPUT stays there */
+            continue;
         *q = clampi(*q + (int)lrintf(x * (float)(lo < 0 ? hi : hi - lo)), lo, hi);
     }
     return pan;
@@ -2562,6 +2567,7 @@ static void flush_denormals(void)
 /* the audio input's state, on the audio thread: its DC blocker, its envelope
  * (INDEX) and its peak for the meter */
 static float in_dc, in_env, in_peak;
+static float in_now; /* this frame's sample of it after its GAIN, for FM.BY's INPUT; 0 with none */
 /* MULTICHANNEL (TrimUI): the same for each FM voice's own input */
 static float vin_dc[NV], vin_env[NV];
 
@@ -2902,6 +2908,15 @@ static inline void seq_tick(Render *rn)
 static inline void input_tick(Render *rn, int n, InMod *im, InMod imx[NV])
 {
     *im = in_none;
+    in_now = 0.f;
+    if (rn->in) { /* its level shows on the audio pop-up whether it goes anywhere or not */
+        float x = 0.5f * (rn->in[2 * n] + rn->in[2 * n + 1]) * rn->in_g;
+        in_now = x = in_follow(&rn->inf, x, &in_dc, &in_env);
+        if (fabsf(x) > in_peak)
+            in_peak = fabsf(x);
+        if (!rn->vin && rn->in_route != IN_OFF)
+            in_mod(im, rn->in_target, x, in_env, rn->in_d, rn->in_pm, rn->in_ix, rn->in_pitch);
+    }
     if (rn->vin)
         for (int v = 0; v < NV; v++) {
             imx[v] = in_none;
@@ -2916,14 +2931,6 @@ static inline void input_tick(Render *rn, int n, InMod *im, InMod imx[NV])
                 in_peak = fabsf(x);
             in_mod(&imx[v], rn->vtg[v], x, vin_env[v], rn->vd[v], rn->vpm[v], rn->vix[v], rn->vpitch[v]);
         }
-    else if (rn->in) { /* its level shows on the audio pop-up whether it goes anywhere or not */
-        float x = 0.5f * (rn->in[2 * n] + rn->in[2 * n + 1]) * rn->in_g;
-        x = in_follow(&rn->inf, x, &in_dc, &in_env);
-        if (fabsf(x) > in_peak)
-            in_peak = fabsf(x);
-        if (rn->in_route != IN_OFF)
-            in_mod(im, rn->in_target, x, in_env, rn->in_d, rn->in_pm, rn->in_ix, rn->in_pitch);
-    }
 }
 
 /* two held play into each other: the link comes and goes smoothly */
@@ -2956,8 +2963,8 @@ static inline float voice_sound(Voice *o, int v, const InMod *imv)
     if (!o->active)
         return 0.f;
     InMod clash;
-    if (v != V_HAT && o->by) { /* FM.BY: the other drum's sound, at its own level (muted or not), into the carrier */
-        float x = vox[o->by - 1].last / voice_level[o->by - 1];
+    if (v != V_HAT && o->by) { /* FM.BY: the other drum's sound, at its own level (muted or not), or the audio input's, into the carrier */
+        float x = o->by == BY_INPUT ? in_now : vox[o->by - 1].last / voice_level[o->by - 1];
         clash = *imv;
         clash.pm_c += pm_u32(o->by_amt * x * 4294967296.f);
         clash.ix *= 1.f + o->by_amt * fabsf(x);
@@ -3160,11 +3167,11 @@ void engine_render_tracks(const float *in, int16_t *o16, float *out, float *lane
     clock_lane_now = 0;
     render(in, NULL, NULL, o16, out, lanes, 0, frames);
 }
-void engine_render_mc(const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, unsigned leave,
+void engine_render_mc(const float *in, const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, unsigned leave,
                       int clock_lane, int frames)
 {
     clock_lane_now = lanes && clock_lane;
-    render(NULL, vin, vin_on, NULL, out, lanes, lanes ? leave : 0, frames);
+    render(in, vin, vin_on, NULL, out, lanes, lanes ? leave : 0, frames);
 }
 
 /* --------------------------------------------------------------- samples */

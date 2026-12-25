@@ -256,7 +256,7 @@ void ui_randomize_sounds(void)
     hand_begin();
     for (int v = 0; v < NV; v++)
         for (int p = 0; p < nparam(v); p++) {
-            int lo = param_def(v, p)->min, hi = param_max(v, p);
+            int lo = param_def(v, p)->min, hi = param_dice_max(v, p);
             *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
         }
     live.cur_kit = -1; /* the sounds are no longer the kit's */
@@ -535,7 +535,7 @@ static void mix_adjust(int dir)
 /* Y on SYNTH: the dice on the selected sound setting */
 static void dice_param(int v, int p)
 {
-    int lo = param_def(v, p)->min, hi = param_max(v, p);
+    int lo = param_def(v, p)->min, hi = param_dice_max(v, p);
     *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
     live.cur_kit = -1; /* the sound is no longer the kit's */
     if (!live.playing)
@@ -1020,26 +1020,28 @@ static void action(int b, int repeats)
 
 /* ---------------------------------------------------------------- AUDIO */
 
-/* HI5's rows of brickio's pop-up (heading "HI5"), under its devices. ROUTING first: brickio's routing page
- * (mcroute.h; left / right step its presets, A opens it). With every voice in the main mix (MIX ONLY): ROUTE,
- * TARGET, DEPTH and GAIN, the input into the FM voices as before. With any on an output of its own: each FM
- * voice's own modulator (SUB IN ... PERC IN: an input or another voice) and what it does (SUB MOD ...: its
- * target, A, and depth, left / right), then GAIN. Last RECORD, what R2 + START records: the setup's, not the song's */
-enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_REC, IR_SRC0, IR_MOD0 = IR_SRC0 + MCR_NFM };
+/* HI5's rows of brickio's pop-up, under its devices, kept to what fits its one page. With every voice in the main mix (MIX
+ * ONLY): INPUT TO, MODULATES and DEPTH, the input into the FM voices. With any on an output of its own: a row for each FM
+ * voice, SUB to PERC, its own modulator (an input or another voice), the target and the depth; A goes from one of the three
+ * to the next, left / right change it. Then INPUT GAIN; ROUTING, brickio's routing page (mcroute.h; left / right step its
+ * presets, A opens it); and RECORD, what R2 + START records: the setup's, not the song's */
+enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_REC, IR_V0 };
+enum { VP_SRC, VP_TARGET, VP_DEPTH, NVP };
+static int v_part; /* which of the three left / right change, on every voice's row alike */
 static int in_chans = 2; /* the interface's inputs, from the platform (ui_set_channels) */
 void ui_set_channels(int in_ch, int out_ch) { in_chans = in_ch, (void)out_ch; }
 static void in_value(char *v, int n, void *ud)
 {
     int k = (int)(intptr_t)ud;
-    if (k >= IR_MOD0) {
-        int i = k - IR_MOD0;
-        snprintf(v, (size_t)n, "%s %d", in_target_name(song.in_vtarget[i]), song.in_vdepth[i]);
-        return;
-    }
-    if (k >= IR_SRC0) {
-        int src = song.in_src[k - IR_SRC0];
-        snprintf(v, (size_t)n, "%s%s%s", src >= MCR_SRC_VOICE1 ? "FM FROM " : "", mcr_src_name(src),
-                 mcr_src_present(src, in_chans) ? "" : ": NOT ON THIS INTERFACE");
+    if (k >= IR_V0) { /* the part left / right change in brackets */
+        int i = k - IR_V0, src = song.in_src[i], p = v_part;
+        if (src == MCR_SRC_OFF)
+            snprintf(v, (size_t)n, "OFF");
+        else
+            snprintf(v, (size_t)n, "%s%s%s%s%s > %s%s%s %s%d%s", p == VP_SRC ? "[" : "", src >= MCR_SRC_VOICE1 ? "FM FROM " : "",
+                     mcr_src_name(src), mcr_src_present(src, in_chans) ? "" : ": NOT HERE", p == VP_SRC ? "]" : "",
+                     p == VP_TARGET ? "[" : "", in_target_name(song.in_vtarget[i]), p == VP_TARGET ? "]" : "",
+                     p == VP_DEPTH ? "[" : "", song.in_vdepth[i], p == VP_DEPTH ? "]" : "");
         return;
     }
     switch (k) {
@@ -1062,10 +1064,16 @@ static void in_adjust(int dir, void *ud)
 {
     ui_lock();
     int k = (int)(intptr_t)ud;
-    if (k >= IR_MOD0)
-        song.in_vdepth[k - IR_MOD0] = clampi(song.in_vdepth[k - IR_MOD0] + dir * 5, 0, 100);
-    else if (k >= IR_SRC0)
-        song.in_src[k - IR_SRC0] = wrap(song.in_src[k - IR_SRC0] + dir, NINSRC);
+    if (k >= IR_V0) {
+        int v = k - IR_V0;
+        if (song.in_src[v] == MCR_SRC_OFF) /* OFF has only its source to change */
+            v_part = VP_SRC;
+        switch (v_part) {
+        case VP_SRC: song.in_src[v] = wrap(song.in_src[v] + dir, NINSRC); break;
+        case VP_TARGET: song.in_vtarget[v] = wrap(song.in_vtarget[v] + dir, NINTARGET); break;
+        default: song.in_vdepth[v] = clampi(song.in_vdepth[v] + dir * 5, 0, 100);
+        }
+    }
     switch (k) {
     case IR_ROUTE: song.in_route = wrap(song.in_route + dir, NINROUTE); break;
     case IR_TARGET: song.in_target = wrap(song.in_target + dir, NINTARGET); break;
@@ -1084,41 +1092,27 @@ static void in_route_press(void *ud) /* A: off, or back to every FM voice */
     changed = 1;
     ui_unlock();
 }
-static void in_src_press(void *ud) /* A: off, or the first pair */
+static void in_voice_press(void *ud) /* A: from OFF the first pair, else the next part of the row */
 {
-    int v = (int)(intptr_t)ud - IR_SRC0;
+    int v = (int)(intptr_t)ud - IR_V0;
     ui_lock();
-    song.in_src[v] = song.in_src[v] == MCR_SRC_OFF ? MCR_SRC_PAIR1 : MCR_SRC_OFF;
-    changed = 1;
+    if (song.in_src[v] == MCR_SRC_OFF)
+        song.in_src[v] = MCR_SRC_PAIR1, v_part = VP_SRC, changed = 1;
+    else
+        v_part = wrap(v_part + 1, NVP);
     ui_unlock();
 }
 static void in_rec_press(void *ud) { in_adjust(1, ud); }
-static void in_mod_press(void *ud) /* A: the next target */
-{
-    int v = (int)(intptr_t)ud - IR_MOD0;
-    ui_lock();
-    song.in_vtarget[v] = wrap(song.in_vtarget[v] + 1, NINTARGET);
-    changed = 1;
-    ui_unlock();
-}
-#define ROW(l, k, p) {l, in_value, in_adjust, p, (void *)(intptr_t)(k)}
-#define ROUTING {"ROUTING", uar_row_value, uar_row_adjust, uar_row_press, &mcr_page, 0}
+#define ROW(l, k, p) {l, in_value, in_adjust, p, (void *)(intptr_t)(k), 0}
+#define ROUTING {"ROUTING", uar_row_value, uar_row_adjust, uar_row_press, &mcr_page, UAP_ROW_GAP}
 static const UapRow in_rows[] = {
-    ROUTING, ROW("ROUTE", IR_ROUTE, in_route_press), ROW("TARGET", IR_TARGET, NULL),
-    ROW("DEPTH", IR_DEPTH, NULL), ROW("GAIN", IR_GAIN, NULL), ROW("RECORD", IR_REC, in_rec_press),
+    ROW("INPUT TO", IR_ROUTE, in_route_press), ROW("MODULATES", IR_TARGET, NULL), ROW("DEPTH", IR_DEPTH, NULL),
+    ROW("INPUT GAIN", IR_GAIN, NULL), ROUTING, ROW("RECORD", IR_REC, in_rec_press),
 };
 static const UapRow in_rows_mc[] = {
-    ROUTING,
-    ROW("SUB IN", IR_SRC0 + V_SUB, in_src_press),
-    ROW("SUB MOD", IR_MOD0 + V_SUB, in_mod_press),
-    ROW("KICK IN", IR_SRC0 + V_KICK, in_src_press),
-    ROW("KICK MOD", IR_MOD0 + V_KICK, in_mod_press),
-    ROW("SNARE IN", IR_SRC0 + V_SNARE, in_src_press),
-    ROW("SNARE MOD", IR_MOD0 + V_SNARE, in_mod_press),
-    ROW("PERC IN", IR_SRC0 + V_PERC, in_src_press),
-    ROW("PERC MOD", IR_MOD0 + V_PERC, in_mod_press),
-    ROW("GAIN", IR_GAIN, NULL),
-    ROW("RECORD", IR_REC, in_rec_press),
+    ROW("SUB", IR_V0 + V_SUB, in_voice_press), ROW("KICK", IR_V0 + V_KICK, in_voice_press),
+    ROW("SNARE", IR_V0 + V_SNARE, in_voice_press), ROW("PERC", IR_V0 + V_PERC, in_voice_press),
+    ROW("INPUT GAIN", IR_GAIN, NULL), ROUTING, ROW("RECORD", IR_REC, in_rec_press),
 };
 #undef ROW
 #undef ROUTING

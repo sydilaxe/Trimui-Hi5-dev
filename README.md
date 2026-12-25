@@ -235,7 +235,7 @@ them as they start the voice is exactly the original:
 | MICRO | Breaks the hit into a string of grains, x2 to x64 to a 16th. The FM core makes each one: its operators, where they stand as a grain starts, set how bright it is and its ratios. The voice's GLITCH pulls them off the grid by simple ratios, leaves some out and moves others to notes in tune with it; at 0 they are even. SUB's low end carries on whole under them |
 | CLICK | A typewriter's key on the hit and on every grain, with its softer fall back |
 | SNAP | The attack: a burst of brightness and pitch over the hit's first 6 ms. The body after it stays as it was |
-| FM.BY, FM.AMT | Another drum's sound as one more operator on this one, and how far. They only change each other where they ring together. A muted drum still does it, so it can be there for that alone; a drum by itself is feedback |
+| FM.BY, FM.AMT | Another drum's sound, or the audio **INPUT**, as one more operator on this one, and how far. Two drums only change each other where they ring together. A muted drum still does it, so it can be there for that alone; a drum by itself is feedback. INPUT is the pop-up's IN CH pair after its GAIN (see [Audio input into the FM voices](#audio-input-into-the-fm-voices)), beside whatever INPUT TO does; with nothing plugged in it is silent, and dice and random sounds never choose it |
 | SCAN | With MICRO on, cuts the grains from the voice's own hit instead of making each anew, and sets how fast they go through it: 1 holds the attack, 50 stretches the hit to twice its length, 100 keeps up with it. GLITCH turns some round and shifts their pitch. (On the PLAY page a drum wearing a timbre has the timbre's grains) |
 
 The ready-made sounds:
@@ -399,7 +399,7 @@ clock times the clock both ways and the link between Bricks.
 - **Settings by MIDI CC:** the important voice, mixer, pattern and play settings each have a CC, on
   any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119, 3, 9 and 80-83 the FM voices' others), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
-  the kit, 116-117 the audio input's ROUTE and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
+  the kit, 116-117 the pop-up's INPUT TO and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
 - **Program change:** 1-8 load the pattern slots A-H and 9-16 the kits 1-8, on any channel, so a sequencer or a foot
   controller can switch them. (Some gear counts programs from 0: its 0 is 1 here.)
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40
@@ -416,6 +416,9 @@ keeps the speaker; `HI5_AUDIO=<name>` picks a device by name (`log.txt` lists wh
 
 ## Audio input into the FM voices
 
+The quick way, a drum at a time: on SYNTH, set **FM.BY** to INPUT and turn up **FM.AMT** (see
+[The FM voices](#the-fm-voices)). The pop-up below picks the interface and its GAIN, and has more targets.
+
 HI5's sound goes through [brickio](https://github.com/sydilaxe/Brickio-dev) (in `lib/brickio`), the
 sydilaxe apps' shared USB audio: a USB interface is opened straight through ALSA, from a real-time
 thread, in float, and its **input** is a signal into the FM engine. Plug in an interface with an
@@ -423,30 +426,33 @@ input (or one for the output and another for the input, on a hub), feed it a syn
 voice, and it modulates the drums as they play.
 
 **Hold MENU** (or press **R2 + SELECT**), on any page, to open the audio pop-up over it: brickio's,
-the same in every sydilaxe app, with HI5's own rows under **HI5**. The music
+the same in every sydilaxe app, with HI5's own rows in the middle, all on one page. The music
 keeps playing, and START still starts and stops it. Up / down picks a row, left / right (or Y / X)
-changes it, A presses it, and B, MENU or R2 + SELECT again closes it. Below the rows it shows what
-runs: the path, the hardware's format, the latency, dropouts and underruns.
+changes it, A presses it, and B, MENU or R2 + SELECT again closes it. The line under the rows says
+how it runs: OK, or CHECK after a dropout, the delay and the rate. **MORE**, the last row (one press up from the top), opens
+the settings made once and left, with the path, the hardware's format and the underruns; B goes back.
 
 | Row | Does |
 | --- | --- |
 | OUTPUT, INPUT | The device each way: AUTO (a USB interface first, the speaker without one), or one by name. Kept in `audio.txt` across restarts and hot-plugs |
 | OUT CH, IN CH | The channel pair of a multichannel interface (1-2, 3-4 ...): the mix goes out on OUT CH, and with every voice in the main mix the input comes from IN CH |
+| CLOCK | For an interface with more than one clock source: see below |
 | BUFFER | AUTO (from 64 frames, growing if the interface can't keep up, remembered for it) or 32-2048 frames, with the delay it makes |
+| SUB, KICK, SNARE, PERC | With a voice or the reverb on an output of its own, in place of the three rows below: what modulates each FM voice, its own target and depth, as **[IN 1-2] > CARRIER 40**. Left / right change the part in brackets, and A goes to the next one. The source is OFF; an input's mono channel (IN 1 to IN 8) or pair (IN 1-2 to IN 7-8, its two sides mixed); or another voice (FM FROM SUB, KICK, SNARE or PERC: that voice's sound, before its fader, so a muted voice can still be a modulator). A on OFF starts with IN 1-2. An input the interface hasn't says NOT HERE and is silent (a pair with only its first channel there takes that one) |
+| INPUT TO | With every voice in the main mix: where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
+| MODULATES | With every voice in the main mix: what it modulates in each voice it reaches (otherwise each voice's row has its own): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero); **RATIO** the modulator's ratio, opened by the input's level towards the next harmonic step (louder, more inharmonic and bell-like); **FEEDBACK** the modulator's self-feedback, opened by the input's level (from a pure tone to FM grit) |
+| DEPTH | With every voice in the main mix: how much, 0-100, in steps of 5 |
+| INPUT GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
+| ROUTING | brickio's routing page, the same page as in TrimFX and RadioScan. Left / right step its presets; A opens the page (see [Routing](#routing)). Kept in `routing.txt` (your setup, not the song) |
+| RECORD | What **R2 + START** records: MIX, or MIX + EACH DRUM (see [Recording](#recording)) |
+| MORE | A opens the page with the rows below; B goes back |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
 | AUDIO MODE, DRIVER, WI-FI | brickio's: the processor at full speed for the audio, the newer USB audio driver or the built-in one (both from the next start), Wi-Fi on or off. See [its README](https://github.com/sydilaxe/Brickio-dev) |
-| CLOCK, USB MIDI, IPAD USB | Shown when they apply: see below |
-| ROUTING | brickio's routing page, the same page as in TrimFX and RadioScan. Left / right step its presets; A opens the page (see [Routing](#routing)). Kept in `routing.txt` (your setup, not the song) |
-| SUB IN, KICK IN, SNARE IN, PERC IN | With a voice or the reverb on an output of its own, in ROUTE's place: what modulates each FM voice. OFF; an input's mono channel (IN 1 to IN 8) or pair (IN 1-2 to IN 7-8, its two sides mixed); or another voice (FM FROM SUB, KICK, SNARE or PERC: that voice's sound, before its fader, so a muted voice can still be a modulator). A toggles OFF / IN 1-2. An input the interface hasn't says NOT ON THIS INTERFACE and is silent (a pair with only its first channel there takes that one) |
-| SUB MOD ... PERC MOD | With those rows: what the voice's modulator does, its own TARGET (A: the next) and DEPTH (left / right, in steps of 5) |
-| ROUTE | With every voice in the main mix: where the input goes: OFF, ALL FM (SUB, KICK, SNARE and PERC) or one of them. A toggles OFF / ALL FM. The hat is a sampler, not FM, and never takes it |
-| TARGET | With every voice in the main mix: what it modulates in each voice it reaches (otherwise each voice's MOD row chooses its own): **CARRIER** the carrier's phase, beside the voice's own modulator (the input's spectrum stamped on the hit); **MODULATOR** the modulator's phase, so it comes through the voice's INDEX; **INDEX** the FM index, opened by the input's level (louder input, brighter, more metallic hits); **PITCH** the carrier's frequency, swung with the input (deep enough, through zero); **RATIO** the modulator's ratio, opened by the input's level towards the next harmonic step (louder, more inharmonic and bell-like); **FEEDBACK** the modulator's self-feedback, opened by the input's level (from a pure tone to FM grit) |
-| DEPTH | With every voice in the main mix: how much, 0-100, in steps of 5 |
-| GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
-| RECORD | What **R2 + START** records: MIX, or MIX + EACH DRUM (see [Recording](#recording)) |
+| USB MIDI, IPAD USB | Shown when they apply: see below |
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
-**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply:
+**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, the last
+three on the page its **MORE** row opens (A; B goes back):
 
 - **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
   (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
@@ -483,10 +489,10 @@ CLOCK and USB MIDI are kept for each interface, in `audio.txt`: `clock@<vendor:p
 <!-- end brickio popup-rows -->
 
 The input modulates the drums only while they sound: each hit takes on the input as it is at that
-moment, and between hits nothing of it is heard. ROUTE, TARGET, DEPTH, GAIN and each voice's IN and MOD are
+moment, and between hits nothing of it is heard. INPUT TO, MODULATES, DEPTH, INPUT GAIN and each voice's row are
 saved with the song (`hi5.sav`); a song saved before has the input OFF and every voice's IN off. The routing is
-your setup's, in `routing.txt`. ROUTE and DEPTH also have MIDI CCs (116, 117); they do nothing while a voice is on
-an output of its own. Voice-to-voice FM needs no interface: on the speaker, choose STEMS for the voices' IN and MOD
+your setup's, in `routing.txt`. INPUT TO and DEPTH also have MIDI CCs (116, 117); they do nothing while a voice is on
+an output of its own. Voice-to-voice FM needs no interface: on the speaker, choose STEMS for the voices' own
 rows (the sound out stays the mix).
 
 ### Routing

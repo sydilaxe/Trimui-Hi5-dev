@@ -209,6 +209,8 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V15_SIZE (SONG_V16_SIZE - FMX_LESS(7))
 #define SONG_V16_SIZE offsetof(Song, kit_name)
 
+#define BY_INPUT (NV + 1) /* FM.BY's last choice, after the drums: the audio input */
+
 typedef struct {
     float *data;
     int len;
@@ -281,6 +283,7 @@ extern const char *const voice_names[NV];
 
 const ParamDef *param_def(int v, int p);
 int param_max(int v, int p);
+int param_dice_max(int v, int p); /* without FM.BY's INPUT: dice, random sounds and modulators leave it be */
 int nparam(int v);           /* NPARAM + NFMX for an FM voice, NPARAM + NHATX for the hat */
 int *param_ptr(int v, int p);
 void param_format(int v, int p, char *buf, int n);
@@ -323,6 +326,7 @@ void engine_render_io(const float *in, float *out, int frames);
 void engine_render_tracks(const float *in, int16_t *o16, float *out, float *lanes, int frames);
 /* MULTICHANNEL (TrimUI): each FM voice's own modulator (Song.in_src: an input, mono in vin[v] where vin_on[v],
  * or another voice), with its own in_vtarget and in_vdepth; out the stereo mix, as engine_render_io's.
+ * in: the main input (stereo, or NULL), for FM.BY's INPUT alone.
  * lanes (NLANE a frame, interleaved, or NULL): each voice alone (post-fader, pre-pan, through MASTER and a
  * soft saturation, not the master drive), then the reverb's return, or with clock_lane the clock pulse
  * (MONO + CLOCK: the mix then stays stereo). leave: the lanes (bit) taken out of the mix (their own
@@ -330,7 +334,7 @@ void engine_render_tracks(const float *in, int16_t *o16, float *out, float *lane
 #define NLANE (NV + 1)
 /* MONO + CLOCK sums the mix to one side (not while engine_render_mc puts the clock on its own output) */
 int engine_mono_clock(void);
-void engine_render_mc(const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, unsigned leave,
+void engine_render_mc(const float *in, const float *const vin[NV], const int vin_on[NV], float *out, float *lanes, unsigned leave,
                       int clock_lane, int frames);
 const char *in_route_name(int r);
 const char *in_target_name(int t);

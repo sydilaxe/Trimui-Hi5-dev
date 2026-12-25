@@ -574,7 +574,7 @@ static void draw_synth(void)
     /* two screens of it, the one the cursor is on: the nine every voice has, and the ones after them */
     const int y0 = BODY_Y + 24, after = syn_p >= NPARAM, rh = (FOOTER_Y - 2 - y0) / NFMX;
     if (!after)
-        gfx_text(8, y0 + NPARAM * rh + 14, "DOWN: WAVEFORMS, GRAINS, CLICK, SNAP, FM BY ANOTHER DRUM", C_DIM, FONT_SMALL);
+        gfx_text(8, y0 + NPARAM * rh + 14, "DOWN: WAVEFORMS, GRAINS, CLICK, SNAP, FM BY A DRUM OR INPUT", C_DIM, FONT_SMALL);
     for (int v = 0; v < NV; v++) {
         int first = after ? NPARAM : 0, np = after ? nparam(v) : NPARAM;
         for (int p = first; p < np; p++) {

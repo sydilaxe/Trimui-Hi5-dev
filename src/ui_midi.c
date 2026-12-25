@@ -220,7 +220,7 @@ void ui_midi_chart(FILE *f)
     static const char *const names[] = {"VOICE: the one the voice CCs act on", "", "Voice LEVEL", "Voice PAN",
                                         "Voice DRIVE", "Voice SEND (reverb)", "Voice MUTE", "Voice SOLO", "BPM",
                                         "MASTER", "MASTER DRIVE", "REVERB type", "REVERB TIME", "REVERB TONE", "",
-                                        "Pattern SLOT", "KIT", "Audio input ROUTE", "Audio input DEPTH",
+                                        "Pattern SLOT", "KIT", "Audio INPUT TO", "Audio input DEPTH",
                                         "MORPH: how far into MOTION's kit", "FILL, while it is on"};
     static const char *const rows[NROW] = {"HIT", "STUT", "GLITCH"}, *const fields[4] = {"ON", "STEPS", "HITS", "ROTATE"};
     fprintf(f, "| CC | Setting | Range |\n|---|---|---|\n");
