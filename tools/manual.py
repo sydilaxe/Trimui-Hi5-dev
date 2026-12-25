@@ -37,9 +37,13 @@ PAGES = [
 # screens shown under a section (by its heading's anchor), each with its caption
 SECTION_SHOTS = {
     "controls": [("steps", "The SEQUENCER pop-up (B + START): a voice as steps"),
+                 ("rate", "Its RATE row: how fast the drum goes"),
+                 ("play_fall", "PLAY, BEND + DUST: a rhythm falling from drum to drum"),
+                 ("play_two", "PLAY, DUST twice: two drums at a time"),
                  ("filter", "The filter sweep, L2 held")],
     "the-fm-voices": [("synth", "SYNTH with every setting (R2 + Y)"),
                       ("synth_more", "Further down: waveforms, grains, SNAP, FM.BY and SCAN")],
+    "sounds-of-your-own": [("sound_name", "Hold A, press START: the sound kept by name")],
     "motion": [("synth_motion", "MOTION: two modulators and the morph")],
     "recording": [("recording", "Recording: the red light and the time")],
     "usb-midi-clock-and-audio": [("song_midi", "MIDI on the SONG page")],

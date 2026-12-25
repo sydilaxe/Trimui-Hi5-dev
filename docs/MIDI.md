@@ -19,7 +19,7 @@ sound as it is heard; its clock link carries both to and from other Bricks.
 | Aftertouch | none | no | |
 | Pitch bend | none | no | |
 | Control change | none | yes | The settings in the CC table below. |
-| Program change | none | yes | 1-8 load the pattern slots A-H, 9-16 the kits 1-8, on any channel, as A on the SONG page does: at once. An empty slot or kit changes nothing; 17-128 are ignored. `HI5_MIDI_PROGRAM=0` in `launch.sh` ignores them all. |
+| Program change | none | yes | 1-8 load the pattern slots A-H, 9-40 the kits 1-32, on any channel, as A on the SONG page does: at once. An empty slot or kit changes nothing; 41-128 are ignored. `HI5_MIDI_PROGRAM=0` in `launch.sh` ignores them all. |
 | System exclusive | yes | yes | Only the Brick link's position (`F0 7D 'T' 'L' ... F7`, 14 bytes, about 50 a second, to linked Bricks only); others pass by. |
 | Song position | none | yes | Places the sequencer, in 16ths (not with START set to IGNORE). |
 | Song select | none | no | |

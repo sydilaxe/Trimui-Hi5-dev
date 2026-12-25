@@ -25,7 +25,9 @@
 #define NSLOT 8   /* pattern memory slots A..H */
 #define NCHAIN 16 /* song chain entries */
 #define KIT_NAME 28 /* a kit's name with its end: a multiple of 4 */
-#define NKIT 8    /* kit memory slots 1..8: synth params + mix balance */
+#define NKIT 32   /* kit memory slots: synth params + mix balance, shown eight at a time. A multiple of 4 */
+#define KIT_ROW 8
+#define NMY 16    /* sounds of one's own a voice */
 #define NHATX 2   /* extra hat params after the shared NPARAM */
 #define NFM 4     /* the FM voices: SUB, KICK, SNARE, PERC */
 #define NFMX 11   /* TrimUI: extra FM params after the shared NPARAM */
@@ -108,6 +110,13 @@ typedef struct {
     StepLock lock[NV][MAX_STEPS]; /* by the step's bit in mask[v][ROW_HIT] */
 } StepLanes;
 
+/* a voice's sound kept under a name: all its SYNTH page has for it. x its FM extras, or the hat's */
+typedef struct {
+    char name[KIT_NAME];
+    int param[NPARAM], x[NFMX];
+    Mover mv[NMOVE];
+} MySound;
+
 /* Everything the user edits; saved to disk as-is. Fields from sweep_rate
  * back form the v0.0.1 save layout, so new fields go at the end. */
 typedef struct {
@@ -169,7 +178,16 @@ typedef struct {
     int morph_to, morph;
     /* TrimUI: the kits' names, "" for none (A-Z, 0-9 and '-', as brickio's name pop-up gives them) */
     char kit_name[NKIT][KIT_NAME];
+    /* TrimUI: how fast each voice's lanes go, HIT, STUT and GLCH together, Euclidean or steps, and in the pattern slots:
+     * lane_rate_names from a 16th a step (0, all of older songs), slower below 0 and faster above */
+    int8_t rate[NV], slot_rate[NSLOT][NV];
+    /* TrimUI: each voice's own sounds, saved by name: the first ones with a name are used */
+    MySound my[NV][NMY];
 } Song;
+#define RATE_SLOW (-5)
+#define RATE_FAST 3
+#define NLRATE (RATE_FAST - RATE_SLOW + 1)
+extern const char *const lane_rate_names[NLRATE]; /* [rate - RATE_SLOW] */
 
 /* where the audio input goes: nowhere, every FM voice, or one (the hat is a
  * sampler, not FM, so it never takes it) */
@@ -203,11 +221,11 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V10_SIZE offsetof(Song, in_route)
 #define SONG_V11_SIZE offsetof(Song, in_src)
 #define SONG_V12_SIZE offsetof(Song, fm_x)
-/* how much less the FM extras took with n a voice: 7 until SNAP, FM.BY, FM.AMT and SCAN */
-#define FMX_LESS(n) ((1 + NKIT) * NFM * (NFMX - (n)) * sizeof(int))
-#define SONG_V14_SIZE (offsetof(Song, mv) - FMX_LESS(7))
-#define SONG_V15_SIZE (SONG_V16_SIZE - FMX_LESS(7))
+/* from here on (and SONG_V7_SIZE to it) these are places in today's layout: older saves had eight kits and fewer FM extras,
+ * and song_load spreads them out first */
+#define SONG_V14_SIZE offsetof(Song, mv)
 #define SONG_V16_SIZE offsetof(Song, kit_name)
+#define SONG_V17_SIZE offsetof(Song, rate)
 
 #define BY_INPUT (NV + 1) /* FM.BY's last choice, after the drums: the audio input */
 
@@ -229,9 +247,13 @@ typedef struct {
  * then the textures of the buttons held (TX_*, bits from NPERF up). Two together are neither one: they fuse into a
  * sound of their own that goes on changing while they are held. Each fusion opens at a level (tex_need);
  * before that the textures only add up */
-enum { PF_TRADE, PF_LIMP, PF_MIRROR, PF_SPILL, PF_KEYS, PF_MELT, PF_SHATTER, PF_SWAP, NPERF };
+enum { PF_TRADE, PF_LIMP, PF_MIRROR, PF_SPILL, PF_KEYS, PF_MELT, PF_SHATTER, PF_SWAP,
+       PF_THIN, PF_FALL, PF_PAIRS, PF_GAPS, PF_HALF, PF_GATHER, PF_TOLL, PF_ALONE, NPERF };
 enum { TX_DUST, TX_SPARK, TX_BEND, TX_HOLLOW, NTEX };
 int tex_need(int tex); /* the level it opens at */
+int perf_need(int pf);          /* a mutator's */
+int perf_rests(int pf, int s);  /* the drums a mutator leaves out at step s, a bit each */
+int gather_len(int k);          /* GATHER's loop in steps, k steps in */
 /* the timbres to collect there: each changes the drum that wears it in its own way, more at rank 2 and 3. They, the secret
  * pairs and the fusions have no names: a symbol (form_sign), and what they do to the picture */
 #define NTIMB 12
@@ -304,6 +326,14 @@ void fm_sound_load(int v, int i);
 #define TAP_N 2048
 void engine_tap_read(int tap, float *out, int n);
 
+/* the voices' own sounds, by name (UI calls these under the audio lock) */
+int my_count(int v);
+int my_find(int v, const char *name); /* or -1 */
+int my_is(int v, int i);              /* the voice is set to it */
+int my_save(int v, const char *name); /* over the one of that name, or a new one: which, or -1 when all are used */
+void my_load(int v, int i);
+void my_clear(int v, int i);
+
 /* pattern slots and the song chain (UI calls these under the audio lock) */
 void slot_save(int i);
 void slot_load(int i);
@@ -355,6 +385,8 @@ double engine_steps_per_frame(void); /* how far the position moves each frame */
 
 int euclid_hit(const Cell *c, int step);
 /* the playing pattern's cells, Euclidean or steps (under the lock). A step is counted as heard, after the rotation */
+double lane_pos(int v, double steps); /* the place in a voice's lanes, in its own steps, at a place in the song in 16ths */
+int lane_now(int v);                  /* the lanes' step that plays */
 int cell_hit(int v, int r, int step);
 void lane_set_steps(int v, int on);              /* switch voice v: to steps the beat stays the same; back, the hits spread */
 void cell_step_sync(int v, int r);               /* a step cell's hits and on from its steps */

@@ -114,9 +114,9 @@ static void draw_footer(void)
         "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP B+START:STEPS",
         "<>:VOICE ^v:ADJUST A:NEXT ROW Y:MUTE X:SOLO",
 #ifdef HI5_BRICKPRO
-        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:VIEW HOME:RANDOM",
+        "X/B:+/- Y:DICE A:HIT A+START:SAVE R2+A/B:SOUND R2+Y:VIEW",
 #else
-        "X/B:+/- Y:DICE A:HIT R2+A/B:SOUND R2+Y:VIEW SWITCH:RAND",
+        "X/B:+/- Y:DICE A:HIT A+START:SAVE R2+A/B:SOUND R2+Y:VIEW",
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
@@ -128,7 +128,8 @@ static void draw_footer(void)
     if (page == PAGE_PATTERN && song.st.seq[pat_v])
         hint = "A:STEPS B:FEWER Y:NEW X:TURN R2+X:TAP B+START:EUCLID";
     if (sp_open)
-        hint = !song.st.seq[sp_v]                           ? "A OR <>: EUCLID / STEPS  B:CLOSE"
+        hint = sp_row == SP_RATE ? "<>:HOW FAST THIS DRUM GOES  A:1/16  ^v:ROW  B:CLOSE"
+               : !song.st.seq[sp_v]                         ? "A OR <>: EUCLID / STEPS  v:RATE  B:CLOSE"
                : sp_row == 1 + ROW_HIT && held[BTN_R2] ? "R2+  A:COPY THE LOCKS  X:PASTE  Y:PASTE ON EVERY STEP"
                : sp_row ? "<>:STEP A:SET X/Y:CHANGE SELECT:WHAT R1:TAP L1:ERASE B:CLOSE"
                         : "A OR <>: EUCLID / STEPS  ^v:ROW  R1:TAP L1:ERASE B:CLOSE";
@@ -142,7 +143,7 @@ static void draw_footer(void)
                : sg_cur == SG_MIDI  ? "^v:MIDI CLOCK AUTO/SEND/FOLLOW/OFF  (USB)"
                : sg_cur == SG_START ? "^v:FOLLOW / IGNORE START AND STOP"
                : sg_on_chain()   ? "^v:SLOT A:BARS X:PASTE Y:COPY R2+Y:CLEAR R2+A:PLAY B:SONG"
-               : sg_on_kit()     ? "KIT  A:LOAD X:SAVE SOUNDS Y:NAME R2+Y:CLEAR B:SONG"
+               : sg_on_kit()     ? "KIT  A:LOAD X:SAVE Y:NAME R2+Y:CLEAR ^v:MORE KITS B:SONG"
                                  : "A:LOAD X:SAVE Y:COPY R2+Y:CLEAR B:SONG R2+B:CHAIN";
     gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_PANEL);
     gfx_text(8, FOOTER_Y + 2, hint, C_DIM, FONT_SMALL);
@@ -235,7 +236,7 @@ static void draw_pattern(void)
                      FONT_SMALL);
 
             float cx = x + w / 2.f, cy = y + 24 + (h - 24) / 2.f, rad = (h - 24) / 2.f - 9.f;
-            int n = c->steps, ph = live.step % n;
+            int n = c->steps, ph = lane_now(v) % n;
             float dot = fminf(6.f, 2.7f * rad / n); /* a long row's dots are smaller */
             gfx_ring(cx, cy, rad, 1.5f, C_LINE);
             if (r == ROW_HIT) {
@@ -281,7 +282,10 @@ static void draw_pattern(void)
                 snprintf(s, sizeof s, "%d/%d", c->hits, n);
             else
                 snprintf(s, sizeof s, "OFF");
-            text_halo((int)cx, (int)cy - gfx_font_h(FONT_SMALL) / 2, s, c->on ? C_TEXT : C_DIM, bg);
+            int rated = r == ROW_HIT && song.rate[v]; /* not at 16ths: its rate under its hits */
+            if (rated)
+                text_halo((int)cx, (int)cy - 2, lane_rate_names[song.rate[v] - RATE_SLOW], col, bg);
+            text_halo((int)cx, (int)cy - (rated ? 17 : gfx_font_h(FONT_SMALL) / 2), s, c->on ? C_TEXT : C_DIM, bg);
         }
 }
 
@@ -299,7 +303,7 @@ static void draw_steppop(void)
     gfx_text(x + 14, y + 10, s, C_TEXT, FONT_SMALL);
     if (steps) {
         snprintf(s, sizeof s, "X/Y: %s", sp_row == 1 + ROW_HIT || !sp_layer ? layer_names[sp_layer] : "LENGTH");
-        gfx_text(x + w - 14 - gfx_text_w(s, FONT_SMALL), y + 10, s, sp_layer && sp_row <= 1 ? C_SOLO : C_DIM, FONT_SMALL);
+        gfx_text(x + w - 14 - gfx_text_w(s, FONT_SMALL), y + 10, s, sp_layer && (sp_row <= 1 || sp_row == SP_RATE) ? C_SOLO : C_DIM, FONT_SMALL);
     }
     /* the sequencer, either: the one in use lit */
     int fy = y + 38;
@@ -312,9 +316,19 @@ static void draw_steppop(void)
             gfx_fill(bx, fy + 5, 126, 22, col);
         text_c(bx + 63, fy + 5, k ? "STEPS" : "EUCLID", on ? 0x000000 : C_DIM, FONT_SMALL);
     }
-    /* the voice, as it is heard */
-    gfx_fill(x + 12, y + 78, w - 24, 44, gfx_mix(C_PANEL, col, 0.05f + 0.12f * lv));
-    vis_scope(v, x + 12, y + 78, w - 24, 44, gfx_mix(C_LINE, col, 0.3f + 0.7f * lv));
+    /* how fast its rows go, behind it the voice as it is heard */
+    int ry = y + 76, rw = (w - 24 - 52) / NLRATE, rs = sp_row == SP_RATE;
+    gfx_fill(x + 12, ry, w - 24, 46, gfx_mix(rs ? C_PANEL2 : C_PANEL, col, rs ? 0.18f : 0.05f + 0.12f * lv));
+    vis_scope(v, x + 12, ry, w - 24, 46, gfx_mix(C_LINE, col, 0.15f + 0.35f * lv));
+    if (rs)
+        gfx_rect(x + 12, ry, w - 24, 46, 2, col);
+    gfx_text(x + 20, ry + 12, "RATE", rs ? C_TEXT : C_DIM, FONT_SMALL);
+    for (int k = 0; k < NLRATE; k++) {
+        int bx = x + 12 + 52 + k * rw, on = k == song.rate[v] - RATE_SLOW;
+        if (on)
+            gfx_fill(bx + 1, ry + 10, rw - 2, 26, col);
+        text_c(bx + rw / 2, ry + 12, lane_rate_names[k], on ? 0x000000 : C_DIM, FONT_SMALL);
+    }
     for (int r = 0; r < NROW; r++) {
         const Cell *c = &song.cell[v][r];
         int ry = y + 132 + r * rh, rs = sp_row == r + 1, n = c->steps;
@@ -322,7 +336,7 @@ static void draw_steppop(void)
         snprintf(s, sizeof s, "%d/%d", c->hits, n);
         gfx_text(x + 14, ry + 34, s, c->on ? gfx_mix(C_DIM, col, rflash[v][r]) : C_LINE, FONT_SMALL);
         int gx = x + 74, gw = w - 86, gy = ry + 4, gh = rh - 16;
-        int cur = live.playing ? live.step % n : -1, k = rs && steps ? clampi(sp_k, 0, n - 1) : -1;
+        int cur = live.playing ? lane_now(v) % n : -1, k = rs && steps ? clampi(sp_k, 0, n - 1) : -1;
         for (int i = 0; i < n; i++) {
             int x0 = gx + gw * i / n, x1 = gx + gw * (i + 1) / n - 2, hit = c->on && cell_hit(v, r, i);
             uint32_t fc = hit ? (steps ? col : gfx_mix(C_PANEL2, col, 0.45f)) : i % 4 ? C_PANEL2 : C_LINE;
@@ -455,11 +469,14 @@ static void draw_synth_simple(void)
             float t;
             int lo = 0;
             if (p < 0) { /* the ready-made sound: its name across, a dot for each */
-                int now = fm_sound_now(v);
-                snprintf(s, sizeof s, "%s", now < 0 ? "OWN SOUND" : fm_sound_name(v, now));
+                int now = sound_now(v), n = sound_count(v);
+                snprintf(s, sizeof s, "%.15s", now < 0 ? "OWN SOUND" : sound_name(v, now));
+                for (int e = (int)strlen(s); e > 0 && gfx_text_w(s, FONT_SMALL) > w - 10;)
+                    s[--e] = 0;
                 gfx_text(x + 6, y + 2, s, sel ? vcol[v] : C_TEXT, FONT_SMALL);
-                for (int i = 0; i < NSOUND; i++)
-                    gfx_disc(x + 11 + i * (w - 22) / (float)(NSOUND - 1), y + h - 11, i == now ? 4.5f : 2.f, i == now ? vcol[v] : C_LINE);
+                for (int i = 0; i < n; i++) /* (one's own a little brighter) */
+                    gfx_disc(x + 11 + i * (w - 22) / (float)(n - 1), y + h - 11, i == now ? 4.5f : n > 20 ? 1.5f : 2.f,
+                             i == now ? vcol[v] : i < NSOUND ? C_LINE : C_DIM);
                 continue;
             }
             param_format(v, p, s, sizeof s);
@@ -632,15 +649,27 @@ static void draw_song(void)
     /* and the name of the one chosen, or else of the one that plays */
     gfx_text(14, BODY_Y + 186, "KITS", C_DIM, FONT_SMALL);
     int named = sg_on_kit() ? sg_cur - SG_KIT0 : live.cur_kit;
-    if (named >= 0 && song.kit_name[named][0])
-        gfx_text(66, BODY_Y + 186, song.kit_name[named], sg_on_kit() ? C_TEXT : C_DIM, FONT_SMALL);
-    for (int i = 0; i < NKIT; i++) {
-        float cx = 32 + i * 38, cy = BODY_Y + 236;
+    char kn[KIT_NAME] = "";
+    if (named >= 0)
+        memcpy(kn, song.kit_name[named], KIT_NAME);
+    for (int e = (int)strlen(kn); e > 0 && gfx_text_w(kn, FONT_SMALL) > 176;)
+        kn[--e] = 0;
+    gfx_text(66, BODY_Y + 186, kn, sg_on_kit() ? C_TEXT : C_DIM, FONT_SMALL);
+    int row = sg_kit_row();
+    for (int k = 0; k < NKIT / KIT_ROW; k++) { /* the rows there are: the one shown, and those with something in them */
+        int any = 0;
+        for (int i = 0; i < KIT_ROW; i++)
+            any |= song.kit_used[k * KIT_ROW + i];
+        gfx_disc(256 + k * 14, BODY_Y + 197, k == row ? 4.5f : 3.f, k == row ? C_ACCENT : any ? C_DIM : C_LINE);
+    }
+    for (int i = row * KIT_ROW; i < (row + 1) * KIT_ROW; i++) {
+        float cx = 32 + i % KIT_ROW * 38, cy = BODY_Y + 236;
         int used = song.kit_used[i], sel = sg_cur == SG_KIT0 + i, cur = live.cur_kit == i;
         if (sel)
             gfx_ring(cx, cy, 27, 2.5f, C_ACCENT);
         gfx_ring(cx, cy, 15, cur ? 2.5f : 1.5f, used ? (cur ? C_TEXT : C_DIM) : C_LINE);
-        char l[2] = {(char)('1' + i), 0};
+        char l[4];
+        snprintf(l, sizeof l, "%d", (i + 1) % 100);
         text_c((int)cx, (int)cy - gfx_font_h(FONT_SMALL) / 2, l, used ? C_TEXT : C_LINE, FONT_SMALL);
         if (!used)
             continue;

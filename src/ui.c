@@ -72,7 +72,7 @@ const Macro macros[NMACRO] = {
     {"CHAOS", P_GLITCH, P_GLITCH}};
 int syn_view, syn_m;
 int mo_r;
-static int syn_snd[NFM]; /* the ready-made sound last loaded into each voice */
+static int syn_snd[NV]; /* the sound last loaded into each voice: the ready-made ones (the hat has none), then one's own */
 static int stick_slot = -1; /* the FX slot the Brick Pro's right stick plays, or -1 */
 const UpdateStatus *upd;
 static void (*upd_install)(void);
@@ -326,15 +326,17 @@ const char *kit_label(int i)
 }
 
 /* Y on a kit: brickio's name pop-up takes the buttons while it is up; the music keeps playing */
-static int name_kit;
+enum { NAME_KIT, NAME_SOUND };
+static int name_what, name_i; /* the kit's number, or the voice whose sound it is */
 static void name_open(int i)
 {
     char title[24], plain[16];
     snprintf(title, sizeof title, "NAME KIT %d", i + 1);
     snprintf(plain, sizeof plain, "KIT-%d", i + 1);
     np_open(&(NpOpen){.title = title, .name = song.kit_name[i][0] ? song.kit_name[i] : plain});
-    name_kit = i;
+    name_what = NAME_KIT, name_i = i;
 }
+static int ready(int v);
 static void name_button(int b)
 {
     static const int8_t key[BTN_COUNT] = {
@@ -343,15 +345,23 @@ static void name_button(int b)
         [BTN_L1] = NP_L1 + 1,   [BTN_R1] = NP_R1 + 1,     [BTN_START] = NP_START + 1};
     if (b == BTN_MENU)
         np_close();
-    if (!key[b] || np_button(key[b] - 1) != NP_SAVED || !song.kit_used[name_kit])
+    if (!key[b] || np_button(key[b] - 1) != NP_SAVED || (name_what == NAME_KIT && !song.kit_used[name_i]))
         return;
     char nm[KIT_NAME], plain[16];
     np_result(nm, sizeof nm, NULL, NULL, 0);
-    snprintf(plain, sizeof plain, "KIT-%d", name_kit + 1);
-    memset(song.kit_name[name_kit], 0, KIT_NAME); /* (its plain name is none) */
+    if (name_what == NAME_SOUND) {
+        int over = my_find(name_i, nm) >= 0, i = my_save(name_i, nm);
+        if (i < 0)
+            say(nm[0] ? "%d SOUNDS KEPT: USE ONE'S NAME TO SAVE OVER IT" : "NOT SAVED: IT NEEDS A NAME", NMY);
+        else
+            say("%s %s  R2+A/B:SOUNDS", over ? "SAVED OVER" : "SAVED", nm), syn_snd[name_i] = ready(name_i) + i, changed = 1;
+        return;
+    }
+    snprintf(plain, sizeof plain, "KIT-%d", name_i + 1);
+    memset(song.kit_name[name_i], 0, KIT_NAME); /* (its plain name is none) */
     if (strcmp(nm, plain))
-        memcpy(song.kit_name[name_kit], nm, strlen(nm));
-    say("KIT %s", kit_label(name_kit));
+        memcpy(song.kit_name[name_i], nm, strlen(nm));
+    say("KIT %s", kit_label(name_i));
     changed = 1;
 }
 
@@ -359,8 +369,17 @@ static void name_button(int b)
 int sg_on_kit(void) { return sg_cur >= SG_KIT0 && sg_cur < SG_CHAIN0; }
 int sg_on_chain(void) { return sg_cur >= SG_CHAIN0 && sg_cur < SG_SYNC; }
 
+int sg_kit_row(void) /* the eight kits on the screen */
+{
+    static int row;
+    if (sg_on_kit())
+        row = (sg_cur - SG_KIT0) / KIT_ROW;
+    return row;
+}
+
 static void song_action(int b)
 {
+    sg_kit_row(); /* (kept for the way back down) */
     if (held[BTN_R2] && b == BTN_B) {
         /* shortcut: hop between the pattern slots and the chain */
         if (sg_on_chain())
@@ -405,7 +424,8 @@ static void song_action(int b)
     if (sg_on_kit()) {
         int i = sg_cur - SG_KIT0;
         switch (b) {
-        case BTN_UP: sg_cur = 4 + i / 2; break; /* back up into the second slot row */
+        case BTN_UP: sg_cur = i >= KIT_ROW ? sg_cur - KIT_ROW : 4 + i / 2; break; /* the eight before, or the slots */
+        case BTN_DOWN: sg_cur = i + KIT_ROW < NKIT ? sg_cur + KIT_ROW : sg_cur; break;
         case BTN_A:
             if (song.kit_used[i]) {
                 kit_load(i);
@@ -435,7 +455,7 @@ static void song_action(int b)
         int i = sg_cur;
         switch (b) {
         case BTN_UP: sg_cur = i < 4 ? i + 4 : i - 4; break;
-        case BTN_DOWN: sg_cur = i < 4 ? i + 4 : SG_KIT0 + (i - 4) * 2; break; /* second row drops to the kits */
+        case BTN_DOWN: sg_cur = i < 4 ? i + 4 : SG_KIT0 + sg_kit_row() * KIT_ROW + (i - 4) * 2; break; /* second row drops to the kits */
         case BTN_A:
             if (song.slot_used[i]) {
                 slot_load(i);
@@ -623,10 +643,10 @@ static void step_tap(void)
         say("TAP IN STEPS WHILE IT PLAYS (START)");
         return;
     }
-    if (!sp_row)
+    if (!sp_row || sp_row == SP_RATE)
         sp_row = 1 + ROW_HIT;
     int r = sp_row - 1, n = song.cell[sp_v][r].steps;
-    sp_k = wrap((int)floor(heard() + 0.5), n);
+    sp_k = wrap((int)floor(lane_pos(sp_v, heard()) + 0.5), n);
     cell_step_set(sp_v, r, sp_k);
     changed = 1;
     say("%s %s  TAP STEP %d  %d/%d", voice_names[sp_v], row_names[r], sp_k + 1, song.cell[sp_v][r].hits, n);
@@ -635,9 +655,9 @@ static void step_tap(void)
 /* L1 held while it plays: the steps under what is heard cleared, on the row picked or on every row from the top one */
 static void step_erase(void)
 {
-    int s = (int)floor(heard());
+    int s = (int)floor(lane_pos(sp_v, heard()) + 1e-6);
     for (int r = 0; r < NROW; r++)
-        if ((!sp_row || r == sp_row - 1) && cell_hit(sp_v, r, s)) {
+        if ((!sp_row || sp_row == SP_RATE || r == sp_row - 1) && cell_hit(sp_v, r, s)) {
             cell_step_flip(sp_v, r, s);
             changed = 1;
         }
@@ -704,8 +724,18 @@ static void steppop_button(int b)
         return;
     case BTN_UP:
     case BTN_DOWN:
-        if (steps)
-            sp_row = wrap(sp_row + (b == BTN_DOWN ? 1 : -1), NROW + 1);
+        /* down the screen: EUCLID / STEPS, RATE, and in STEPS the rows */
+        sp_row = !sp_row ? 0 : sp_row == SP_RATE ? 1 : sp_row + 1;
+        sp_row = wrap(sp_row + (b == BTN_DOWN ? 1 : -1), steps ? NROW + 2 : 2);
+        sp_row = !sp_row ? 0 : sp_row == 1 ? SP_RATE : sp_row - 1;
+        return;
+    }
+    if (sp_row == SP_RATE) {
+        int r = song.rate[v], d = b == BTN_LEFT || b == BTN_Y ? -1 : b == BTN_RIGHT || b == BTN_X ? 1 : 0;
+        r = b == BTN_A ? 0 : clampi(r + d, RATE_SLOW, RATE_FAST);
+        song.rate[v] = (int8_t)r;
+        changed = 1;
+        say("%s RATE %s", voice_names[v], lane_rate_names[r - RATE_SLOW]);
         return;
     }
     if (!sp_row) {
@@ -742,21 +772,63 @@ static void steppop_button(int b)
     changed = 1;
 }
 
-/* R2 + A / B on SYNTH: the voice's next / previous ready-made sound */
+/* the SYNTH page's sounds for a voice: the ready-made ones, then those saved by name */
+static int ready(int v) { return v == V_HAT ? 0 : NSOUND; }
+int sound_count(int v) { return ready(v) + my_count(v); }
+const char *sound_name(int v, int i) { return i < ready(v) ? fm_sound_name(v, i) : song.my[v][i - ready(v)].name; }
+static int sound_is(int v, int i) { return i < ready(v) ? fm_sound_now(v) == i : my_is(v, i - ready(v)); }
+int sound_now(int v) /* the one it is set to, or -1 */
+{
+    if (syn_snd[v] < sound_count(v) && sound_is(v, syn_snd[v])) /* (two may be the same) */
+        return syn_snd[v];
+    for (int i = sound_count(v) - 1; i >= 0; i--)
+        if (sound_is(v, i))
+            return i;
+    return -1;
+}
+
+/* R2 + A / B on SYNTH: the voice's next / previous sound */
 static void sound_step(int dir)
 {
-    if (syn_v == V_HAT) {
-        say("THE HAT'S SOUNDS ARE ITS SAMPLES");
+    int v = syn_v, n = sound_count(v), at = sound_now(v);
+    if (!n) {
+        say("HOLD A, PRESS START: KEEPS THIS SOUND BY NAME");
         return;
     }
-    if (fm_sound_now(syn_v) >= 0)
-        syn_snd[syn_v] = fm_sound_now(syn_v);
-    syn_snd[syn_v] = wrap(syn_snd[syn_v] + dir, NSOUND);
-    fm_sound_load(syn_v, syn_snd[syn_v]);
+    int from = at >= 0 ? at : clampi(syn_snd[v], 0, n - 1);
+    syn_snd[v] = v == V_HAT && at < 0 ? from : wrap(from + dir, n);
+    if (syn_snd[v] < ready(v))
+        fm_sound_load(v, syn_snd[v]);
+    else
+        my_load(v, syn_snd[v] - ready(v));
     if (!live.playing)
-        engine_audition(syn_v);
+        engine_audition(v);
     changed = 1;
-    say("%s  %d/%d  %s", voice_names[syn_v], syn_snd[syn_v] + 1, NSOUND, fm_sound_name(syn_v, syn_snd[syn_v]));
+    say("%s  %d/%d  %s", voice_names[v], syn_snd[v] + 1, n, sound_name(v, syn_snd[v]));
+}
+
+/* A held on SYNTH, START: the voice's sound kept by name; SELECT: the one it is set to deleted */
+static void sound_keep(void)
+{
+    int v = syn_v, own = syn_snd[v] - ready(v);
+    char title[24], plain[KIT_NAME];
+    for (int i = 1; snprintf(plain, sizeof plain, "%s-%d", voice_names[v], i), my_find(v, plain) >= 0;)
+        i++;
+    snprintf(title, sizeof title, "KEEP THIS %s", voice_names[v]);
+    np_open(&(NpOpen){.title = title, .name = own >= 0 && own < my_count(v) ? song.my[v][own].name : plain});
+    name_what = NAME_SOUND, name_i = v;
+}
+static void sound_drop(void)
+{
+    int v = syn_v, i = sound_now(v) - ready(v);
+    if (i < 0) {
+        say("ONLY A SOUND YOU SAVED CAN BE DELETED");
+        return;
+    }
+    say("DELETED %s   R2+L1 BRINGS IT BACK", song.my[v][i].name);
+    my_clear(v, i);
+    syn_snd[v] = ready(v) ? 0 : clampi(syn_snd[v], 0, NMY);
+    changed = 1;
 }
 
 /* the setting under the SYNTH page's cursor: a param, or -1 for the ready-made sound */
@@ -860,6 +932,10 @@ static void action(int b, int repeats)
         return;
     }
     b_was.ok = 0;
+    if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2] && (b == BTN_START || b == BTN_SELECT)) {
+        b == BTN_START ? sound_keep() : sound_drop();
+        return;
+    }
     if (page == PAGE_PLAY && (b == BTN_L1 || b == BTN_R1) && play_hands()) {
         if (!repeats)
             play_choose(b);
@@ -1009,7 +1085,7 @@ static void action(int b, int repeats)
             if (repeats)
                 break;
             if (syn_at() < 0)
-                sound_step(1 + rand() % (NSOUND - 1));
+                sound_step(1 + rand() % (sound_count(syn_v) - 1));
             else
                 dice_param(syn_v, syn_at());
             break;
@@ -1171,7 +1247,7 @@ static int global_button(int b)
     else {
         say("%s: %s", b == BTN_L1 ? "UNDONE" : "REDONE", page_names[p]);
         changed = 1;
-        if (sp_open && !song.st.seq[sp_v])
+        if (sp_open && !song.st.seq[sp_v] && sp_row != SP_RATE)
             sp_row = 0;
     }
     return 1;
@@ -1201,7 +1277,7 @@ static int repeatable(int b)
     if (b == BTN_X && held[BTN_R2])
         return 0; /* tap tempo never auto-repeats */
     if (sp_open)
-        return !held[BTN_R2] && sp_row && (b == BTN_X || b == BTN_Y);
+        return !held[BTN_R2] && sp_row && sp_row != SP_RATE && (b == BTN_X || b == BTN_Y);
     return (page == PAGE_SYNTH || page == PAGE_FX) && (b == BTN_X || b == BTN_B);
 }
 

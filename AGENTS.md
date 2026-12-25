@@ -42,8 +42,16 @@ Where the code comes from:
   their grains, not other kinds of synthesis.
 - FM.BY's last choice is the audio input (`BY_INPUT`, `in_now` in `src/engine.c`): dice, random sounds and modulators stop
   short of it (`param_dice_max`). `engine_render_mc` takes the main input for it alone.
-- An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `song_load`
-  widens the older rows (`FMX_LESS`).
+- The lanes' rates (`Song.rate`, `slot_rate`): 0 is a 16th a step, and with all at 0 the engine is what it was. `fire_lanes` runs on the
+  16ths and between them at `sub_at`, in twelfths of a 16th; a lane's own step comes from `lane_at` (engine) or `lane_now` / `lane_pos`
+  (screen), never from `live.step`.
+- PLAY's turns of the beat (`PF_THIN` to `PF_ALONE`, `perf_step`, `perf_lane`, `perf_strip`; `turns` and `rolls` in `src/ui_play.c`)
+  each open at a level (`perf_need`) and have a form of the flower (`pw` in `src/form.c`).
+- Saves up to `SONG_MAGIC_V17` had eight kits: `widen` spreads them into today's layout before anything else, so `SONG_Vn_SIZE` are
+  places in today's `Song`. Changing `NKIT` or a kit's fields again needs a new magic and a place in that table.
+- A drum's own sounds (`Song.my`, `my_*`) are kept in the song, so UNDO and the save have them.
+- An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `widen`
+  spreads the older rows.
 - UNDO (brickio's `undo.c`): whatever changes the song by hand goes between `hand_begin` and `hand_end` (`by_hand` in `src/ui.c`
   does it for the buttons). `Song` alone is kept, so a setting outside it can't be undone.
 - RECORD (brickio's `wavrec`): the audio thread only calls `wr_push_tracks`; the files are the writer thread's.

@@ -59,6 +59,7 @@ extern ChainClip clip; /* a node of the chain copied */
 #define SG_START (SG_SYNC + 2) /* follow its START / STOP, or the clock only */
 int sg_on_kit(void);
 int sg_on_chain(void);
+int sg_kit_row(void);
 const char *kit_label(int i);
 
 /* mix page rows: the fader, then three rows under it. Voices: PAN, DRIVE,
@@ -70,13 +71,17 @@ extern const char *const mix_row_names[2][NMIXROW_MASTER], *const verb_names[NVE
 /* the SEQUENCER pop-up */
 enum { LY_LEN, LY_PITCH, LY_LEVEL, LY_CHANCE, LY_ROLL, LY_COND, NLAYER };
 extern const char *const layer_names[NLAYER];
-extern int sp_open, sp_v, sp_row, sp_k, sp_layer;
+extern int sp_open, sp_v, sp_row, sp_k, sp_layer; /* sp_row: 0 EUCLID / STEPS, SP_RATE, or 1 + a row */
+#define SP_RATE (NROW + 1)
 void lock_text(const StepLock *L, int layer, char *s, int n, int full);
 int step_locked(const StepLock *L);
 
 /* the SYNTH page */
 enum { SYN_SIMPLE, SYN_ALL, SYN_MOTION, NSYN }; /* the SYNTH page's views, R2 + Y goes round them */
 extern int syn_view, syn_m;
+int sound_count(int v);
+const char *sound_name(int v, int i);
+int sound_now(int v);
 #define NMACRO 8
 typedef struct {
     const char *name;

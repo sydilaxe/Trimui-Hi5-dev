@@ -17,6 +17,14 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 ```
 
 **New in 0.12**
+- **A rate for each drum**, Euclidean or steps: 1/2, 1/4, 1/4T, 1/8, 1/8T, 1/16 (as it was), 1/16T, 1/32, 1/64. B + START on PATTERN,
+  the RATE row. Each pattern slot keeps its own.
+- **PLAY has eleven more ways to turn the beat**, from level 2 to level 12, each with its sound and its own form of the flower. Four
+  strip the beat back. The three buttons together, one pressed twice and held, or with one or two drums held; a new level says which.
+  DUST + HOLLOW, BEND + DUST, BEND + HOLLOW and all three no longer only add up on the whole beat: each has a rhythm of its own.
+- **32 kits** in place of 8: up / down on the SONG page's kits. MIDI program changes 9-40 load them (CC 115 the first eight).
+- **Keep a drum's sound by name**: hold A and press START on SYNTH, 16 for each drum; R2 + A / B go round them.
+- **A song saved by this version won't open in an older HI5.** Older songs open here as they were.
 - **The audio input is a choice of FM.BY** on SYNTH: what comes in over USB drives a drum's FM as another drum would, FM.AMT how far.
 - **The audio pop-up is one page**: what is set once and left is under **MORE**, and HI5's own rows say what they do.
 - **USB audio** (BrickIO 0.9.11): with the buffer on AUTO, unplugging no longer makes it longer; an interface that stops

@@ -40,7 +40,7 @@ static int cc_last_slot = -1, cc_last_kit = -1;
 
 static int cc_scale(int v, int lo, int hi) { return lo + ((hi - lo) * v + 63) / 127; }
 
-/* a program change is A on a slot or a kit of the SONG page: 1-8 the pattern slots, 9-16 the kits. The rest are
+/* a program change is A on a slot or a kit of the SONG page: 1-8 the pattern slots, 9-40 the kits. The rest are
  * for something else on the cable. */
 static int midi_program(int n)
 {
@@ -143,7 +143,7 @@ int ui_midi_cc(int ch, int cc, int v)
         break;
     }
     case CCK_KIT: {
-        int i = v * NKIT / 128;
+        int i = v * KIT_ROW / 128; /* the first eight, as before there were more: program changes reach them all */
         if (i != cc_last_kit && song.kit_used[i]) {
             kit_load(i);
             say("LOADED KIT %s", kit_label(i));
