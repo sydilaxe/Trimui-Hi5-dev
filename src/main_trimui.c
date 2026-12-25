@@ -176,7 +176,7 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     int vin_on[MCR_NV] = {0};
     if (rt->per_voice && have_input)
         mcr_inputs(rt, in, in_ch, frames, mc_vin, vin_on);
-    if (have_input) /* the IN CH pair: ROUTE's, and FM.BY's INPUT */
+    if (have_input) /* the IN CH pair: INPUT TO's, and FM.BY's INPUT */
         have_input = mcr_main_input(&pl, in, in_ch, frames, mc_stereo_in);
     float *out = mc_mix;
     static int16_t s16[2 * 512]; /* for the log's click check and the Brick Pro's level bar */

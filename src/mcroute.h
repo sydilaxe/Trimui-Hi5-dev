@@ -8,7 +8,7 @@
  * setup's, kept in routing.txt (uar_save); the first one, "multichannel=" / "leave_mix=", is read into it once.
  *
  * The inputs stay the song's: with every lane in the main mix (MIX ONLY), the pop-up's IN CH pair into the
- * FM voices as before (ROUTE, TARGET, DEPTH); with any lane on an output of its own, each FM voice takes its own
+ * FM voices as before (INPUT TO, MODULATES, DEPTH); with any lane on an output of its own, each FM voice takes its own
  * modulator (Song.in_src): off, an input's mono channel 1-8 or pair 1-2 ... 7-8, or another voice. That is what
  * MULTICHANNEL on did.
  *

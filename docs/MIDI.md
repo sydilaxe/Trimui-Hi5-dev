@@ -56,7 +56,7 @@ the setting's whole range; an on / off setting is on from 64. The modulation whe
 14-24 (then 31, 118, 119, 3, 9 and 80-83 on an FM voice) are its params in the order of its page, so their meaning depends on the voice. The CC numbers are ones MIDI
 leaves free, in blocks: 14-31 the voice, 85-90 the tempo and bus, 102-113 the voice's cells, 114-115 the pattern
 slot and kit (each saved slot or kit a knob passes is loaded), 116-117 where the audio input goes in the FM voices
-and how deep (the audio pop-up's ROUTE and DEPTH). CC 69 is a pedal or pad held for a fill.
+and how deep (the audio pop-up's INPUT TO and DEPTH). CC 69 is a pedal or pad held for a fill.
 
 <!-- cc table -->
 | CC | Setting | Range |
@@ -109,7 +109,7 @@ and how deep (the audio pop-up's ROUTE and DEPTH). CC 69 is a pedal or pad held 
 | 113 | Voice GLITCH cell ROTATE | 0 to its steps - 1 |
 | 114 | Pattern SLOT | 0-15 A, 16-31 B ... 112-127 H (saved slots) |
 | 115 | KIT | 0-15 1, 16-31 2 ... 112-127 8 (saved kits) |
-| 116 | Audio input ROUTE | 0-21 OFF, 22-42 ALL FM, 43-63 SUB, 64-85 KICK, 86-106 SNARE, 107-127 PERC |
+| 116 | Audio INPUT TO | 0-21 OFF, 22-42 ALL FM, 43-63 SUB, 64-85 KICK, 86-106 SNARE, 107-127 PERC |
 | 117 | Audio input DEPTH | 0 to 100 |
 | 69 | FILL, while it is on | 0-63 off, 64-127 on |
 <!-- end cc table -->

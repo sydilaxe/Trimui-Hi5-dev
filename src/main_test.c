@@ -616,38 +616,43 @@ static int test_multichannel(const char *out)
     int old = song_load(path) && song.in_route == IN_SNARE && !song.in_src[V_KICK] && song.in_vdepth[V_KICK] == 40 &&
               song.in_vtarget[V_KICK] == INT_CARRIER;
 
-    /* the rows: ROUTING first (the page's preset; A opens it); a lane on an output of its own puts each FM
-     * voice's IN and MOD in ROUTE's place */
+    /* the rows: a lane on an output of its own puts a row for each FM voice in INPUT TO's place */
     song_default();
     mcr_default(&mcr_routing);
     int nr;
     const UapRow *ir = ui_input_rows(&nr);
     char v[80];
-    ir[0].value(v, sizeof v, ir[0].ud);
-    int rows = nr == 6 && !strcmp(ir[0].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
-    ir[0].adjust(+1, ir[0].ud);
+    ir[4].value(v, sizeof v, ir[4].ud);
+    int rows = nr == 6 && !strcmp(ir[4].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
+    ir[4].adjust(+1, ir[4].ud);
     ir = ui_input_rows(&nr);
-    rows &= uar_page_which(&mcr_page) == MCR_P_STEMS && nr == 11 && !strcmp(ir[10].label, "RECORD") && !strcmp(ir[1].label, "SUB IN") &&
-            !strcmp(ir[2].label, "SUB MOD") && !strcmp(ir[8].label, "PERC MOD") && !strcmp(ir[9].label, "GAIN");
-    ir[3].press(ir[3].ud);      /* KICK IN: OFF -> IN 1-2 */
-    ir[1].adjust(-1, ir[1].ud); /* SUB IN: OFF -> PERC (the last) */
-    ir[5].adjust(-1, ir[5].ud), ir[5].adjust(-1, ir[5].ud), ir[5].adjust(-1, ir[5].ud), ir[5].adjust(-1, ir[5].ud),
-        ir[5].adjust(-1, ir[5].ud); /* SNARE IN: OFF -> back past the voices to IN 7-8 */
-    ir[4].press(ir[4].ud), ir[4].adjust(+1, ir[4].ud); /* KICK MOD: CARRIER -> MODULATOR, 40 -> 45 */
+    rows &= uar_page_which(&mcr_page) == MCR_P_STEMS && nr == 7 && !strcmp(ir[0].label, "SUB") && !strcmp(ir[3].label, "PERC") &&
+            !strcmp(ir[4].label, "INPUT GAIN") && !strcmp(ir[5].label, "ROUTING") && !strcmp(ir[6].label, "RECORD");
+    ir[1].press(ir[1].ud);      /* KICK: OFF -> IN 1-2 */
+    ir[0].adjust(-1, ir[0].ud); /* SUB: OFF -> PERC (the last) */
+    for (int i = 0; i < 5; i++)
+        ir[2].adjust(-1, ir[2].ud); /* SNARE: OFF -> back past the voices to IN 7-8 */
+    ir[1].value(v, sizeof v, ir[1].ud);
+    rows &= !strcmp(v, "[IN 1-2] > CARRIER 40");
+    ir[1].press(ir[1].ud), ir[1].adjust(+1, ir[1].ud); /* KICK: on to the target, CARRIER -> MODULATOR */
+    ir[1].press(ir[1].ud), ir[1].adjust(+1, ir[1].ud); /* and the depth, 40 -> 45 */
     rows &= song.in_src[V_KICK] == MCR_SRC_PAIR1 && song.in_src[V_SUB] == INSRC_VOICE + 3 &&
             song.in_src[V_SNARE] == MCR_SRC_PAIR1 + 3 && song.in_vtarget[V_KICK] == INT_MODULATOR && song.in_vdepth[V_KICK] == 45;
     ui_set_channels(2, 2);
-    ir[5].value(v, sizeof v, ir[5].ud);
-    rows &= !strcmp(v, "IN 7-8: NOT ON THIS INTERFACE");
+    ir[2].value(v, sizeof v, ir[2].ud);
+    rows &= !strcmp(v, "IN 7-8: NOT HERE > CARRIER [40]");
+    ir[0].value(v, sizeof v, ir[0].ud);
+    rows &= !strcmp(v, "FM FROM PERC > CARRIER [40]");
     ir[1].value(v, sizeof v, ir[1].ud);
-    rows &= !strcmp(v, "FM FROM PERC");
-    ir[4].value(v, sizeof v, ir[4].ud);
-    rows &= !strcmp(v, "MODULATOR 45");
+    rows &= !strcmp(v, "IN 1-2 > MODULATOR [45]");
+    ir[3].adjust(+1, ir[3].ud); /* PERC, OFF: left / right change its source, wherever the brackets were */
+    ir[3].value(v, sizeof v, ir[3].ud);
+    rows &= !strcmp(v, "[IN 1] > CARRIER 40");
     ui_set_channels(8, 8);
-    ir[5].value(v, sizeof v, ir[5].ud);
-    rows &= !strcmp(v, "IN 7-8");
+    ir[2].value(v, sizeof v, ir[2].ud);
+    rows &= !strcmp(v, "[IN 7-8] > CARRIER 40");
     uap_opened = -1;
-    ir[0].press(ir[0].ud); /* A: the pop-up closes, the page opens */
+    ir[5].press(ir[5].ud); /* A: the pop-up closes, the page opens */
     rows &= uap_opened == 0 && uar_page_is_open(&mcr_page);
     { /* the page as main_trimui.c's pop_draw draws it: STEMS, the reverb's output the clock in MONO + CLOCK */
         static uint32_t pfb[SCREEN_W * SCREEN_H];
@@ -663,9 +668,9 @@ static int test_multichannel(const char *out)
     }
     uar_page_button(&mcr_page, UAP_B);
     rows &= !uar_page_is_open(&mcr_page);
-    ir[0].adjust(-1, ir[0].ud);
+    ir[5].adjust(-1, ir[5].ud);
     ir = ui_input_rows(&nr);
-    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 6 && !strcmp(ir[1].label, "ROUTE");
+    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 6 && !strcmp(ir[0].label, "INPUT TO");
     ui_set_channels(2, 2);
     song_default();
     printf("multichannel saved: kept %d, a v0.0.12 save loads with them off %d; routing rows %d\n", kept, old, rows);
@@ -766,7 +771,7 @@ static void test_audio_input(const char *out, uint32_t *fb)
 
     /* brickio's pop-up: R2 + SELECT opens and closes it on any page (without
      * brickio it only says so); the punch-in FX let go while it is up; the
-     * input's rows (its app rows) change the input, A on ROUTE off / every FM voice */
+     * input's rows (its app rows) change the input, A on INPUT TO off / every FM voice */
     song_default();
     ui_set_page(PAGE_FX);
     int sweep = song.sweep_rate;
@@ -784,22 +789,22 @@ static void test_audio_input(const char *out, uint32_t *fb)
     ui_button(BTN_R2, 0);
     int closed = !fake_open && fake_toggles == 2 && song.sweep_rate == sweep && !memcmp(&c0, &song.cell[0][0], sizeof c0);
     int nr;
-    const UapRow *ir = ui_input_rows(&nr); /* ROUTING (MIX ONLY), ROUTE, TARGET, DEPTH, GAIN, RECORD */
-    ir[1].adjust(+1, ir[1].ud); /* ROUTE: OFF -> ALL FM */
-    ir[2].adjust(+1, ir[2].ud); /* TARGET: CARRIER -> MODULATOR */
-    ir[3].adjust(+1, ir[3].ud), ir[3].adjust(+1, ir[3].ud); /* DEPTH 40 -> 50 */
-    int routed = nr == 6 && !strcmp(ir[0].label, "ROUTING") && song.in_route == IN_ALL &&
+    const UapRow *ir = ui_input_rows(&nr); /* INPUT TO, MODULATES, DEPTH, INPUT GAIN, ROUTING, RECORD */
+    ir[0].adjust(+1, ir[0].ud); /* INPUT TO: OFF -> ALL FM */
+    ir[1].adjust(+1, ir[1].ud); /* MODULATES: CARRIER -> MODULATOR */
+    ir[2].adjust(+1, ir[2].ud), ir[2].adjust(+1, ir[2].ud); /* DEPTH 40 -> 50 */
+    int routed = nr == 6 && !strcmp(ir[4].label, "ROUTING") && song.in_route == IN_ALL &&
                  song.in_target == INT_MODULATOR && song.in_depth == 50;
-    ir[1].press(ir[1].ud);
+    ir[0].press(ir[0].ud);
     int off = song.in_route == IN_OFF;
-    ir[1].press(ir[1].ud);
+    ir[0].press(ir[0].ud);
     routed &= off && song.in_route == IN_ALL;
     live.in_meter = 0.5f;
     ui_tick(10);
     char v[64];
-    ir[4].value(v, sizeof v, ir[4].ud);
+    ir[3].value(v, sizeof v, ir[3].ud);
     int level = !strcmp(v, "+0 DB   LEVEL -6 DB");
-    ir[1].value(v, sizeof v, ir[1].ud);
+    ir[0].value(v, sizeof v, ir[0].ud);
     level &= !strcmp(v, in_route_name(IN_ALL));
     printf("audio page: brickio's pop-up, R2+SELECT opens it %d, closes it %d, punch-in let go %d, without brickio "
            "nothing %d, input rows %d, level shown %d\n",

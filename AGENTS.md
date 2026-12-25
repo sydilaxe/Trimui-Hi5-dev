@@ -66,6 +66,8 @@ Where the code comes from:
   `engine_tap_read` rings and nothing it does is heard.
 - The Wi-Fi sync and the audio clock are brickio's (`lib/brickio/sync.c`, `aclock.c`), as in the sibling apps: a
   change goes into brickio and is synced. `hi5_sync` in `src/hi5midi.c` is what the sync sees of the engine.
+- The pop-up is one page: HI5 has 7 rows at most there, and no more fit beside brickio's (`uapanel.h`). A row set once and
+  left belongs under brickio's MORE.
 - The audio settings are brickio's shared pop-up (`lib/brickio/uapanel.c`), as in Columbia Street:
   `main_trimui.c` passes it MENU and the buttons while it is up and draws it over the page; `ui.c`
   keeps only R2 + SELECT (through `ui_set_audio_popup`) and the ROUTING and input-into-FM rows it hands
