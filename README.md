@@ -106,6 +106,8 @@ These work on every page:
 | L2 (hold) | Tempo-synced resonant filter sweep |
 | R2, then L2 (hold) | **FILL**: the beat fills in for as long as you hold L2 (see [Fill](#fill)) |
 | L2 + START while it plays (L3 on the Brick Pro) | **REMIX**: the beat played another way to the end of the bar; hold it to go on (see [Remix](#remix)) |
+| **F1** | **Saves the pattern** to the next open slot (A-X), its mutes with it |
+| **F2** | **Saves the sounds** to the next open kit, as you hear them on PLAY too (see [Keeping a sound](#keeping-a-sound)) |
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
 | R2 + d-pad | Play the punch-in FX in slots 1-4 (up, down, left, right) |
 | R2 + X | Tap tempo |
@@ -166,10 +168,13 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   selects, X / B are + / - (hold them to keep going, faster the longer you hold), Y rolls the dice on the selected
   setting and A plays the voice. **R2 + A / R2 + B** load the voice's next / previous ready-made sound wherever the
   cursor is.
+  - **Hold A and press Y** to roll every setting of the drum at once, in any view, the ones on the second screen too. A + Y again
+    is another one, R2 + L1 brings back the one before. The other drums and the drum's MOTION stay. Grains and FM.BY come out OFF two times in three.
   - **R2 + Y** goes round three views: these eight, every setting, and [MOTION](#motion). The FM voices have TUNE, RATIO, INDEX, DECAY, SWEEP, FEEDBK, NOISE
     (DRIVE on SUB), STUTTR and GLITCH, then, on a second screen as you go down, ALGO, RATIO2, C.WAVE, M.WAVE, M.DEC, MICRO, CLICK, SNAP, FM.BY, FM.AMT and SCAN (see
     [The FM voices](#the-fm-voices)). The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT, RESO and SHINE. In the simple
     view BRIGHT is INDEX, LENGTH is DECAY, GRAINS is MICRO, KEYS is CLICK and CHAOS is GLITCH.
+    GRAINS at OFF is no grains, also with a MOTION on it (only a MORPH to a kit that has them brings them in), and with CHAOS at 0 the GLCH row's hits are plain ones.
 - **FX** sets up the four R2 slots. Each slot has a type, two parameters and a mix. The
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
@@ -254,6 +259,7 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     shape go out through the flower and all of it turns into the shape for a moment. Found again it goes deeper, three times at
     most: its symbol gets a heart, then a larger one. The timbres have no names, only their symbols: those you have are at
     the top right, in the colour of the drum that has one on, the secret pairs under them. **SELECT** goes between your timbres and the plain drums.
+    **A timbre sounds while you play or hold its drum.** What the beat plays by itself keeps the sounds you set on SYNTH.
 
     | Symbol | The core and the grains | With it |
     |---|---|---|
@@ -282,8 +288,23 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     play it back. Answered, it grows by a hit, up to six, and then a new one begins. If not, it is simply played again, and
     rings of light show where its hits fall. A hit that stutters is answered with one tap. There is no score and nothing to lose. R2 + A again, a
     page away, or three bars left alone, and it is the beat as it was.
+  - **PLAY lies on top of the song.** Patterns, kits, chains and MORPH go on under it, and a timbre only fills in what the drum's own
+    sound leaves off: its algorithm, waves, grains and keys stay where they are set, so a kit change is heard through it.
   - Let go and the beat is as it was: the song is never changed. The level, the timbres and the pairs are kept in `hi5.sav.play`.
   - **MIDI**: notes and pads play the drums here as the buttons do, held ones roll (docs/MIDI.md).
+
+### Keeping a sound
+
+**F1** saves the pattern to the next open slot and **F2** the sounds to the next open kit, from any page, without touching what plays. The
+screen says which one it was. When all 24 are full it says it can't save, and nothing is written over. R2 + L1 takes back one you didn't mean.
+
+When PLAY takes a drum somewhere you like, press **F2** while you still hold it: the kit gets all the sounds there are, and that drum as you hear
+it: its timbre, BEND, DUST or HOLLOW if they are held, and how deep the hold has gone. With no drum held it is all five. The beat itself stays
+as it was: load the kit on SONG to hear it there.
+
+- It is a kit like any other: name it on SONG (Y), put it in the chain, or MORPH to it. The third sound of a secret pair and the rolls aren't part of it.
+- On SYNTH a kept timbre shows as its symbol over the drum, and its settings are the drum's own there: GRAINS, KEYS and the rest are yours to
+  change. **GRAINS at OFF takes the timbre off** (LOOP at OFF for the hat), and so do another SOUND or **A held + X**.
 
 ### Sounds of your own
 
@@ -427,7 +448,7 @@ While HI5 runs on the Brick Pro it drives the lights one by one:
 | right stick's ring | Points where the right stick is pushed, in the colour of the FX it plays (REPEAT orange, TAPESTOP red, REVERSE violet, CRUSH amber, GATE green, DELAY blue, GRAIN pink) |
 | top bar | A stereo level meter of the output, from the centre out: the left channel to the left, the right to the right, green rising to amber and red near full scale |
 | under L1, L2, R1, R2 | The beat while playing: a flash each quarter note, orange on the bar's first |
-| F1, F2 | Dark |
+| F1, F2 | Dark (the buttons save the pattern and the sounds) |
 
 When HI5 closes, the lights go back to how they were (colours, effects, brightness). Settings
 in `launch.sh`: `HI5_LEDS=0` leaves the lights alone, `HI5_LED_BAR=0` keeps the top bar dark,
@@ -629,7 +650,7 @@ sound is made in 512-frame buffers (about 11 ms, half the Miyoo's delay). Memory
 so the sound never waits for a page to be read back in; the screen runs below it at 30
 frames a second, and the buttons are read every few milliseconds. If you hear crackles, set
 `HI5_BUFFER=1024` (or a bigger BUFFER on the audio pop-up). `HI5_RATE=44100` does a little less work. `HI5_ROTATE=180` turns the picture and
-`HI5_JOYMAP=A=1,B=0,...` renumbers the buttons (also `L2`, `R2`, `L3`, `R3`, `HOME`), for a firmware that
+`HI5_JOYMAP=A=1,B=0,...` renumbers the buttons (also `L2`, `R2`, `L3`, `R3`, `HOME`, `F1`, `F2`), for a firmware that
 differs. The Brick's side switch is read from GPIO 243; `HI5_SWITCH=0` leaves it alone.
 
 ## Logs and tuning

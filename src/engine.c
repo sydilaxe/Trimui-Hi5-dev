@@ -29,7 +29,8 @@
 #define SONG_MAGIC_V17 0x48493511u /* no lane rates, eight kits, no sounds of one's own */
 #define SONG_MAGIC_V18 0x48493512u /* test builds only: eight pattern slots, the kit chain with a switch of its own */
 #define SONG_MAGIC_V19 0x48493513u /* test builds only: 16 pattern slots, and 32 kits as V18 had */
-#define SONG_MAGIC 0x48493514u
+#define SONG_MAGIC_V20 0x48493514u /* no timbres kept with the sounds */
+#define SONG_MAGIC 0x48493515u
 _Static_assert(SONG_V17_SIZE % 4 == 0, "an older save ends where the rates begin");
 #define TWO_PI 6.28318531f
 
@@ -245,6 +246,7 @@ void fm_sound_load(int v, int i)
         own &= memcmp(song.mv[v], fm_moves[v][k], sizeof none) != 0;
     if (!own)
         memcpy(song.mv[v], i < NSOUND_STILL ? none : fm_moves[v][i - NSOUND_STILL], sizeof none);
+    song.wear[v] = song.deep[v] = 0;
     live.cur_kit = -1; /* the sound is no longer the kit's */
 }
 
@@ -297,6 +299,7 @@ void my_load(int v, int i)
     if (i < 0 || i >= my_count(v))
         return;
     const MySound *m = &song.my[v][i];
+    song.wear[v] = song.deep[v] = 0;
     memcpy(song.param[v], m->param, sizeof m->param);
     if (v == V_HAT)
         memcpy(song.hat_x, m->x, sizeof song.hat_x);
@@ -795,6 +798,7 @@ typedef struct {
     float jr_held;
     int weave, g_n;             /* the PLAY page's timbre (from 1): how its core and its grains drive each other; the grains so far */
     float wd, g_fb, g_sw, g_gate, g_hold; /* its depth; what a grain adds to the feedback, to the resonance; its holes; its noise */
+    int hand_w, hand_j;         /* the hit has PLAY's timbre, or was held deep there (let_go) */
     int link, g_tick, g_seen;   /* live.link, kept till ld has run out; grains begun; the other one's when it was last looked at */
     float ld, ld_pk;            /* how deep the link is now; the other one's level, lately */
     int whole;                  /* SUB: MICRO leaves the low end running */
@@ -1065,9 +1069,13 @@ static void timb_sound(int v, int id, int k, int *P, int *X)
         P[H_LOOP] = loop[id], P[P_DECAY] += 3 + t[id].dec * (k + 1) / 4;
         return;
     }
-    X[FX_ALGO] = t[id].algo, X[FX_RATIO2] = t[id].r2, X[FX_MICRO] = t[id].micro + k - 1;
-    X[FX_CWAVE] = t[id].cw, X[FX_MWAVE] = t[id].mw, X[FX_MDEC] = t[id].mdec;
-    X[FX_CLICK] = id == 3 ? 40 + 20 * k : 0;
+    /* on top of the song's sound, not in its place: what the voice has set stays, the timbre fills in what is off */
+    if (X[FX_ALGO] == ALG_2OP)
+        X[FX_ALGO] = t[id].algo, X[FX_RATIO2] = t[id].r2;
+    X[FX_MICRO] = X[FX_MICRO] ? X[FX_MICRO] : t[id].micro + k - 1;
+    X[FX_CWAVE] = X[FX_CWAVE] ? X[FX_CWAVE] : t[id].cw, X[FX_MWAVE] = X[FX_MWAVE] ? X[FX_MWAVE] : t[id].mw;
+    X[FX_MDEC] += t[id].mdec;
+    X[FX_CLICK] = id == 3 && X[FX_CLICK] < 40 + 20 * k ? 40 + 20 * k : X[FX_CLICK];
     P[P_INDEX] += t[id].index, P[P_FEEDBK] += t[id].fb, P[P_DECAY] += t[id].dec * (k + 1) / 4;
 }
 
@@ -1154,10 +1162,10 @@ static void tex_sound(int v, int tex, int *P, int *X)
 }
 
 /* and its sound mutators, before them */
-static void perf_sound(int v, int *P, int *X)
+static void perf_sound(int v, int worn, int *P, int *X)
 {
-    if (live.worn[v])
-        timb_sound(v, ((live.worn[v] & 255) - 1) % NTIMB, clampi(live.worn[v] >> 8, 1, 3), P, X);
+    if (worn && (worn & 255) != (wear_now(v) & 255)) /* (else its settings are the drum's already) */
+        timb_sound(v, ((worn & 255) - 1) % NTIMB, clampi(worn >> 8, 1, 3), P, X);
     int on = live.perf;
     if (v == V_HAT) {
         if (on & 1 << PF_SWAP && nsamples > 0)
@@ -1320,6 +1328,8 @@ static float move_hit(int v, int *P, int *E)
         int lo = param_def(v, p)->min, hi = param_dice_max(v, p), *q = p < NPARAM ? &P[p] : &E[p - NPARAM];
         if (*q > hi) /* FM.BY on the INPUT stays there */
             continue;
+        if (v != V_HAT && !*q && (p == NPARAM + FX_MICRO || p == NPARAM + FX_BY))
+            continue; /* OFF is off: only the MORPH's kit brings them in */
         *q = clampi(*q + (int)lrintf(x * (float)(lo < 0 ? hi : hi - lo)), lo, hi);
     }
     return pan;
@@ -1400,6 +1410,24 @@ static void move_tick(void)
     }
 }
 
+/* a timbre kept, as live.worn has it: heard while the grains it works with are on */
+static int wear_of(int v, int w, const int *P, const int *X)
+{
+    return (w & 15) && (v == V_HAT ? P[H_LOOP] < 100 : X[FX_MICRO] > 0) ? (w & 15) | w >> 4 << 8 : 0;
+}
+int wear_now(int v) { return wear_of(v, song.wear[v], song.param[v], v == V_HAT ? NULL : song.fm_x[v]); }
+void wear_off(int v) { song.wear[v] = song.deep[v] = 0; }
+
+/* a drum held on PLAY and let go, or any there as the page is left: its last hit dies away no slower than the drum's own */
+static void let_go(int v)
+{
+    Voice *o = &vox[v];
+    if ((!o->hand_j || live.tex_drums >> v & 1) && (!o->hand_w || live.worn[v]))
+        return;
+    o->hand_w = o->hand_j = 0;
+    o->envk = fminf(o->envk, expf(-4.6f / (decay_seconds(v, song.param[v][P_DECAY]) * sr)));
+}
+
 static void voice_trigger(int v, int flags, float vel, int from_ratchet, const StepLock *lk)
 {
     Voice *o = &vox[v];
@@ -1407,12 +1435,10 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     int pp[NPARAM], px[NFMX];
     o->journey = live.journey[v];
     o->g_tick++;
-    int weave = live.worn[v] & 255;
-    if (weave != o->weave)
-        memset(weave_buf[v], 0, sizeof weave_buf[v]), o->weave = weave;
-    o->wd = 0.25f * (1 + clampi(live.worn[v] >> 8, 1, 3)); /* 0.5, 0.75, 1 by its rank */
+    /* a timbre is the hand's: what the beat plays by itself is the song's own sound, as SYNTH has it */
+    int worn = flags & TRIG_HAND || live.tex_drums >> v & 1 ? live.worn[v] : 0;
     const int *HX = song.hat_x;
-    int moved = move_on(v), perf = live.perf >> PF_KEYS || live.worn[v], hx[NHATX];
+    int moved = move_on(v), perf = live.perf >> PF_KEYS || worn, hx[NHATX];
     float mpan = 0.f;
     if (moved || perf) {
         memcpy(pp, P, sizeof pp);
@@ -1421,11 +1447,22 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
         if (moved)
             memcpy(hx, HX, sizeof hx), HX = hx, mpan = move_hit(v, pp, v == V_HAT ? hx : px);
         if (perf)
-            perf_sound(v, pp, px);
+            perf_sound(v, worn, pp, px);
         P = pp, X = px;
     }
+    o->hand_w = worn != 0, o->hand_j = o->journey != 0;
+    int there = mv_morph[v] >= 0.5f && kit_there(); /* past half way to the morph's kit, that one's */
+    if (!worn)
+        worn = wear_of(v, there ? song.kit_wear[song.morph_to - 1][v] : song.wear[v], P, X);
+    if (!o->journey)
+        o->journey = there ? song.kit_deep[song.morph_to - 1][v] : song.deep[v];
+    int weave = worn & 255;
+    if (weave != o->weave)
+        memset(weave_buf[v], 0, sizeof weave_buf[v]), o->weave = weave;
+    o->wd = 0.25f * (1 + clampi(worn >> 8, 1, 3)); /* 0.5, 0.75, 1 by its rank */
     float g = P[P_GLITCH] / 100.f;
-    int glitch = flags & TRIG_GLITCH;
+    int glitch = g > 0.f ? flags & TRIG_GLITCH : 0; /* (GLITCH at 0: the row's hits are plain ones) */
+    live.hit_grains[v] = X && v != V_HAT && X[FX_MICRO] > 0;
     if (!from_ratchet)
         o->semi = lk && lk->pitch ? lk->pitch - LOCK_PITCH0 : 0;
 
@@ -1481,7 +1518,7 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
         live.row_count[v][ROW_HIT]++;
     if (flags & TRIG_STUT || from_ratchet)
         live.row_count[v][ROW_STUT]++;
-    if (glitch)
+    if (flags & TRIG_GLITCH)
         live.row_count[v][ROW_GLITCH]++;
 }
 
@@ -1989,6 +2026,8 @@ static float body_tick(void)
     float both = 0.7f * (body.sa + body.sb); /* as loud as the two are */
     float to = fminf(1.f, 5.f * sqrtf(body.sa * body.sb)) * fminf(1.f, both * both) * fminf(1.f, 1.5f * both) * body.depth;
     body.env += (to - body.env) * (to > body.env ? t[id].up : t[id].down);
+    if (!on) /* let go: gone within a second and a half, however long it would ring */
+        body.env *= 0.9999f;
     if (live.bond && !on) /* another pair has locked: make way */
         body.env *= 0.998f;
     if (!on && body.env < 2e-4f) {
@@ -2183,9 +2222,45 @@ void kit_save(int i)
     memcpy(song.kit_drive[i], song.drive, sizeof song.drive);
     memcpy(song.kit_send[i], song.send, sizeof song.send);
     memcpy(song.kit_mv[i], song.mv, sizeof song.mv);
+    memcpy(song.kit_wear[i], song.wear, sizeof song.wear), memcpy(song.kit_deep[i], song.deep, sizeof song.deep);
     song.kit_master_drive[i] = song.master_drive;
     song.kit_used[i] = 1;
     live.cur_kit = i;
+}
+
+void sounds_copy(Song *to, const Song *from)
+{
+#define C(f) memcpy(&to->f, &from->f, sizeof to->f)
+    C(param), C(hat_x), C(fm_x), C(vol), C(pan), C(drive), C(send), C(mv), C(wear), C(deep), C(master_drive);
+#undef C
+}
+
+int kit_keep(void)
+{
+    static Song was; /* (under the lock) */
+    int i = 0, kit = live.cur_kit;
+    while (i < NKIT && song.kit_used[i])
+        i++;
+    if (i == NKIT)
+        return -1;
+    sounds_copy(&was, &song);
+    for (int v = 0; v < NV; v++) {
+        if (live.tex_drums && !(live.tex_drums >> v & 1))
+            continue;
+        int *P = song.param[v], none[NFMX] = {0}, *X = v == V_HAT ? none : song.fm_x[v], w = live.worn[v];
+        if (w || live.perf >> PF_KEYS)
+            perf_sound(v, w, P, X);
+        if (w)
+            song.wear[v] = (uint8_t)((w & 15) | clampi(w >> 8, 1, 3) << 4);
+        if (live.journey[v])
+            song.deep[v] = (uint8_t)live.journey[v];
+    }
+    memset(song.kit_name[i], 0, sizeof song.kit_name[i]);
+    kit_save(i);
+    int same = !memcmp(song.param, was.param, sizeof was.param) && !memcmp(song.fm_x, was.fm_x, sizeof was.fm_x)
+               && !memcmp(song.wear, was.wear, sizeof was.wear) && !memcmp(song.deep, was.deep, sizeof was.deep);
+    sounds_copy(&song, &was), live.cur_kit = same ? i : kit; /* (the song's own sounds: they are this kit's now) */
+    return i;
 }
 
 void kit_load(int i)
@@ -2200,6 +2275,7 @@ void kit_load(int i)
     memcpy(song.drive, song.kit_drive[i], sizeof song.drive);
     memcpy(song.send, song.kit_send[i], sizeof song.send);
     memcpy(song.mv, song.kit_mv[i], sizeof song.mv);
+    memcpy(song.wear, song.kit_wear[i], sizeof song.wear), memcpy(song.deep, song.kit_deep[i], sizeof song.deep);
     song.master_drive = song.kit_master_drive[i];
     live.cur_kit = i;
 }
@@ -2211,6 +2287,7 @@ void kit_clear(int i)
     memset(song.kit_param[i], 0, sizeof song.kit_param[i]);
     memset(song.kit_fm_x[i], 0, sizeof song.kit_fm_x[i]);
     memset(song.kit_mv[i], 0, sizeof song.kit_mv[i]);
+    memset(song.kit_wear[i], 0, sizeof song.kit_wear[i]), memset(song.kit_deep[i], 0, sizeof song.kit_deep[i]);
     if (live.cur_kit == i)
         live.cur_kit = -1;
 }
@@ -2472,7 +2549,7 @@ static void pin_play(void)
 {
     for (int v = 0; v < NV; v++)
         if (live.pin_vel[v] > 0.f) {
-            voice_trigger(v, TRIG_HIT, live.pin_vel[v], 0, NULL);
+            voice_trigger(v, TRIG_HIT | TRIG_HAND, live.pin_vel[v], 0, NULL);
             live.pin_vel[v] = 0.f;
         }
 }
@@ -2899,11 +2976,11 @@ void engine_set_playing(int on)
     }
 }
 
-void engine_audition(int v) { voice_trigger(v, TRIG_HIT, 1.f, 0, NULL); }
+void engine_audition(int v) { voice_trigger(v, TRIG_HIT | TRIG_HAND, 1.f, 0, NULL); }
 void engine_trigger(int v, float vel)
 {
     if (v >= 0 && v < NV && vel > 0.f)
-        voice_trigger(v, TRIG_HIT, vel > 1.f ? 1.f : vel, 0, NULL);
+        voice_trigger(v, TRIG_HIT | TRIG_HAND, vel > 1.f ? 1.f : vel, 0, NULL);
 }
 
 /* ---- MIDI's hits, each on its own frame: queued by the MIDI reader with the time they came in (one writer),
@@ -3345,6 +3422,8 @@ static inline void seq_tick(Render *rn)
     if (--mv_ctl <= 0) {
         mv_ctl = MOVE_CTL;
         move_tick();
+        for (int v = 0; v < NV; v++)
+            let_go(v);
         for (int v = 0; v < NV; v++)
             if (rn->moving[v])
                 rn->vsend[v] = fmaxf(0.f, fminf(100.f, mixed(v, song.send, song.kit_send) + move_add(v, TG_SEND))) / 100.f;
@@ -4044,6 +4123,13 @@ void song_fit(Song *x)
         x->kchain_bars[i] = clampi(x->kchain_bars[i], 1, CHAIN_REP);
     }
     x->song_mode = !!x->song_mode;
+    for (int k = -1; k < NKIT; k++)
+        for (int v = 0; v < NV; v++) {
+            uint8_t *w = k < 0 ? &x->wear[v] : &x->kit_wear[k][v], *d = k < 0 ? &x->deep[v] : &x->kit_deep[k][v];
+            *w = (*w & 15) < 1 || (*w & 15) > NTIMB ? 0 : (uint8_t)((*w & 15) | clampi(*w >> 4, 1, 3) << 4);
+            *d = (uint8_t)clampi(*d, 0, 4);
+        }
+    memset(x->wear_pad, 0, sizeof x->wear_pad);
     memset(x->kchain_pad, 0, sizeof x->kchain_pad);
     x->name[SONG_NAME - 1] = 0;
     if (strchr(x->name, '/') || x->name[0] == '.') /* (it is a file's name) */
@@ -4167,6 +4253,8 @@ int song_take(const void *data, size_t got)
     }
     else if (got == SONG_V19A_SIZE && s.magic == SONG_MAGIC_V19)
         fill_defaults(&s, SONG_V19A_SIZE);
+    else if (got == SONG_V20_SIZE && s.magic == SONG_MAGIC_V20)
+        fill_defaults(&s, SONG_V20_SIZE);
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
     song_fit(&s);

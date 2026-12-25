@@ -247,6 +247,20 @@ void ui_tap_tempo(void)
     ui_unlock();
 }
 
+/* every setting of a drum at random (its modulators stay) */
+static void dice_voice(int v)
+{
+    for (int p = 0; p < nparam(v); p++) {
+        int lo = param_def(v, p)->min, hi = param_dice_max(v, p), x = lo + rand() % (hi - lo + 1);
+        /* grains, and another drum's sound in this one, about one time in three: not under everything */
+        if (v != V_HAT && (p == NPARAM + FX_MICRO || p == NPARAM + FX_BY) && rand() % 3)
+            x = 0;
+        *param_ptr(v, p) = x;
+    }
+    wear_off(v);
+    live.cur_kit = -1; /* the sound is no longer the kit's */
+}
+
 void ui_randomize_sounds(void)
 {
     if (upd_open)
@@ -254,15 +268,39 @@ void ui_randomize_sounds(void)
     ui_lock();
     hand_begin();
     for (int v = 0; v < NV; v++)
-        for (int p = 0; p < nparam(v); p++) {
-            int lo = param_def(v, p)->min, hi = param_dice_max(v, p);
-            *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
-        }
-    live.cur_kit = -1; /* the sounds are no longer the kit's */
+        dice_voice(v);
     hand_end(0, PAGE_SYNTH, now_ms);
     changed = 1;
     ui_unlock();
     say("SOUNDS RANDOMIZED   R2+L1:UNDO");
+}
+
+/* F1 saves the pattern to the next open slot, its mutes with it; F2 the sounds to the next open kit, as they are heard: with
+ * PLAY's on the drums under the hands (kit_keep). Neither changes what plays */
+void ui_keep(int kit)
+{
+    if (upd_open || np_is_open())
+        return;
+    ui_lock();
+    hand_begin();
+    int i = kit ? kit_keep() : 0;
+    if (!kit) {
+        while (i < NSLOT && song.slot_used[i])
+            i++;
+        if (i < NSLOT)
+            slot_save(i);
+        else
+            i = -1;
+    }
+    changed |= i >= 0;
+    hand_end(0, PAGE_SONG, now_ms);
+    ui_unlock();
+    if (i < 0)
+        say(kit ? "CAN'T SAVE: ALL %d KITS ARE FULL" : "CAN'T SAVE: ALL %d PATTERNS ARE FULL", kit ? NKIT : NSLOT);
+    else if (kit)
+        say("SOUNDS SAVED TO KIT %d", i + 1);
+    else
+        say("PATTERN SAVED TO %c", 'A' + i);
 }
 
 static void adjust_param(int v, int p, int dir, int repeats)
@@ -975,6 +1013,8 @@ static void motion_adjust(Mover *m, int row, int dir, int repeats)
         m->target = (uint8_t)wrap(m->target + dir, move_targets(syn_v));
         if (m->target && !m->depth) /* heard at once */
             m->depth = 30, m->rate = m->rate ? m->rate : 2;
+        if (syn_v != V_HAT && m->target == TG_PARAM + NPARAM + FX_MICRO && !song.fm_x[syn_v][FX_MICRO])
+            say("MICRO IS OFF: TURN IT ON FOR THIS TO MOVE IT");
         break;
     case MO_SHAPE: m->shape = (uint8_t)wrap(m->shape + dir, NSHAPE); break;
     case MO_RATE: m->rate = (uint8_t)clampi(m->rate + dir, 0, NRATE - 1); break;
@@ -1070,6 +1110,23 @@ static void action(int b, int repeats)
         return;
     }
     b_was.ok = 0;
+    if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2] && b == BTN_X) { /* a timbre kept from PLAY taken off */
+        if (repeats)
+            return;
+        int on = song.wear[syn_v] || song.deep[syn_v];
+        wear_off(syn_v), changed = 1;
+        engine_audition(syn_v);
+        say(on ? "%s: PLAY'S TIMBRE IS OFF   R2+L1:UNDO" : "%s HAS NO TIMBRE FROM PLAY", voice_names[syn_v]);
+        return;
+    }
+    if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2] && b == BTN_Y) { /* the whole drum at random */
+        if (repeats)
+            return;
+        dice_voice(syn_v), changed = 1;
+        engine_audition(syn_v);
+        say("%s: EVERY SETTING AT RANDOM   R2+L1:UNDO", voice_names[syn_v]);
+        return;
+    }
     if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2] && (b == BTN_START || b == BTN_SELECT)) {
         b == BTN_START ? sound_keep() : sound_drop();
         return;

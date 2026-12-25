@@ -279,7 +279,7 @@ void midi_tick(void)
         for (int i = 0; i < nn; i++)
             is |= !strcmp(now[i], seen[j]);
         if (!is)
-            midi_notice("MIDI: %.34s GONE", seen[j]);
+            midi_notice("MIDI: %.34s GONE", seen[j]), ui_midi_let_go();
     }
     memcpy(seen, now, sizeof now);
     nseen = nn;

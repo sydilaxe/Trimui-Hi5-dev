@@ -1815,6 +1815,8 @@ static void test_play(const char *out)
         live.perf = i < NPERF ? 1 << i : i < NPERF + 15 ? (i - NPERF + 1) << NPERF : 0;
         for (int v = 0; v < NV; v++)
             live.journey[v] = i >= NPERF + 15 && i < WORN ? i - NPERF - 14 : 0, live.worn[v] = i >= WORN ? (i - WORN + 1) | 1 << 8 : 0;
+        if (i >= WORN) /* (a timbre is the drums' under the hands) */
+            live.tex_drums = (1 << NV) - 1;
         play_render(b, N);
         live.perf = live.tex_drums = 0, memset(live.journey, 0, sizeof live.journey), memset(live.worn, 0, sizeof live.worn);
         for (int k = 0; k < 2 * N; k++)
@@ -2776,6 +2778,175 @@ static void ring_bars(int bars, char *kits, char *pats)
     kits[bars] = pats[bars] = 0;
     engine_set_playing(0);
 }
+/* OFF is off: with MICRO at 0 no hit comes in grains, whatever ready-made sound's motion is on, on every page; on PLAY only the
+ * drum in the hand has its timbre, the beat keeps the song's sounds; the kit morphed to does bring its grains in */
+static int grains_run(int steps, int hits[NV])
+{
+    static float o[2 * 1024];
+    int last[NV], seen = 0;
+    for (int v = 0; v < NV; v++)
+        last[v] = (int)live.trig_count[v], hits[v] = 0;
+    for (int i = 0; i < steps * 12; i++) {
+        engine_render_io(NULL, o, RATE / 100), ui_tick(10);
+        for (int v = 0; v < NV; v++)
+            if ((int)live.trig_count[v] != last[v])
+                last[v] = (int)live.trig_count[v], hits[v]++, seen |= live.hit_grains[v] << v;
+    }
+    return seen;
+}
+static void hold(int b, int with) { ui_button(b, 1), press(with), ui_button(b, 0); }
+static void test_keep(const char *out, uint32_t *fb)
+{
+    char line[160], p[600];
+    int n[NV];
+    ui_play_save(line, sizeof line);
+    /* A + Y on SYNTH: every setting of the one drum, and no other's; undone at once */
+    song_default(), undo_reset(), engine_set_playing(0), ui_set_page(PAGE_SYNTH);
+    static Song was, now;
+    int roll = 1, moved = 0;
+    for (int v = 0; v < NV; v++, press(BTN_RIGHT)) {
+        unsigned seen = 0;
+        for (int i = 0; i < 40; i++) {
+            was = song, hold(BTN_A, BTN_Y), now = song;
+            for (int k = 0; k < nparam(syn_v); k++) {
+                song = was;
+                int a = *param_ptr(syn_v, k);
+                song = now;
+                seen |= (unsigned)(a != *param_ptr(syn_v, k)) << k;
+            }
+            for (int u = 0; u < NV; u++)
+                roll &= u == syn_v || (!memcmp(was.param[u], song.param[u], sizeof was.param[u]) && (u == V_HAT || !memcmp(was.fm_x[u], song.fm_x[u], sizeof was.fm_x[u])));
+            chord(BTN_L1), roll &= !memcmp(&was, &song, sizeof was), chord(BTN_R1);
+        }
+        roll &= seen == (1u << nparam(syn_v)) - 1, moved += seen != 0;
+    }
+    roll &= moved == NV;
+    /* F2 with a drum held on PLAY: the next open kit has that drum as it sounds, the others and the song as they are */
+    song_default(), undo_reset(), kit_save(0), song.param[V_KICK][P_TUNE] = 3;
+    ui_play_load("9 3 3 3 3 3 3 3 3 3 3 3 3 1 2 3 4 5"), ui_set_page(PAGE_PLAY), engine_set_playing(1), ui_tick(16);
+    ui_button(BTN_Y, 1), grains_run(48, n);
+    int had = live.worn[V_SNARE]; /* (it may have found another as it was held) */
+    was = song, ui_keep(1), ui_button(BTN_Y, 0), ui_tick(16);
+    int keep = song.kit_used[1] && !memcmp(was.param, song.param, sizeof was.param) && !memcmp(was.fm_x, song.fm_x, sizeof was.fm_x) && !song.wear[V_SNARE]
+               && had && song.kit_wear[1][V_SNARE] == ((had & 15) | had >> 8 << 4) && song.kit_deep[1][V_SNARE] == 4 && !song.kit_wear[1][V_KICK]
+               && song.kit_param[1][V_KICK][P_TUNE] == 3 && song.kit_fm_x[1][V_SNARE][FX_MICRO];
+    keep &= !grains_run(32, n);
+    kit_load(1), keep &= live.cur_kit == 1 && wear_now(V_SNARE) == had, ui_set_page(PAGE_SYNTH);
+    keep &= grains_run(32, n) == 1 << V_SNARE;
+    ui_draw(fb), snprintf(p, sizeof p, "%s/synth_timbre.ppm", out), write_ppm(p, fb);
+    /* F1: the pattern with its mutes to the next open slot; both full: nothing is written over, and it says so */
+    slot_save(0), song.mute[V_HAT] = 1, song.cell[V_KICK][ROW_HIT].hits = 7, ui_keep(0);
+    keep &= song.slot_used[1] && live.cur_slot == 1 && song.slot_mute[1][V_HAT] && !song.slot_mute[0][V_HAT];
+    slot_load(0), keep &= !song.mute[V_HAT], slot_load(1), keep &= song.mute[V_HAT] && song.cell[V_KICK][ROW_HIT].hits == 7;
+    static Song all;
+    all = song;
+    for (int i = 0; i < NKIT; i++)
+        ui_keep(1), ui_keep(0);
+    was = song, song.cell[V_KICK][ROW_HIT].hits = 5, song.param[V_KICK][P_TUNE] = 9;
+    static Song odd;
+    odd = song, ui_keep(1), ui_keep(0), keep &= !memcmp(&odd, &song, sizeof odd) && was.kit_used[NKIT - 1] && was.slot_used[NSLOT - 1];
+    ui_draw(fb), snprintf(p, sizeof p, "%s/full.ppm", out), write_ppm(p, fb);
+    song = all, undo_reset();
+    /* in the save; taken off by GRAINS at OFF, by A + X, and by another sound */
+    snprintf(p, sizeof p, "%s/keep.sav", out), was = song;
+    int off = song_save(p);
+    song_default(), off &= song_load(p) && !memcmp(was.kit_wear, song.kit_wear, sizeof was.kit_wear) && wear_now(V_SNARE);
+    song.fm_x[V_SNARE][FX_MICRO] = 0, off &= !wear_now(V_SNARE) && !grains_run(32, n), kit_load(1);
+    while (syn_v != V_SNARE)
+        press(BTN_RIGHT);
+    hold(BTN_A, BTN_X), off &= !song.wear[V_SNARE] && !song.deep[V_SNARE], chord(BTN_L1), off &= song.wear[V_SNARE] != 0;
+    chord(BTN_A), off &= !song.wear[V_SNARE];
+    /* v0.12.0's save, which has none of it */
+    song_default(), slot_save(20), kit_save(22), song.magic = 0x48493514u;
+    FILE *f = fopen(p, "wb");
+    fwrite(&song, 1, SONG_V20_SIZE, f), fclose(f), memset(song.kit_wear, 0x11, sizeof song.kit_wear);
+    int old = song_load(p) && song.slot_used[20] && song.kit_used[22] && !song.kit_wear[22][0] && !song.kit_wear[0][0];
+    remove(p);
+    /* on top, not instead: two kits under one timbre are still two sounds; nothing waits or rings once it is let go */
+    static float a[2][2 * RATE / 2], quiet[2 * RATE];
+    song_default(), engine_set_playing(0), ui_play_load("9 3 3 3 3 3 3 3 3 3 3 3 3 1 2 3 4 5");
+    for (int k = 0; k < 2; k++) {
+        fm_sound_load(V_SNARE, k ? 6 : 1), engine_render_io(NULL, quiet, RATE), engine_render_io(NULL, quiet, RATE);
+        live.worn[V_SNARE] = 3 | 2 << 8, engine_trigger(V_SNARE, 1.f), engine_render_io(NULL, a[k], RATE / 2);
+    }
+    live.worn[V_SNARE] = 0;
+    int top = rms_diff(a[0], a[1], RATE / 2) > 0.01;
+    song_default(), engine_set_playing(1), ui_set_page(PAGE_PLAY), ui_play_load("12 3 3 3 3 3 3 3 3 3 3 3 3 1 7 3 4 5"), ui_tick(16);
+    int clean = 1;
+    for (int way = 0; way < 3; way++) {
+        ui_set_page(PAGE_PLAY), engine_set_playing(1);
+        ui_button(BTN_LEFT, 1), ui_button(BTN_DOWN, 1), ui_button(BTN_RIGHT, 1), ui_midi_note(0, 38, 100), grains_run(48, n);
+        clean &= live.bond != 0 && live.link[0] && live.perf;
+        engine_set_playing(0);
+        if (way == 0)
+            ui_set_page(PAGE_SYNTH);
+        ui_button(BTN_LEFT, 0), ui_button(BTN_DOWN, 0), ui_button(BTN_RIGHT, 0);
+        way == 1 ? (void)ui_midi_cc(0, 123, 0) : ui_midi_let_go();
+        ui_tick(16);
+        clean &= !live.bond && !live.perf && !live.tex_drums;
+        for (int v = 0; v < NV; v++)
+            clean &= !live.link[v] && !live.journey[v] && live.pin_vel[v] == 0.f;
+        for (int i = 0; i < 6; i++)
+            engine_render_io(NULL, quiet, RATE), ui_tick(16);
+        for (int i = 0; i < 2 * RATE; i++)
+            clean &= fabsf(quiet[i]) < 1e-3f;
+    }
+    ui_play_load(line), song_default(), undo_reset(), ui_set_page(PAGE_PATTERN);
+    printf("keep: A + Y rolls the one drum whole %d; F1 the pattern, F2 the sounds, a held drum's too, to the next open one %d; saved, taken off again %d; "
+           "v0.12.0's save %d; PLAY on top of the sound %d, nothing left hanging %d (want 1: %d)\n",
+           roll, keep, off, old, top, clean, roll && keep && off && old && top && clean);
+}
+static void test_grains(void)
+{
+    char line[160];
+    int n[NV], off = 1, play, back, morph;
+    ui_play_save(line, sizeof line);
+    ui_set_page(PAGE_SYNTH);
+    for (int i = 0; i < NSOUND; i++) {
+        song_default();
+        for (int v = 0; v < NFM; v++)
+            fm_sound_load(v, i), song.fm_x[v][FX_MICRO] = 0;
+        engine_set_playing(1);
+        off &= !grains_run(64, n) && n[V_SNARE] > 4;
+    }
+    song.fm_x[V_SNARE][FX_MICRO] = 4;
+    off &= grains_run(32, n) == 1 << V_SNARE;
+    /* PLAY, every drum with a timbre: none in the beat; the one held, and its rolls; let go, none again; nor back on SYNTH */
+    song_default(), ui_play_load("9 1 1 1 1 1 1 1 1 1 1 1 1 1 2 3 4 5"), ui_set_page(PAGE_PLAY), ui_tick(16);
+    play = !grains_run(32, n) && n[V_KICK] && live.worn[V_KICK];
+    ui_button(BTN_Y, 1);
+    int held_ok = live.hit_grains[V_SNARE], got = grains_run(32, n);
+    held_ok &= got == 1 << V_SNARE && n[V_SNARE] > 16;
+    ui_button(BTN_Y, 0), play &= held_ok, play &= !grains_run(32, n);
+    ui_midi_note(0, 36, 100);
+    int midi_ok = live.hit_grains[V_KICK];
+    play &= midi_ok, ui_midi_note(0, 36, 0), ui_tick(16);
+    ui_set_page(PAGE_SYNTH), back = !grains_run(32, n);
+    /* the morph */
+    song_default(), song.fm_x[V_KICK][FX_MICRO] = 8, kit_save(2), song.fm_x[V_KICK][FX_MICRO] = 0;
+    song.morph_to = 3, song.morph = 100, morph = grains_run(32, n) == 1 << V_KICK;
+    song.morph = 0, morph &= !grains_run(32, n);
+    /* GLITCH at 0: the row's hits sound as the others do */
+    static float a[2 * RATE], b[2 * RATE];
+    int plain = 1;
+    for (int k = 0; k < 2; k++) {
+        engine_set_playing(0), song_default(), undo_reset(), engine_init(RATE);
+        static float gone[2 * RATE];
+        for (int i = 0; i < 6; i++)
+            engine_render_io(NULL, gone, RATE); /* (the reverb's tail) */
+        for (int v = 0; v < NV; v++)
+            for (int r = 0; r < NROW; r++)
+                song.cell[v][r].on = 0;
+        song.param[V_KICK][P_GLITCH] = 0, song.param[V_KICK][P_NOISE] = 0;
+        song.cell[V_KICK][ROW_HIT] = (Cell){1, 16, 4, 0}, song.cell[V_KICK][ROW_GLITCH] = (Cell){k, 16, 4, 0};
+        engine_set_playing(1), engine_render_io(NULL, k ? b : a, RATE);
+    }
+    plain &= !memcmp(a, b, sizeof a);
+    engine_set_playing(0), ui_play_load(line), song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
+    printf("  held %d, by MIDI %d\n", held_ok, midi_ok);
+    printf("grains: MICRO off, none on any ready-made sound %d; on PLAY only under the hand %d, none left after it %d; the morph's kit "
+           "brings its own %d; GLITCH at 0 plain %d (want 1: %d)\n", off, play, back, morph, plain, off && play && back && morph && plain);
+}
 /* the songs kept by name: the pop-up's buttons, what is on the card after each, and a song's own settings and the device's */
 static void songs_wait(void)
 {
@@ -3494,7 +3665,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX, the kit chain alone */
         static uint32_t scr[SCREEN_W * SCREEN_H];
-        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_songs(out, scr);
+        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_grains(), test_keep(out, scr), test_songs(out, scr);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -4667,6 +4838,8 @@ int main(int argc, char **argv)
     test_comp(out, fb);
     test_remix(out, fb);
     test_kchain(out, fb);
+    test_grains();
+    test_keep(out, fb);
     test_songs(out, fb);
     return 0;
 }

@@ -1,6 +1,8 @@
 /* MIDI: the control changes, the notes and the programs, and their chart (ui_int.h: how the UI's files share it) */
 #include "ui_int.h"
 
+#include <string.h>
+
 #include "hi5midi.h"
 
 /* The important voice, mixer, pattern and play settings have a MIDI CC, all
@@ -70,11 +72,24 @@ static int midi_program(int n)
     return 1;
 }
 
+/* no note is held any more: told so, or the controller that held them is gone */
+void ui_midi_let_go(void)
+{
+    ui_lock();
+    memset(play_note, 0, sizeof play_note);
+    perf_set();
+    ui_unlock();
+}
+
 int ui_midi_cc(int ch, int cc, int v)
 {
     (void)ch;
     if (cc == CC_PROGRAM)
         return midi_program(v);
+    if (cc == 120 || cc >= 123) { /* all sound off, all notes off and the modes, which are that too */
+        ui_midi_let_go();
+        return 1;
+    }
     const CcMap *m = NULL;
     for (int i = 0; i < NCC_MAP; i++)
         if (cc_map[i].cc == cc)

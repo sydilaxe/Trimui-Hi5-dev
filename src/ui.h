@@ -53,6 +53,8 @@ int ui_midi_note(int ch, int note, int vel);
  * on the PLAY page and what follows from that) for a note already struck */
 int ui_midi_strike(int note, int vel, uint64_t t_ns);
 int ui_midi_played(int note, int vel);
+void ui_keep(int kit); /* F1 (0): the pattern to the next open slot; F2 (1): the sounds to the next open kit */
+void ui_midi_let_go(void); /* no note is held any more (PLAY's rolls end) */
 void ui_midi_chart(FILE *f);
 /* the Brick Pro's sticks: the FX slot (0-3, as R2 + up / down / left / right)
  * the right stick plays, or -1; and a tap of the tempo (L3) */

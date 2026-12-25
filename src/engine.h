@@ -37,7 +37,7 @@
 
 enum { V_SUB, V_KICK, V_SNARE, V_PERC, V_HAT };
 enum { ROW_HIT, ROW_STUT, ROW_GLITCH };
-enum { TRIG_HIT = 1, TRIG_STUT = 2, TRIG_GLITCH = 4 };
+enum { TRIG_HIT = 1, TRIG_STUT = 2, TRIG_GLITCH = 4, TRIG_HAND = 8 /* struck, not the beat's */ };
 /* punch-in effect types; the first three replay the output buffer and are
  * exclusive (latest press wins), the others are inserts that stack */
 enum { FXT_REPEAT, FXT_TAPESTOP, FXT_REVERSE, FXT_CRUSH, FXT_GATE, FXT_DELAY, FXT_GRAIN, NFXT };
@@ -194,6 +194,9 @@ typedef struct {
     uint8_t kchain_kit[NCHAIN], kchain_bars[NCHAIN], kchain_pad[4];
     /* TrimUI: the song's own name, that of its file in songs/ (ui_songs.c), or "" */
     char name[SONG_NAME];
+    /* TrimUI: PLAY's sounds kept with a drum's (kit_keep): the timbre (its number from 1, + 16 x its rank), heard while MICRO
+     * is on (the hat: LOOP), as its settings are among the drum's own; and how deep it was held (as live.journey) */
+    uint8_t wear[NV], deep[NV], kit_wear[NKIT][NV], kit_deep[NKIT][NV], wear_pad[2];
 } Song;
 /* COMP, after Jaffedrone's: a drum listens to another's HIT row, as it is set (not its COMP, CHANCE or COND; muted or off
  * it isn't heard). What it would play together with a hit of that row it leaves out (AVOID), or a HIT moves to the nearest
@@ -246,6 +249,7 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V14_SIZE offsetof(Song, mv)
 #define SONG_V16_SIZE offsetof(Song, kit_name)
 #define SONG_V17_SIZE offsetof(Song, rate)
+#define SONG_V20_SIZE offsetof(Song, wear)
 #define SONG_V19A_SIZE offsetof(Song, name) /* test builds only: before the name */
 #define SONG_V18A_SIZE offsetof(Song, kchain_kit) /* test builds only: before the kit chain */
 
@@ -305,7 +309,8 @@ typedef struct {
     uint8_t call_mask[16], call_stut[16]; /* its drums on each step, a bit each; the ones that stutter */
     volatile float hit_vel[NV]; /* how hard each drum was struck last */
     int bond_turn;              /* kept locked long enough, it has turned over */
-    int worn[NV];               /* the timbre each drum wears: 0 none, or its number from 1, + 256 x its rank (1 to 3) */
+    int hit_grains[NV];         /* the last hit came in grains (MICRO, or a timbre's); the hat's loop isn't counted */
+    int worn[NV];               /* the timbre each drum wears, heard while a hand is on it (voice_trigger): 0 none, or its number from 1, + 256 x its rank (1 to 3) */
     int play_level;             /* the fusions open (tex_need) */
     int fx_src;           /* slot driving the buffer effect, or -1 */
     volatile int step;
@@ -364,6 +369,12 @@ void slot_save(int i);
 void slot_load(int i);
 void slot_clear(int i);
 void kit_save(int i);
+/* what is heard kept as a kit, the first one free (-1: none): the sounds and the mix there are, and over them what PLAY does
+ * to the drums held there, or with none held to all of them. The song's own sounds stay */
+int kit_keep(void);
+void sounds_copy(Song *to, const Song *from); /* all that a kit holds */
+int wear_now(int v);     /* the timbre in the song's own sound: 0 none, or its number and rank as live.worn */
+void wear_off(int v);    /* it is taken off, and the depth with it */
 void kit_load(int i);
 void kit_clear(int i);
 int chain_len(void);

@@ -479,11 +479,14 @@ static const char *const pad_names[PAD_KINDS] = {"MustardOS (Brick)", "MustardOS
 #define JB_L3 BTN_COUNT
 #define JB_R3 (BTN_COUNT + 1)
 #define JB_HOME (BTN_COUNT + 2)
-#define JB_COUNT (BTN_COUNT + 3)
+#define JB_F1 (BTN_COUNT + 3) /* the function buttons on the front (as Columbia Street reads them: the Brick's are what
+                               * MustardOS calls L3 and R3, the Brick Pro's its first two) */
+#define JB_F2 (BTN_COUNT + 4)
+#define JB_COUNT (BTN_COUNT + 5)
 static const signed char pad_buttons[PAD_KINDS][JB_COUNT] = {
-    /*                     UP  DN  LT  RT  A  B  X  Y  L1  R1  L2  R2  SEL STA MENU L3  R3  HOME */
-    [PAD_MUOS_BRICK]    = {-1, -1, -1, -1, 5, 4, 6, 7, 8,  9,  10, 11, 12, 13, 14,  15, 16, -1},
-    [PAD_MUOS_BRICKPRO] = {-1, -1, -1, -1, 6, 5, 7, 8, 9,  10, 11, 12, 13, 14, 15,  16, 17, 4},
+    /*                     UP  DN  LT  RT  A  B  X  Y  L1  R1  L2  R2  SEL STA MENU L3  R3  HOME F1  F2 */
+    [PAD_MUOS_BRICK]    = {-1, -1, -1, -1, 5, 4, 6, 7, 8,  9,  10, 11, 12, 13, 14,  -1, -1, -1,  15, 16},
+    [PAD_MUOS_BRICKPRO] = {-1, -1, -1, -1, 6, 5, 7, 8, 9,  10, 11, 12, 13, 14, 15,  16, 17, 4,   0,  1},
 };
 
 #ifdef HI5_BRICKPRO
@@ -498,7 +501,7 @@ static const unsigned char pad_axes[PAD_KINDS][PAD_AXES] = {
 
 static const char *const jb_names[JB_COUNT] = {"UP", "DOWN", "LEFT",  "RIGHT", "A",    "B",  "X", "Y", "L1",
                                                "R1", "L2",   "R2",    "SELECT", "START", "MENU", "L3", "R3",
-                                               "HOME"};
+                                               "HOME", "F1", "F2"};
 
 /* joy_map[pad][SDL button]: a BTN_, JB_L3 / JB_R3 / JB_HOME, or -1 */
 static int joy_map[PAD_KINDS][32];
@@ -825,6 +828,10 @@ static void on_event(const SDL_Event *e)
             break;
         if (m >= 0 && m < BTN_COUNT)
             pop_ui_button(m, down);
+        else if (m == JB_F1 || m == JB_F2) {
+            if (down)
+                ui_keep(m == JB_F2);
+        }
         else if (m == JB_HOME) {
             if (down)
                 ui_randomize_sounds();

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "gfx.h"
+#include "form.h" /* form_sign: a timbre kept from PLAY */
 #include "hi5midi.h"
 #include "visual.h"
 #include "link.h" /* brickio's: link_follow_state */
@@ -122,9 +123,13 @@ static void draw_footer(void)
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
-        "TAP A DRUM  HOLD:ROLL +L1/R1:TIMBRE  SELECT:PLAIN  R2+A:CALL",
+        "TAP A DRUM  HOLD:ROLL +L1/R1:TIMBRE  F2:SAVE AS A KIT",
     };
     const char *hint = hints[page];
+    if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2])
+        hint = "A+  Y:ROLL IT ALL  X:PLAY'S TIMBRE OFF  START:SAVE  SELECT:DEL";
+    if (page == PAGE_PLAY && held[BTN_R2])
+        hint = "R2+  A:CALL AND ANSWER    WITHOUT R2  SELECT:THE PLAIN DRUMS";
     if (page == PAGE_PLAY && live.call_on)
         hint = "LISTEN, THEN PLAY IT BACK   R2+A:BACK TO THE BEAT";
     if (page == PAGE_PATTERN && song.st.seq[pat_v])
@@ -633,6 +638,9 @@ static void draw_motion(void)
 static void draw_synth(void)
 {
     draw_voice_headers(syn_v);
+    for (int v = 0; v < NV; v++)
+        if (wear_now(v))
+            form_sign(wear_now(v) & 15, v * 128 + 112.f, BODY_Y + 11.f, 6.f, wear_now(v) >> 8, vcol[v]);
     if (syn_view != SYN_ALL) {
         if (syn_view == SYN_MOTION)
             draw_motion();
