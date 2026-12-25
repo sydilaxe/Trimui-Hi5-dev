@@ -235,7 +235,7 @@ them as they start the voice is exactly the original:
 | MICRO | Breaks the hit into a string of grains, x2 to x64 to a 16th. The FM core makes each one: its operators, where they stand as a grain starts, set how bright it is and its ratios. The voice's GLITCH pulls them off the grid by simple ratios, leaves some out and moves others to notes in tune with it; at 0 they are even. SUB's low end carries on whole under them |
 | CLICK | A typewriter's key on the hit and on every grain, with its softer fall back |
 | SNAP | The attack: a burst of brightness and pitch over the hit's first 6 ms. The body after it stays as it was |
-| FM.BY, FM.AMT | Another drum's sound as one more operator on this one, and how far. They only change each other where they ring together. A muted drum still does it, so it can be there for that alone; a drum by itself is feedback |
+| FM.BY, FM.AMT | Another drum's sound, or the audio **INPUT**, as one more operator on this one, and how far. Two drums only change each other where they ring together. A muted drum still does it, so it can be there for that alone; a drum by itself is feedback. INPUT is the pop-up's IN CH pair after its GAIN (see [Audio input into the FM voices](#audio-input-into-the-fm-voices)), beside whatever ROUTE does; with nothing plugged in it is silent, and dice and random sounds never choose it |
 | SCAN | With MICRO on, cuts the grains from the voice's own hit instead of making each anew, and sets how fast they go through it: 1 holds the attack, 50 stretches the hit to twice its length, 100 keeps up with it. GLITCH turns some round and shifts their pitch. (On the PLAY page a drum wearing a timbre has the timbre's grains) |
 
 The ready-made sounds:
@@ -415,6 +415,9 @@ page says; `HI5_MIDI_PROGRAM=0` ignores program changes; `HI5_LINK=0` leaves the
 keeps the speaker; `HI5_AUDIO=<name>` picks a device by name (`log.txt` lists what was opened).
 
 ## Audio input into the FM voices
+
+The quick way, a drum at a time: on SYNTH, set **FM.BY** to INPUT and turn up **FM.AMT** (see
+[The FM voices](#the-fm-voices)). The pop-up below picks the interface and its GAIN, and has more targets.
 
 HI5's sound goes through [brickio](https://github.com/sydilaxe/Brickio-dev) (in `lib/brickio`), the
 sydilaxe apps' shared USB audio: a USB interface is opened straight through ALSA, from a real-time

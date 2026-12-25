@@ -40,6 +40,8 @@ Where the code comes from:
   --motion` runs its checks alone.
 - HI5's sound is FM percussion, with microsound (MICRO, SCAN) beside it: new sound features work on the FM voices and
   their grains, not other kinds of synthesis.
+- FM.BY's last choice is the audio input (`BY_INPUT`, `in_now` in `src/engine.c`): dice, random sounds and modulators stop
+  short of it (`param_dice_max`). `engine_render_mc` takes the main input for it alone.
 - An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `song_load`
   widens the older rows (`FMX_LESS`).
 - UNDO (brickio's `undo.c`): whatever changes the song by hand goes between `hand_begin` and `hand_end` (`by_hand` in `src/ui.c`

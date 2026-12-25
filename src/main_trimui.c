@@ -176,7 +176,7 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     int vin_on[MCR_NV] = {0};
     if (rt->per_voice && have_input)
         mcr_inputs(rt, in, in_ch, frames, mc_vin, vin_on);
-    else if (have_input)
+    if (have_input) /* the IN CH pair: ROUTE's, and FM.BY's INPUT */
         have_input = mcr_main_input(&pl, in, in_ch, frames, mc_stereo_in);
     float *out = mc_mix;
     static int16_t s16[2 * 512]; /* for the log's click check and the Brick Pro's level bar */
@@ -191,7 +191,7 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     ua_block_time(&bt0, &npf);
     engine_hit_time(bt0, npf);
     if (rt->per_voice || pl.any_own) /* REVERB's output the clock in MONO + CLOCK, where it has one */
-        engine_render_mc((const float *const *)mc_vin, vin_on, out, lanes, lanes ? mcr_leave(&pl) : 0,
+        engine_render_mc(have_input ? mc_stereo_in : NULL, (const float *const *)mc_vin, vin_on, out, lanes, lanes ? mcr_leave(&pl) : 0,
                          pl.l[MCR_LANE_VERB].own_n > 0, frames);
     else
         engine_render_tracks(have_input ? mc_stereo_in : NULL, NULL, out, lanes, frames);

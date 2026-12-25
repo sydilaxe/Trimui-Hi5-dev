@@ -80,7 +80,7 @@ and how deep (the audio pop-up's ROUTE and DEPTH). CC 69 is a pedal or pad held 
 | 3 | Voice param 15 | SUB: MICRO 0 to 12; KICK: MICRO 0 to 12; SNARE: MICRO 0 to 12; PERC: MICRO 0 to 12 |
 | 9 | Voice param 16 | SUB: CLICK 0 to 100; KICK: CLICK 0 to 100; SNARE: CLICK 0 to 100; PERC: CLICK 0 to 100 |
 | 80 | Voice param 17 | SUB: SNAP 0 to 100; KICK: SNAP 0 to 100; SNARE: SNAP 0 to 100; PERC: SNAP 0 to 100 |
-| 81 | Voice param 18 | SUB: FM.BY 0 to 5; KICK: FM.BY 0 to 5; SNARE: FM.BY 0 to 5; PERC: FM.BY 0 to 5 |
+| 81 | Voice param 18 | SUB: FM.BY 0 to 6; KICK: FM.BY 0 to 6; SNARE: FM.BY 0 to 6; PERC: FM.BY 0 to 6 |
 | 82 | Voice param 19 | SUB: FM.AMT 0 to 100; KICK: FM.AMT 0 to 100; SNARE: FM.AMT 0 to 100; PERC: FM.AMT 0 to 100 |
 | 83 | Voice param 20 | SUB: SCAN 0 to 100; KICK: SCAN 0 to 100; SNARE: SCAN 0 to 100; PERC: SCAN 0 to 100 |
 | 25 | Voice LEVEL | 0 to 100 |

@@ -256,7 +256,7 @@ void ui_randomize_sounds(void)
     hand_begin();
     for (int v = 0; v < NV; v++)
         for (int p = 0; p < nparam(v); p++) {
-            int lo = param_def(v, p)->min, hi = param_max(v, p);
+            int lo = param_def(v, p)->min, hi = param_dice_max(v, p);
             *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
         }
     live.cur_kit = -1; /* the sounds are no longer the kit's */
@@ -535,7 +535,7 @@ static void mix_adjust(int dir)
 /* Y on SYNTH: the dice on the selected sound setting */
 static void dice_param(int v, int p)
 {
-    int lo = param_def(v, p)->min, hi = param_max(v, p);
+    int lo = param_def(v, p)->min, hi = param_dice_max(v, p);
     *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
     live.cur_kit = -1; /* the sound is no longer the kit's */
     if (!live.playing)

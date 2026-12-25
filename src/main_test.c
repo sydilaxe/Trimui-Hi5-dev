@@ -487,7 +487,7 @@ static void hits_mc(int v1, int v2, const float *const vin[NV], const int on[NV]
     engine_audition(v1);
     if (v2 >= 0)
         engine_audition(v2);
-    engine_render_mc(vin, on, o, lanes, leave, 0, IN_FR);
+    engine_render_mc(NULL, vin, on, o, lanes, leave, 0, IN_FR);
 }
 static double lane_energy(const float *lanes, int l)
 {
@@ -576,7 +576,7 @@ static int test_multichannel(const char *out)
     engine_set_playing(1);
     int pulses = 0, r_clockish = 1, r_free = 0;
     for (int b = 0; b < 20; b++) {
-        engine_render_mc(vin, none, clk_mix, clk_lanes, 0, 1, 4800);
+        engine_render_mc(NULL, vin, none, clk_mix, clk_lanes, 0, 1, 4800);
         for (int i = 0; i < 4800; i++) {
             pulses += clk_lanes[i * NLANE + NV] > 0.9f;
             r_free |= clk_mix[2 * i + 1] != 0.f && fabsf(clk_mix[2 * i + 1] - 0.95f * 32000.f / 32768.f) > 1e-4f;
@@ -584,7 +584,7 @@ static int test_multichannel(const char *out)
     }
     int pulses_old = 0;
     for (int b = 0; b < 20; b++) {
-        engine_render_mc(vin, none, clk_mix, clk_lanes, 0, 0, 4800);
+        engine_render_mc(NULL, vin, none, clk_mix, clk_lanes, 0, 0, 4800);
         for (int i = 0; i < 4800; i++) {
             float r = clk_mix[2 * i + 1];
             pulses_old += r > 0.9f;
@@ -1924,6 +1924,8 @@ static void test_play(const char *out)
 
 /* ---- MOTION: the modulators and the kit morph (motion.h) */
 /* n frames from the top of the song, the voices and the random numbers as at the start; lanes: each voice alone */
+static const float *top_in; /* from_top's audio input, and whether it comes the multichannel way or the plain one */
+static int top_plain;
 static void from_top(float *o, float *lanes, int n)
 {
     static float quiet[2 * RATE];
@@ -1936,7 +1938,10 @@ static void from_top(float *o, float *lanes, int n)
         engine_init(RATE);
         engine_set_playing(1);
         for (int i = 0; i < n; i += 441)
-            engine_render_mc(none, off, o + 2 * i, lanes ? lanes + NLANE * i : NULL, 0, 0, 441);
+            if (top_plain)
+                engine_render_io(top_in ? top_in + 2 * i : NULL, o + 2 * i, 441);
+            else
+                engine_render_mc(top_in ? top_in + 2 * i : NULL, none, off, o + 2 * i, lanes ? lanes + NLANE * i : NULL, 0, 0, 441);
     }
     engine_set_playing(0);
 }
@@ -2298,6 +2303,42 @@ static void test_perc(const char *out)
     write_wav(path, pcm, n);
     song_default();
     engine_init(RATE);
+}
+
+/* FM.BY on the INPUT: nothing with none plugged in, the input's sound with one, the same with the drums on outputs of
+ * their own; random sounds never choose it, and a save keeps it */
+static void test_by_input(const char *out)
+{
+    enum { FR = 200 * 441 };
+    static float tone[2 * FR], r[4][2 * FR];
+    char path[512], name[16];
+    for (int i = 0; i < FR; i++)
+        tone[2 * i] = tone[2 * i + 1] = 0.5f * sinf(6.2831853f * 330.f * i / RATE);
+    for (int k = 0; k < 4; k++) { /* off; on with no input; with one; with one, the multichannel way */
+        only(V_PERC);
+        song.fm_x[V_PERC][FX_AMT] = 80, song.fm_x[V_PERC][FX_BY] = k ? BY_INPUT : 0;
+        top_in = k > 1 ? tone : NULL, top_plain = k < 3;
+        from_top(r[k], NULL, FR);
+    }
+    top_in = NULL, top_plain = 0;
+    double d = 0;
+    for (int i = 0; i < 2 * FR; i++)
+        d += fabs(r[2][i] - r[1][i]);
+    int none = !memcmp(r[0], r[1], sizeof r[0]), heard = d > 50., mc = !memcmp(r[2], r[3], sizeof r[2]);
+
+    param_format(V_PERC, NPARAM + FX_BY, name, sizeof name);
+    snprintf(path, sizeof path, "%s/by_input.sav", out);
+    song_save(path), song_default();
+    int kept = !strcmp(name, "INPUT") && song_load(path) && song.fm_x[V_PERC][FX_BY] == BY_INPUT;
+    int dice = 1;
+    for (int i = 0; i < 200; i++) {
+        ui_randomize_sounds();
+        for (int v = 0; v < NFM; v++)
+            dice &= song.fm_x[v][FX_BY] <= NV;
+    }
+    song_default();
+    printf("fm by the input: none plugged in nothing %d, heard %d, the same with outputs of their own %d, kept %d, never by "
+           "chance %d (want 1: %d)\n", none, heard, mc, kept, dice, none && heard && mc && kept && dice);
 }
 
 /* ---- FILL */
@@ -2721,6 +2762,7 @@ int main(int argc, char **argv)
         test_fill(out);
         test_motion(out);
         test_perc(out);
+        test_by_input(out);
         test_undo(out);
         test_tracks(out);
         return 0;
@@ -3867,6 +3909,7 @@ int main(int argc, char **argv)
     }
     test_motion(out);
     test_perc(out);
+    test_by_input(out);
     test_undo(out);
     test_tracks(out);
     free(pcm);
