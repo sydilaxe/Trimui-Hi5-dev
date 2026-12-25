@@ -47,21 +47,19 @@ double heard(void); /* the song's place as it is heard, in steps */
 
 /* where each page's cursor is */
 extern int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c, sg_cur;
-typedef struct {
-    int has, slot, bars; /* slot is 1-based like Song.chain_slot */
-} ChainClip;
-extern ChainClip clip, kclip; /* a node of the chain copied; and one of the kit chain (slot: its kit) */
-/* sg_cur: the pattern slots, then */
+/* sg_cur: the pattern slots (four rows of SLOT_ROW), the kits (four of KIT_ROW beside them), then what is under them */
+#define SLOT_ROW 4
 #define SG_KIT0 NSLOT
-#define SG_CHAIN0 (NSLOT + NKIT)
-#define SG_KCHAIN0 (SG_CHAIN0 + NCHAIN) /* the kit chain, the ring inside it */
-#define SG_SYNC (SG_KCHAIN0 + NCHAIN)
-#define SG_MIDI (SG_SYNC + 1)  /* the MIDI clock over USB: which way it goes */
-#define SG_START (SG_SYNC + 2) /* follow its START / STOP, or the clock only */
+#define SG_PLAY (NSLOT + NKIT) /* PLAY CHAIN */
+#define SG_CHAIN (SG_PLAY + 1) /* the chains' pop-up */
+#define SG_MIDI (SG_PLAY + 2)  /* the MIDI clock over USB: which way it goes */
+#define SG_START (SG_PLAY + 3) /* follow its START / STOP, or the clock only */
+#define SG_SYNC (SG_PLAY + 4)
+/* the chains' pop-up: ch_q the ring the cursor is in (0 the patterns', 1 the kits'), ch_i its step in each, ch_hand what
+ * A pastes there (from 1; 0 none) */
+extern int ch_open, ch_q, ch_i[2], ch_hand[2];
+int ch_len(int q);
 int sg_on_kit(void);
-int sg_on_chain(void);
-int sg_on_kchain(void);
-int sg_kit_row(void);
 const char *kit_label(int i);
 
 /* mix page rows: the fader, then three rows under it. Voices: PAN, DRIVE,

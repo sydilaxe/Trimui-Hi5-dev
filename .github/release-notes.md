@@ -26,9 +26,11 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
   (GAPS). The COMP row of the SEQUENCER pop-up; each pattern slot keeps its own.
 - **REMIX**: the beat played another way to the end of the bar, or for as long as it is held. L3 on the Brick Pro (tap tempo is
   still R2 + X), L2 + START on the Brick, CC 68.
-- **32 kits** in place of 8: up / down on the SONG page's kits. MIDI program changes 9-40 load them (CC 115 the first eight).
-- **A kit chain** on the SONG page, a ring inside the pattern chain: up to 16 kits in turn, each for its bars, looping by itself over the
-  pattern chain or over one pattern. B on it turns it on and off.
+- **16 pattern slots and 32 kits** in place of 8 and 8, all on the SONG page at once, on one grid. MIDI program changes 9-40 load the
+  kits and 41-48 the patterns I-P. CC 114 and CC 115 are the first eight of each, as before.
+- **The chain has a pop-up**: R2 + B on SONG. Paste the pattern you were on with A, set how many times each plays (1 to 16) with X / Y.
+  R2 + A on a pattern or kit adds it to the chain without opening it, and **PLAY CHAIN** on the page (or B) plays it.
+- **Kits have a chain too**, a ring beside the patterns' in the pop-up: up to 16 kits in turn, looping by itself.
 - **Keep a drum's sound by name**: hold A and press START on SYNTH, 16 for each drum; R2 + A / B go round them.
 - **A song saved by this version won't open in an older HI5.** Older songs open here as they were.
 - **The audio input is a choice of FM.BY** on SYNTH: what comes in over USB drives a drum's FM as another drum would, FM.AMT how far.
