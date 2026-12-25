@@ -2771,44 +2771,73 @@ static inline void sweep_tick(const Sweep *w, float *L, float *R)
         f_ic1[0] = f_ic1[1] = f_ic2[0] = f_ic2[1] = 0.f;
 }
 
-/* one of o16 (engine_render) or of (engine_render_io, engine_render_mc) is set; vin (engine_render_mc):
- * each voice's own input, in place of in; lanes: each voice alone */
-static void render(const float *in, const float *const *vin, const int *vin_on, int16_t *o16, float *of,
-                   float *lanes, unsigned leave, int frames)
-{
-    flush_denormals();
-    sps = sr * 15.f / song.bpm;
-    if (step_phase > sps)
-        step_phase = sps;
-    int hit_n = hits_play(0, frames); /* MIDI's hits: the next one's frame */
+/* what one render works with: where it reads and writes, and the settings as they are for these frames */
+typedef struct {
+    const float *in;           /* the input for every voice, or NULL */
+    const float *const *vin;   /* MULTICHANNEL: each voice's own (vin_on: it has one), in place of in */
+    const int *vin_on;
+    int16_t *o16;              /* one of these two is set */
+    float *of;
+    float *lanes;              /* each voice alone, or NULL */
+    unsigned leave;            /* the voices, and the reverb (bit NV), left out of the mix */
+    int clk_lane;              /* out 8 the clock */
+    float gstep[NV], vdrive[NV], vnorm[NV], vsend[NV];
+    int any_send, moving[NV];
+    float mdrive, mnorm, master, verb_decay, verb_tone, dc_step;
+    float fx_ramp, gate_k;
+    Sweep swp;
+    double clk_period;
+    float clk_pulse;
+    int in_route, in_target;   /* the input into the FM voices */
+    float in_g, in_d, in_pm, in_ix, in_pitch;
+    InFollow inf;
+    int vsrc[NV], vtg[NV];     /* MULTICHANNEL: each FM voice's own: an input or another voice (vsrc), its target and depth */
+    float vd[NV], vpm[NV], vix[NV], vpitch[NV];
+} Render;
+/* a frame on its way: the mix, and what goes to the reverb */
+typedef struct { float L, R, sendL, sendR; } Frame;
 
+/* the levels, drives, sends and the bus, and the clock pulses */
+static void render_mix(Render *rn, int frames)
+{
     int any_solo = 0;
     for (int v = 0; v < NV; v++)
         any_solo |= song.solo[v];
-    float gstep[NV], vdrive[NV], vnorm[NV];
     for (int v = 0; v < NV; v++) {
         float g = mixed(v, song.vol, song.kit_vol) / 100.f;
         g *= g;
         if (song.mute[v] || (any_solo && !song.solo[v]))
             g = 0.f;
-        gstep[v] = (g - gain_cur[v]) / frames;
-        vdrive[v] = mixed(v, song.drive, song.kit_drive) / 100.f * 6.f;
-        vnorm[v] = 1.f / softclip(1.f + vdrive[v]);
+        rn->gstep[v] = (g - gain_cur[v]) / frames;
+        rn->vdrive[v] = mixed(v, song.drive, song.kit_drive) / 100.f * 6.f;
+        rn->vnorm[v] = 1.f / softclip(1.f + rn->vdrive[v]);
     }
-    float mdrive = song.master_drive;
+    rn->mdrive = song.master_drive;
     if (song.morph && kit_there())
-        mdrive += (song.kit_master_drive[song.morph_to - 1] - mdrive) * song.morph / 100.f;
-    mdrive = mdrive / 100.f * 6.f;
-    float mnorm = 1.f / softclip(1.f + mdrive);
-    float vsend[NV];
-    int any_send = 0, moving[NV];
+        rn->mdrive += (song.kit_master_drive[song.morph_to - 1] - rn->mdrive) * song.morph / 100.f;
+    rn->mdrive = rn->mdrive / 100.f * 6.f;
+    rn->mnorm = 1.f / softclip(1.f + rn->mdrive);
+    rn->any_send = 0;
     for (int v = 0; v < NV; v++) {
-        vsend[v] = mixed(v, song.send, song.kit_send) / 100.f;
-        moving[v] = move_on(v);
-        any_send |= song.send[v] > 0 || (moving[v] && (moves(v, TG_SEND) || kit_there()));
+        rn->vsend[v] = mixed(v, song.send, song.kit_send) / 100.f;
+        rn->moving[v] = move_on(v);
+        rn->any_send |= song.send[v] > 0 || (rn->moving[v] && (moves(v, TG_SEND) || kit_there()));
     }
-    float verb_decay = song.verb_time / 100.f, verb_tone = song.verb_tone / 100.f;
+    rn->verb_decay = song.verb_time / 100.f;
+    rn->verb_tone = song.verb_tone / 100.f;
+    rn->fx_ramp = 1.f / (0.004f * sr);
+    rn->gate_k = 1.f - expf(-1.f / (0.001f * sr));
+    rn->swp = sweep_set();
+    rn->clk_period = 4.0 / ppqn_values[song.clk_ppqn];
+    rn->clk_pulse = fminf(song.clk_width * 0.001f * sr, (float)(rn->clk_period * sps * 0.5));
+    rn->master = song.master / 100.f;
+    rn->master *= rn->master * 1.4f;
+    rn->dc_step = 1.f / (0.003f * sr);
+}
 
+/* the punch-in source effect asked for, started as it changes */
+static void render_source(void)
+{
     int want = live.fx_src;
     int want_type = want >= 0 ? song.fx[want].type : -1;
     if (want != src_ack_slot || want_type != src_ack_type) {
@@ -2821,223 +2850,285 @@ static void render(const float *in, const float *const *vin, const int *vin_on, 
         else
             src_mix_target = 0.f;
     }
-    float fx_ramp = 1.f / (0.004f * sr);
-    float gate_k = 1.f - expf(-1.f / (0.001f * sr));
-    Sweep swp = sweep_set();
-    double clk_period = 4.0 / ppqn_values[song.clk_ppqn];
-    float clk_pulse = fminf(song.clk_width * 0.001f * sr, (float)(clk_period * sps * 0.5));
-    float master = song.master / 100.f;
-    master *= master * 1.4f;
-    float dc_step = 1.f / (0.003f * sr);
-    /* the audio input into the FM voices */
-    int in_route = in ? song.in_route : IN_OFF, in_target = song.in_target;
-    float in_g = powf(10.f, song.in_gain / 20.f), in_d = song.in_depth / 100.f;
-    const InFollow inf = {.dck = 1.f - expf(-TWO_PI * 15.f / sr), /* below 15 Hz is taken out */
-                          .att = expf(-1.f / (0.002f * sr)), .rel = expf(-1.f / (0.08f * sr))};
+}
+
+/* the audio input into the FM voices */
+static void render_input(Render *rn)
+{
+    rn->in_route = rn->in ? song.in_route : IN_OFF;
+    rn->in_target = song.in_target;
+    rn->in_g = powf(10.f, song.in_gain / 20.f);
+    rn->in_d = song.in_depth / 100.f;
+    rn->inf = (InFollow){.dck = 1.f - expf(-TWO_PI * 15.f / sr), /* below 15 Hz is taken out */
+                         .att = expf(-1.f / (0.002f * sr)), .rel = expf(-1.f / (0.08f * sr))};
     /* the depths at 100: the phase in radians (CARRIER, MODULATOR), the index's
      * multiple (INDEX), the carrier's frequency swing (PITCH, x1 = through zero) */
-    float in_pm = in_pm_of(in_target, in_d);
-    float in_ix = in_d * 10.f, in_pitch = in_d * in_d * 3.f;
-    /* MULTICHANNEL: each FM voice's own: an input (vin_on) or another voice (vsrc), its target and depth */
-    int vsrc[NV], vtg[NV];
-    float vd[NV], vpm[NV], vix[NV], vpitch[NV];
-    if (vin)
+    rn->in_pm = in_pm_of(rn->in_target, rn->in_d);
+    rn->in_ix = rn->in_d * 10.f;
+    rn->in_pitch = rn->in_d * rn->in_d * 3.f;
+    if (rn->vin)
         for (int v = 0; v < NV; v++) {
             int src = v == V_HAT ? 0 : song.in_src[v];
-            vsrc[v] = src >= INSRC_VOICE && src < INSRC_VOICE + 4 ? src - INSRC_VOICE : -1;
-            vtg[v] = song.in_vtarget[v];
-            vd[v] = song.in_vdepth[v] / 100.f;
-            vpm[v] = in_pm_of(vtg[v], vd[v]);
-            vix[v] = vd[v] * 10.f, vpitch[v] = vd[v] * vd[v] * 3.f;
+            rn->vsrc[v] = src >= INSRC_VOICE && src < INSRC_VOICE + 4 ? src - INSRC_VOICE : -1;
+            rn->vtg[v] = song.in_vtarget[v];
+            rn->vd[v] = song.in_vdepth[v] / 100.f;
+            rn->vpm[v] = in_pm_of(rn->vtg[v], rn->vd[v]);
+            rn->vix[v] = rn->vd[v] * 10.f, rn->vpitch[v] = rn->vd[v] * rn->vd[v] * 3.f;
         }
-    int clk_lane = lanes && clock_lane_now && song.out_mode == OUT_MONO_CLOCK;
-    if (clk_lane) /* out 8 the clock: the reverb stays in the mix */
-        leave &= ~(1u << NV);
+}
+
+/* the sequencer and the moves */
+static inline void seq_tick(Render *rn)
+{
+    if (live.playing) {
+        step_phase -= sync_rate;
+        if (step_phase <= 0.0) {
+            step_phase += sps;
+            fire_step();
+        }
+        if (!pin_half && step_phase <= sps * 0.5)
+            pin_half = 1, pin_play();
+    }
+    if (--mv_ctl <= 0) {
+        mv_ctl = MOVE_CTL;
+        move_tick();
+        for (int v = 0; v < NV; v++)
+            if (rn->moving[v])
+                rn->vsend[v] = fmaxf(0.f, fminf(100.f, mixed(v, song.send, song.kit_send) + move_add(v, TG_SEND))) / 100.f;
+    }
+}
+
+/* what the input does to the voices this frame: all of them alike (im), or (MULTICHANNEL) each its own (imx) */
+static inline void input_tick(Render *rn, int n, InMod *im, InMod imx[NV])
+{
+    *im = in_none;
+    if (rn->vin)
+        for (int v = 0; v < NV; v++) {
+            imx[v] = in_none;
+            int ext = rn->vin_on[v], u = rn->vsrc[v];
+            if (!ext && u < 0)
+                continue;
+            /* an input after its GAIN, or another voice's sound as it stands (this frame's for one before
+             * this voice, the last frame's for itself and those after it) */
+            float x = ext ? rn->vin[v][n] * rn->in_g : vox[u].last;
+            x = in_follow(&rn->inf, x, &vin_dc[v], &vin_env[v]);
+            if (ext && fabsf(x) > in_peak) /* (the meter is the input's) */
+                in_peak = fabsf(x);
+            in_mod(&imx[v], rn->vtg[v], x, vin_env[v], rn->vd[v], rn->vpm[v], rn->vix[v], rn->vpitch[v]);
+        }
+    else if (rn->in) { /* its level shows on the audio pop-up whether it goes anywhere or not */
+        float x = 0.5f * (rn->in[2 * n] + rn->in[2 * n + 1]) * rn->in_g;
+        x = in_follow(&rn->inf, x, &in_dc, &in_env);
+        if (fabsf(x) > in_peak)
+            in_peak = fabsf(x);
+        if (rn->in_route != IN_OFF)
+            in_mod(im, rn->in_target, x, in_env, rn->in_d, rn->in_pm, rn->in_ix, rn->in_pitch);
+    }
+}
+
+/* two held play into each other: the link comes and goes smoothly */
+static inline void link_ease(Voice *o, int v)
+{
+    if (live.link[v] || o->ld > 0.f) {
+        float to = live.link[v] ? live.link_d : 0.f;
+        if (live.link[v])
+            o->link = live.link[v];
+        o->ld += (to - o->ld) * 0.0008f;
+        if (to == 0.f && o->ld < 1e-3f)
+            o->ld = 0.f;
+    }
+}
+
+/* a secret pair locked: the third sound's pitch, from the first of them */
+static void bond_start(void)
+{
+    body.id = live.bond, body.a = live.bond_a, body.b = live.bond_b;
+    body.hz = fmaxf(20.f, vox[body.a].basef);
+    while (body.hz < 110.f)
+        body.hz *= 2.f;
+    while (body.hz >= 220.f)
+        body.hz *= 0.5f;
+}
+
+/* a voice's own sound: what plays into it, FM or the sample, its timbre and its journey */
+static inline float voice_sound(Voice *o, int v, const InMod *imv)
+{
+    if (!o->active)
+        return 0.f;
+    InMod clash;
+    if (v != V_HAT && o->by) { /* FM.BY: the other drum's sound, at its own level (muted or not), into the carrier */
+        float x = vox[o->by - 1].last / voice_level[o->by - 1];
+        clash = *imv;
+        clash.pm_c += pm_u32(o->by_amt * x * 4294967296.f);
+        clash.ix *= 1.f + o->by_amt * fabsf(x);
+        imv = &clash;
+    }
+    float y = o->ld > 0.f ? linked_tick(o, v, imv) : v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
+    if (o->weave && o->active) /* (it may just have ended) */
+        y = weave_fx(o, v, v == V_HAT ? weave_hat(o, y) : y);
+    if (o->journey && o->active)
+        y = journey_tick(o, y);
+    return y * o->vel * voice_level[v]; /* (in this order: it rounds as the Miyoo version does) */
+}
+
+/* a voice for a frame: its rolls and links, its sound, and where that goes */
+static inline void voice_tick(Render *rn, int v, int n, uint32_t tp, const InMod *imv, Frame *f)
+{
+    Voice *o = &vox[v];
+    gain_cur[v] += rn->gstep[v];
+    o->lv += o->lv_step;
+    if (rn->lanes)
+        rn->lanes[n * NLANE + v] = 0.f;
+    if (o->rat_left > 0 && --o->rat_cd <= 0) {
+        o->rat_cd = o->rat_int;
+        o->rat_left--;
+        o->rat_vel *= 0.82f;
+        voice_trigger(v, o->rat_flags, o->rat_vel, 1, NULL);
+    }
+    tapbuf[v][tp] = 0.f;
+    link_ease(o, v);
+    if (live.bond && !body.id && v == 0)
+        bond_start();
+    int bodied = body.id && v == body.b;
+    if (!o->active && !bodied)
+        return;
+    float y = voice_sound(o, v, imv);
+    if (o->dc_g > 0.f) {
+        y += o->dc_y * o->dc_g;
+        o->dc_g -= rn->dc_step;
+    }
+    o->last = o->active ? y : 0.f;
+    if (bodied)
+        y += body_tick();
+    if (rn->vdrive[v] > 0.f)
+        y = softclip(y * (1.f + rn->vdrive[v])) * rn->vnorm[v];
+    y *= gain_cur[v] * o->lv;
+    tapbuf[v][tp] = y;
+    if (rn->lanes) /* MULTICHANNEL: the voice alone through MASTER, a soft saturation (clean below about
+                    * -12 dB, rounding the peaks) in place of the master drive, at the 16 bits' level */
+        rn->lanes[n * NLANE + v] = softclip(y * rn->master) * (32000.f / 32768.f);
+    if (!(rn->leave >> v & 1)) {
+        f->L += y * o->gl;
+        f->R += y * o->gr;
+    }
+    f->sendL += y * o->gl * rn->vsend[v];
+    f->sendR += y * o->gr * rn->vsend[v];
+    float a = fabsf(y);
+    if (a > meter_acc[v])
+        meter_acc[v] = a;
+}
+
+/* reverb bus: post-fader sends, wet returned onto the mix */
+static inline void verb_bus_tick(Render *rn, int n, Frame *f)
+{
+    if (!rn->any_send && verb_env <= 1e-4f)
+        return;
+    float wl = 0.f, wr = 0.f;
+    reverb_tick(0.5f * (f->sendL + f->sendR), &wl, &wr, song.verb_type, rn->verb_decay, rn->verb_tone);
+    if (rn->lanes && !rn->clk_lane) /* MULTICHANNEL: the return on its own (out 8), as the voices' lanes */
+        rn->lanes[n * NLANE + NV] = softclip(0.5f * (wl + wr) * rn->master) * (32000.f / 32768.f);
+    if (!(rn->leave >> NV & 1)) {
+        f->L += wl;
+        f->R += wr;
+    }
+    float a = fmaxf(fabsf(wl), fabsf(wr));
+    verb_env = fmaxf(a, verb_env * 0.9995f);
+}
+
+/* the master: its level and drive */
+static inline void master_tick(Render *rn, uint32_t tp, Frame *f)
+{
+    f->L = softclip(f->L * rn->master * (1.f + rn->mdrive)) * rn->mnorm;
+    f->R = softclip(f->R * rn->master * (1.f + rn->mdrive)) * rn->mnorm;
+    float a = fmaxf(fabsf(f->L), fabsf(f->R));
+    if (a > meter_acc[NV])
+        meter_acc[NV] = a;
+    tapbuf[NV][tp] = 0.5f * (f->L + f->R);
+}
+
+/* a frame to the output (clk: the clock's place, in steps) */
+static inline void out_tick(Render *rn, int n, double clk, Frame *f)
+{
+    /* mono audio on one side, sync pulses on the other */
+    if (rn->clk_lane) /* MULTICHANNEL: the pulses on their own output (out 8), the mix left stereo */
+        rn->lanes[n * NLANE + NV] = live.playing && fmod(clk, rn->clk_period) * sps < rn->clk_pulse ? 0.95f : 0.f;
+    else if (song.out_mode == OUT_MONO_CLOCK) {
+        float mono = 0.5f * (f->L + f->R), c = 0.f;
+        if (live.playing && fmod(clk, rn->clk_period) * sps < rn->clk_pulse)
+            c = 0.95f;
+        f->L = song.clk_side ? c : mono;
+        f->R = song.clk_side ? mono : c;
+    }
+    /* held to 16 bits: past full scale a sample would wrap round to the
+     * other side (a loud click) where the master's make-up gain lifts the
+     * soft clip's ceiling */
+    f->L = fminf(1.02f, fmaxf(-1.02f, f->L));
+    f->R = fminf(1.02f, fmaxf(-1.02f, f->R));
+    if (rn->o16) {
+        rn->o16[2 * n] = (int16_t)(f->L * 32000.f);
+        rn->o16[2 * n + 1] = (int16_t)(f->R * 32000.f);
+    }
+    else { /* the same level as the 16 bits */
+        rn->of[2 * n] = f->L * (32000.f / 32768.f);
+        rn->of[2 * n + 1] = f->R * (32000.f / 32768.f);
+    }
+}
+
+/* one of o16 (engine_render) or of (engine_render_io, engine_render_mc) is set; vin (engine_render_mc):
+ * each voice's own input, in place of in; lanes: each voice alone */
+static void render(const float *in, const float *const *vin, const int *vin_on, int16_t *o16, float *of,
+                   float *lanes, unsigned leave, int frames)
+{
+    flush_denormals();
+    sps = sr * 15.f / song.bpm;
+    if (step_phase > sps)
+        step_phase = sps;
+    int hit_n = hits_play(0, frames); /* MIDI's hits: the next one's frame */
+
+    Render rnd = {.in = in, .vin = vin, .vin_on = vin_on, .o16 = o16, .of = of, .lanes = lanes, .leave = leave}, *rn = &rnd;
+    render_mix(rn, frames);
+    render_source();
+    render_input(rn);
+    rn->clk_lane = rn->lanes && clock_lane_now && song.out_mode == OUT_MONO_CLOCK;
+    if (rn->clk_lane) /* out 8 the clock: the reverb stays in the mix */
+        rn->leave &= ~(1u << NV);
 
     for (int n = 0; n < frames; n++) {
         if (n >= hit_n)
             hit_n = hits_play(n, frames);
-        if (live.playing) {
-            step_phase -= sync_rate;
-            if (step_phase <= 0.0) {
-                step_phase += sps;
-                fire_step();
-            }
-            if (!pin_half && step_phase <= sps * 0.5)
-                pin_half = 1, pin_play();
-        }
-        if (--mv_ctl <= 0) {
-            mv_ctl = MOVE_CTL;
-            move_tick();
-            for (int v = 0; v < NV; v++)
-                if (moving[v])
-                    vsend[v] = fmaxf(0.f, fminf(100.f, mixed(v, song.send, song.kit_send) + move_add(v, TG_SEND))) / 100.f;
-        }
+        seq_tick(rn);
         double clk = clock_steps;
         clock_steps += sync_rate / sps;
 
-        InMod im = in_none;
-        InMod imx[NV]; /* MULTICHANNEL: each FM voice's own */
-        if (vin)
-            for (int v = 0; v < NV; v++) {
-                imx[v] = in_none;
-                int ext = vin_on[v], u = vsrc[v];
-                if (!ext && u < 0)
-                    continue;
-                /* an input after its GAIN, or another voice's sound as it stands (this frame's for one before
-                 * this voice, the last frame's for itself and those after it) */
-                float x = ext ? vin[v][n] * in_g : vox[u].last;
-                x = in_follow(&inf, x, &vin_dc[v], &vin_env[v]);
-                if (ext && fabsf(x) > in_peak) /* (the meter is the input's) */
-                    in_peak = fabsf(x);
-                in_mod(&imx[v], vtg[v], x, vin_env[v], vd[v], vpm[v], vix[v], vpitch[v]);
-            }
-        else if (in) { /* its level shows on the audio pop-up whether it goes anywhere or not */
-            float x = 0.5f * (in[2 * n] + in[2 * n + 1]) * in_g;
-            x = in_follow(&inf, x, &in_dc, &in_env);
-            if (fabsf(x) > in_peak)
-                in_peak = fabsf(x);
-            if (in_route != IN_OFF)
-                in_mod(&im, in_target, x, in_env, in_d, in_pm, in_ix, in_pitch);
-        }
-
-        float L = 0.f, R = 0.f, sendL = 0.f, sendR = 0.f;
+        InMod im, imx[NV];
+        input_tick(rn, n, &im, imx);
+        Frame f = {0};
         uint32_t tp = tap_pos & (TAP_N - 1);
         if (lanes)
             lanes[n * NLANE + NV] = 0.f;
-        for (int v = 0; v < NV; v++) {
-            Voice *o = &vox[v];
-            gain_cur[v] += gstep[v];
-            o->lv += o->lv_step;
-            if (lanes)
-                lanes[n * NLANE + v] = 0.f;
-            if (o->rat_left > 0 && --o->rat_cd <= 0) {
-                o->rat_cd = o->rat_int;
-                o->rat_left--;
-                o->rat_vel *= 0.82f;
-                voice_trigger(v, o->rat_flags, o->rat_vel, 1, NULL);
-            }
-            tapbuf[v][tp] = 0.f;
-            if (live.link[v] || o->ld > 0.f) {
-                float to = live.link[v] ? live.link_d : 0.f;
-                if (live.link[v])
-                    o->link = live.link[v];
-                o->ld += (to - o->ld) * 0.0008f;
-                if (to == 0.f && o->ld < 1e-3f)
-                    o->ld = 0.f;
-            }
-            if (live.bond && !body.id && v == 0) {
-                body.id = live.bond, body.a = live.bond_a, body.b = live.bond_b;
-                body.hz = fmaxf(20.f, vox[body.a].basef);
-                while (body.hz < 110.f)
-                    body.hz *= 2.f;
-                while (body.hz >= 220.f)
-                    body.hz *= 0.5f;
-            }
-            int bodied = body.id && v == body.b;
-            if (!o->active && !bodied)
-                continue;
-            const InMod *imv = vin ? &imx[v] : in_route == IN_ALL || in_route - IN_SUB == v ? &im : &in_none;
-            InMod clash;
-            if (v != V_HAT && o->by) { /* FM.BY: the other drum's sound, at its own level (muted or not), into the carrier */
-                float x = vox[o->by - 1].last / voice_level[o->by - 1];
-                clash = *imv;
-                clash.pm_c += pm_u32(o->by_amt * x * 4294967296.f);
-                clash.ix *= 1.f + o->by_amt * fabsf(x);
-                imv = &clash;
-            }
-            float y = !o->active ? 0.f : o->ld > 0.f ? linked_tick(o, v, imv) : v == V_HAT ? hat_tick(o) : fm_tick(o, imv);
-            if (o->weave && o->active)
-                y = weave_fx(o, v, v == V_HAT ? weave_hat(o, y) : y);
-            if (o->journey && o->active)
-                y = journey_tick(o, y);
-            y = y * o->vel * voice_level[v]; /* (in this order: it rounds as the Miyoo version does) */
-            if (o->dc_g > 0.f) {
-                y += o->dc_y * o->dc_g;
-                o->dc_g -= dc_step;
-            }
-            o->last = o->active ? y : 0.f;
-            if (bodied)
-                y += body_tick();
-            if (vdrive[v] > 0.f)
-                y = softclip(y * (1.f + vdrive[v])) * vnorm[v];
-            y *= gain_cur[v] * o->lv;
-            tapbuf[v][tp] = y;
-            if (lanes) /* MULTICHANNEL: the voice alone through MASTER, a soft saturation (clean below about
-                        * -12 dB, rounding the peaks) in place of the master drive, at the 16 bits' level */
-                lanes[n * NLANE + v] = softclip(y * master) * (32000.f / 32768.f);
-            if (!(leave >> v & 1)) {
-                L += y * o->gl;
-                R += y * o->gr;
-            }
-            sendL += y * o->gl * vsend[v];
-            sendR += y * o->gr * vsend[v];
-            float a = fabsf(y);
-            if (a > meter_acc[v])
-                meter_acc[v] = a;
-        }
-
-        /* reverb bus: post-fader sends, wet returned onto the mix */
-        if (any_send || verb_env > 1e-4f) {
-            float wl = 0.f, wr = 0.f;
-            reverb_tick(0.5f * (sendL + sendR), &wl, &wr, song.verb_type, verb_decay, verb_tone);
-            if (lanes && !clk_lane) /* MULTICHANNEL: the return on its own (out 8), as the voices' lanes */
-                lanes[n * NLANE + NV] = softclip(0.5f * (wl + wr) * master) * (32000.f / 32768.f);
-            if (!(leave >> NV & 1)) {
-                L += wl;
-                R += wr;
-            }
-            float a = fmaxf(fabsf(wl), fabsf(wr));
-            verb_env = fmaxf(a, verb_env * 0.9995f);
-        }
+        for (int v = 0; v < NV; v++)
+            voice_tick(rn, v, n, tp, vin ? &imx[v] : rn->in_route == IN_ALL || rn->in_route - IN_SUB == v ? &im : &in_none, &f);
+        verb_bus_tick(rn, n, &f);
 
         /* punch-in: buffer effect (latest R2 + direction wins) */
-        rbL[wpos & RB_MASK] = L;
-        rbR[wpos & RB_MASK] = R;
+        rbL[wpos & RB_MASK] = f.L;
+        rbR[wpos & RB_MASK] = f.R;
         if (src_on)
-            source_tick(&L, &R, fx_ramp);
+            source_tick(&f.L, &f.R, rn->fx_ramp);
         wpos++;
 
         /* punch-in: insert effects, stacked in slot order */
         for (int sl = 0; sl < NFXSLOT; sl++)
-            insert_tick(sl, &L, &R, clk, fx_ramp, gate_k);
+            insert_tick(sl, &f.L, &f.R, clk, rn->fx_ramp, rn->gate_k);
 
         /* L2: tempo-synced resonant lowpass sweep (or the left stick's
          * low-pass or high-pass) */
-        if (flt_mix > 0.f || swp.target > 0.f)
-            sweep_tick(&swp, &L, &R);
+        if (flt_mix > 0.f || rn->swp.target > 0.f)
+            sweep_tick(&rn->swp, &f.L, &f.R);
 
-        L = softclip(L * master * (1.f + mdrive)) * mnorm;
-        R = softclip(R * master * (1.f + mdrive)) * mnorm;
-        float a = fmaxf(fabsf(L), fabsf(R));
-        if (a > meter_acc[NV])
-            meter_acc[NV] = a;
-        tapbuf[NV][tp] = 0.5f * (L + R);
+        master_tick(rn, tp, &f);
         tap_pos++;
-
-        /* mono audio on one side, sync pulses on the other */
-        if (clk_lane) /* MULTICHANNEL: the pulses on their own output (out 8), the mix left stereo */
-            lanes[n * NLANE + NV] = live.playing && fmod(clk, clk_period) * sps < clk_pulse ? 0.95f : 0.f;
-        else if (song.out_mode == OUT_MONO_CLOCK) {
-            float mono = 0.5f * (L + R), c = 0.f;
-            if (live.playing && fmod(clk, clk_period) * sps < clk_pulse)
-                c = 0.95f;
-            L = song.clk_side ? c : mono;
-            R = song.clk_side ? mono : c;
-        }
-        /* held to 16 bits: past full scale a sample would wrap round to the
-         * other side (a loud click) where the master's make-up gain lifts the
-         * soft clip's ceiling */
-        L = fminf(1.02f, fmaxf(-1.02f, L));
-        R = fminf(1.02f, fmaxf(-1.02f, R));
-        if (o16) {
-            o16[2 * n] = (int16_t)(L * 32000.f);
-            o16[2 * n + 1] = (int16_t)(R * 32000.f);
-        }
-        else { /* the same level as the 16 bits */
-            of[2 * n] = L * (32000.f / 32768.f);
-            of[2 * n + 1] = R * (32000.f / 32768.f);
-        }
+        out_tick(rn, n, clk, &f);
     }
 
     for (int v = 0; v <= NV; v++) {
