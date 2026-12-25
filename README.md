@@ -105,6 +105,7 @@ These work on every page:
 | START | Play / stop |
 | L2 (hold) | Tempo-synced resonant filter sweep |
 | R2, then L2 (hold) | **FILL**: the beat fills in for as long as you hold L2 (see [Fill](#fill)) |
+| L2 + START while it plays (L3 on the Brick Pro) | **REMIX**: the beat played another way to the end of the bar; hold it to go on (see [Remix](#remix)) |
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
 | R2 + d-pad | Play the punch-in FX in slots 1-4 (up, down, left, right) |
 | R2 + X | Tap tempo |
@@ -137,6 +138,14 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32** or **1/64** (T: triplets), A goes back to 1/16, which is where every drum starts. It is
     the drum's HIT, STUT and GLCH together; a row of 16 at 1/8 takes two bars, at 1/32 half a bar. A drum not at 1/16 shows its rate
     inside its HIT ring. Each pattern slot keeps its five drums' rates, so loading another pattern, or the chain, changes them.
+  - **COMP** (after Jaffedrone's): a drum listens to another drum's HIT row and keeps out of its way, EUCLID or STEPS. On the pop-up's
+    COMP row, left / right pick OFF, AVOID or GAPS, X / Y the drum it listens to (**WITH**), and A is OFF.
+    **AVOID** leaves out what would land with one of that drum's hits. **GAPS** moves such a hit to the nearest free step of its own row,
+    with its locks, STUT and GLCH, so the drum keeps its number of hits; with no free step left, it is left out.
+    It hears the other row as it is set, whatever that drum's own COMP, CHANCE or COND do, so two drums can listen to each
+    other. A muted drum, or one with HIT off, isn't heard. The pattern itself never changes: on the page, hits left out are hollow and
+    moved ones are drawn where they land. With rows of different lengths or rates that differs each time round.
+    Each pattern slot keeps its own. FILL, the remix and PLAY's turns add hits of their own, which can land together again.
   - **Step locks**: SELECT in the pop-up picks what X / Y change on the HIT row: LENGTH, or the HIT step
     picked's own **PITCH** (-24 to +24 semitones), **LEVEL** (100% down to 5%), **CHANCE** (100% down to 5%),
     **ROLL** (as set, none, or a stutter of x2 to x8 whatever the STUT row does) or **COND**, when it
@@ -321,6 +330,23 @@ a COND plays, hits stutter now and then and all of them in the bar's last beat, 
 rhythm three steps behind, softer. SUB keeps to its own hits. Nothing in the song changes. You can let go of R2 once it is on, and
 R2 + d-pad plays the punch-in FX over it. (L2 first is the sweep, as before.) Over MIDI it is CC 69, a pad or a pedal.
 
+### Remix
+
+Press **L3** on the Brick Pro, or hold **L2** and press **START** while the beat plays: from the next step to the end of the bar the
+pattern is played another way (pressed in the bar's last beat, through the next bar as well). Hold the button and it goes on, another
+way each bar, until the bar you let go in ends. Press again while it plays to call it off. The part of the bar it plays is lit under the
+header, and its name shows at the bottom right:
+
+- **CUT UP**: the bar's 8ths in another order, a stutter here and there.
+- **GHOSTS**: soft hits round the snare's own, and a roll into the bar line.
+- **HALF**: the bar's first half over the whole of it; the hat goes on as it was.
+- **ECHOES**: snare and perc come again after three steps and after six, softer; the hat plays only between the beats.
+- **TRADE**: kick and snare swap rhythms, and so do perc and hat.
+- **BACKWARDS**: the bar's steps from the last to the first.
+
+It is never the same one twice running, and nothing in the song changes. FILL ends it. Over MIDI it is CC 68. (With L2 + START the sweep
+opens again, so you hear the remix. L2 held with L3 gives you both.)
+
 ### Undo
 
 **R2 + L1** takes back the last change to the song and **R2 + R1** makes it again, 32 deep: settings, dice, random sounds,
@@ -354,7 +380,7 @@ go, and nothing they do is saved.
 | right, up / down / left / right | Plays FX slot 1 / 2 / 3 / 4, as R2 + the d-pad |
 | on PLAY: left | Up and to the sides: holds the drum it points at, SUB at the left to HAT at the right |
 | on PLAY: right | Up BEND, right DUST, left HOLLOW, and down SPARK (keys and clicks); between two of them both, fused |
-| L3 (click) | Tap tempo |
+| L3 (click) | The [remix](#remix); hold it to go on. Tap tempo is R2 + X |
 | R3 (click) | The next L2 sweep rate, as SELECT |
 | HOME (on the left, under the volume keys) | Random sounds, as the Brick's side switch |
 

@@ -599,6 +599,73 @@ static int lane_at(int v, int t)
     return t < 0 || n % 96 ? -1 : (int)(n / 96);
 }
 
+/* COMP: a drum listening to another's HIT row (engine.h) */
+const char *const comp_names[NCOMP] = {"OFF", "AVOID", "GAPS"};
+int comp_drum(int v, int with) { return (v + 1 + clampi(with, 0, NV - 2)) % NV; }
+
+/* the drum voice v listens to has a hit where v's step `at` begins */
+static int comp_clash(int v, int at)
+{
+    int w = comp_drum(v, song.comp_with[v]), t = lane_at(w, at * (96 / rate_num(v)));
+    return t >= 0 && song.cell[w][ROW_HIT].on && !song.mute[w] && cell_hit(w, ROW_HIT, t);
+}
+
+uint32_t comp_row(int v, int pass, signed char from[MAX_STEPS])
+{
+    const Cell *c = &song.cell[v][ROW_HIT];
+    int n = clampi(c->steps, 1, MAX_STEPS), base = pass * n;
+    uint32_t left = 0, taken = 0;
+    for (int i = 0; i < n; i++) {
+        int hit = c->on && cell_hit(v, ROW_HIT, base + i), clash = song.comp[v] && comp_clash(v, base + i);
+        from[i] = (signed char)(hit && !clash ? i : -1);
+        left |= (uint32_t)(hit && clash) << i;
+        taken |= (uint32_t)(hit || clash) << i;
+    }
+    for (int i = 0; i < n && song.comp[v] == COMP_GAPS; i++)
+        for (int d = 1; d < n && left >> i & 1; d++)
+            for (int k = 0; k < 2; k++) { /* the nearest free step, after it before before it */
+                int to = k ? i - d : i + d;
+                if (to < 0 || to >= n || taken >> to & 1)
+                    continue;
+                from[to] = (signed char)i, taken |= 1u << to, left &= ~(1u << i);
+                break;
+            }
+    return left;
+}
+
+/* what lane v has on its step `at`, a TRIG_ bit a row, as COMP leaves it; *src: the step a hit there is from */
+static int lane_flags(int v, int at, int *src)
+{
+    int flags = 0;
+    *src = at;
+    if (at < 0)
+        return 0;
+    for (int r = 0; r < NROW; r++)
+        if (song.cell[v][r].on && cell_hit(v, r, at))
+            flags |= 1 << r;
+    if (!song.comp[v])
+        return flags;
+    if (comp_clash(v, at))
+        return 0;
+    if (song.comp[v] == COMP_GAPS && !(flags & TRIG_HIT)) {
+        signed char from[MAX_STEPS];
+        int n = clampi(song.cell[v][ROW_HIT].steps, 1, MAX_STEPS);
+        comp_row(v, at / n, from);
+        if (from[at % n] >= 0) {
+            *src = at - at % n + from[at % n];
+            for (int r = 0; r < NROW; r++)
+                if (song.cell[v][r].on && cell_hit(v, r, *src))
+                    flags |= 1 << r;
+        }
+    }
+    return flags;
+}
+static int lane_hit(int v, int at)
+{
+    int src;
+    return lane_flags(v, at, &src) & TRIG_HIT;
+}
+
 /* whether a step with condition c plays on step s: the row's pass, counted from START */
 static int cond_ok(int v, int s, int c)
 {
@@ -2072,6 +2139,8 @@ void slot_save(int i)
     memcpy(song.slot_mute[i], song.mute, sizeof song.mute);
     song.slot_st[i] = song.st;
     memcpy(song.slot_rate[i], song.rate, sizeof song.rate);
+    memcpy(song.slot_comp[i], song.comp, sizeof song.comp);
+    memcpy(song.slot_comp_with[i], song.comp_with, sizeof song.comp_with);
     song.slot_used[i] = 1;
     live.cur_slot = i;
 }
@@ -2084,6 +2153,8 @@ void slot_load(int i)
     memcpy(song.mute, song.slot_mute[i], sizeof song.mute);
     song.st = song.slot_st[i];
     memcpy(song.rate, song.slot_rate[i], sizeof song.rate);
+    memcpy(song.comp, song.slot_comp[i], sizeof song.comp);
+    memcpy(song.comp_with, song.slot_comp_with[i], sizeof song.comp_with);
     live.cur_slot = i;
 }
 
@@ -2094,6 +2165,8 @@ void slot_clear(int i)
     memset(song.slot_mute[i], 0, sizeof song.slot_mute[i]);
     memset(&song.slot_st[i], 0, sizeof song.slot_st[i]);
     memset(song.slot_rate[i], 0, sizeof song.slot_rate[i]);
+    memset(song.slot_comp[i], 0, sizeof song.slot_comp[i]);
+    memset(song.slot_comp_with[i], 0, sizeof song.slot_comp_with[i]);
     if (live.cur_slot == i)
         live.cur_slot = -1;
 }
@@ -2277,7 +2350,7 @@ static int first_since(int u, int t, int from)
 {
     for (int k = t - t % 192 + from * 12; k < t; k++) {
         int at = lane_at(u, k);
-        if (at >= 0 && song.cell[u][ROW_HIT].on && cell_hit(u, ROW_HIT, at))
+        if (lane_hit(u, at))
             return 0;
     }
     return t % 192 >= from * 12;
@@ -2325,7 +2398,7 @@ static int fill_step(int v, int u, int s, int t, int *flags)
 {
     int place = s & 15, own = *flags & TRIG_HIT;
     int back = lane_at(u, t - 36); /* (three 16ths) */
-    if (v == V_SUB || (!own && (place < 8 || back < 0 || !song.cell[u][ROW_HIT].on || !cell_hit(u, ROW_HIT, back))))
+    if (v == V_SUB || (!own && (place < 8 || !lane_hit(u, back))))
         return 0;
     *flags |= TRIG_HIT;
     if (place >= 12 || (own && ((s + v) & 3) == 3))
@@ -2348,29 +2421,113 @@ static int sub_i; /* the next of sub_at */
 static const int sub_at[] = {3, 4, 6, 8, 9}; /* where the lanes' faster steps, and the triplets', fall within a 16th: twelfths */
 #define NSUB 5
 
+/* The REMIX (engine.h): each bar one of these, never the last one again */
+const char *const remix_names[NREMIX] = {"CUT UP", "GHOSTS", "HALF", "ECHOES", "TRADE", "BACKWARDS"};
+static const unsigned char remix_pair[NV] = {V_SUB, V_SNARE, V_KICK, V_HAT, V_PERC};
+static uint32_t remix_seed = 0x6d2b79f5u; /* of its own, so the sounds' numbers stay as they were */
+static void remix_new(void)
+{
+    remix_seed = remix_seed * 1664525u + 1013904223u;
+    live.remix_style = (live.remix_style + 1 + (int)((remix_seed >> 16) % (NREMIX - 1))) % NREMIX;
+}
+/* 0..99, the same for a drum and a step all through a bar's remix */
+static int remix_roll(int v, int s)
+{
+    uint32_t h = remix_seed ^ (uint32_t)(s & 15) * 0x9e3779b9u ^ (uint32_t)v * 0x85ebca6bu;
+    h ^= h >> 15, h *= 0x2c1b3c6du, h ^= h >> 13;
+    return (int)(h % 100u);
+}
+int engine_remix(int down)
+{
+    if (!down || !live.playing) {
+        live.remix_held = 0;
+        return down ? -1 : live.remix_to > 0;
+    }
+    if (live.remix_to > 0) {
+        live.remix_to = live.remix_held = 0;
+        return 0;
+    }
+    remix_new();
+    live.remix_from = next_step;
+    live.remix_to = (next_step & ~15) + ((next_step & 15) < 12 ? 16 : 32); /* (in the last beat: the next bar as well) */
+    return live.remix_held = 1;
+}
+static void remix_bar(int s)
+{
+    if (live.fill)
+        live.remix_to = 0; /* the one or the other */
+    if (live.remix_to > 0 && s >= live.remix_to)
+        live.remix_to = live.remix_held ? (s & ~15) + 16 : 0;
+    if (live.remix_to > 0 && !(s & 15) && s > live.remix_from)
+        remix_new();
+}
+/* where in the song drum v is, in place of twelfth t */
+static int remix_time(int rx, int v, int t)
+{
+    static const unsigned char cut[6][8] = {{0, 1, 0, 1, 4, 5, 4, 3}, {0, 0, 2, 3, 4, 4, 6, 6}, {0, 1, 6, 1, 0, 5, 6, 7},
+                                            {4, 1, 2, 2, 0, 5, 7, 7}, {0, 3, 2, 3, 0, 3, 6, 6}, {0, 1, 1, 0, 4, 2, 2, 7}};
+    if (t < 0)
+        return t;
+    int in = t % 192, bar = t - in;
+    if (rx == RX_CUT) /* the bar's 8ths in another order */
+        return bar + cut[(remix_seed >> 20) % 6][in / 24] * 24 + in % 24;
+    if (rx == RX_HALF && v != V_HAT) /* the bar's first half over all of it, the hat as it was */
+        return in & 1 ? -1 : bar + in / 2;
+    if (rx == RX_BACK)
+        return bar + (15 - in / 12) * 12 + in % 12;
+    return t;
+}
+/* what it adds and leaves out on step s: the drum's flags */
+static int remix_step(int rx, int v, int u, int s, int t, int flags, float *vel)
+{
+    int p = s & 15, hit = flags & TRIG_HIT, roll = remix_roll(v, s);
+    if (rx == RX_CUT && hit && roll < 25)
+        flags |= TRIG_STUT;
+    if (rx == RX_GHOSTS) { /* soft hits round the snare's own, and a roll into the bar line */
+        if (v == V_KICK && p >= 14)
+            return 0;
+        if (v == V_SNARE && p >= 13)
+            return *vel = 0.45f + 0.2f * (p - 13), TRIG_HIT | (p == 15 ? TRIG_STUT : 0);
+        int by = v == V_SNARE && (lane_hit(u, lane_at(u, t - 12)) || lane_hit(u, lane_at(u, t + 12)));
+        if (!hit && p & 1 && ((by && roll < 70) || (v == V_PERC && roll < 25)))
+            return *vel = 0.3f, TRIG_HIT;
+        if (v == V_SNARE && hit && roll < 35)
+            flags |= TRIG_STUT;
+    }
+    if (rx == RX_ECHOES) { /* the snare and the perc again, three steps and six after; the hat only between the beats */
+        if (v == V_HAT)
+            return (p & 3) == 2 ? flags : 0;
+        if ((v == V_SNARE || v == V_PERC) && !hit)
+            for (int k = 1; k <= 2; k++)
+                if (lane_hit(u, lane_at(u, t - 36 * k)))
+                    return *vel = k == 1 ? 0.55f : 0.3f, TRIG_HIT;
+    }
+    return flags;
+}
+
 /* what the drums play at step s, j twelfths into it. Between the 16ths only a lane at a rate of its own has steps */
 static void fire_lanes(int s, int j)
 {
     int all = perf_step(s, j); /* s and j, unless a PLAY pad is on */
+    int rx = live.remix_to > 0 && s >= live.remix_from && s < live.remix_to ? live.remix_style : -1;
     for (int v = 0; v < NV; v++) {
-        int flags = 0, u = perf_lane(v, s), t = all;
+        int flags, src, u = perf_lane(v, s), t = all;
+        if (rx >= 0)
+            t = remix_time(rx, v, t), u = rx == RX_TRADE ? remix_pair[u] : u;
         if (pf_age[PF_FALL] && t >= 0) /* from one drum to the next, two steps later each */
             t -= 24 * v;
         int at = lane_at(u, t);
         if (pf_age[PF_GAPS]) { /* inside out: where the drum was still, two steps after its hits */
-            int own = at >= 0 && song.cell[u][ROW_HIT].on && cell_hit(u, ROW_HIT, at);
-            at = own ? -1 : lane_at(u, t - 24);
+            at = lane_hit(u, at) ? -1 : lane_at(u, t - 24);
         }
         if (j && at < 0)
             continue;
-        for (int r = 0; r < NROW; r++)
-            if (at >= 0 && song.cell[u][r].on && cell_hit(u, r, at))
-                flags |= 1 << r;
+        flags = lane_flags(u, at, &src);
         const StepLock *lk = NULL;
         float vel = 1.f;
         if (song.st.seq[u] && flags & TRIG_HIT) { /* TrimUI: the step's locks */
-            lk = &song.st.lock[u][cell_step_bit(u, ROW_HIT, at)];
-            if (!live.fill && ((lk->cond && !cond_ok(u, at, lk->cond)) || (lk->skip && step_chance() < lk->skip))) {
+            lk = &song.st.lock[u][cell_step_bit(u, ROW_HIT, src)];
+            if (!live.fill && ((lk->cond && !cond_ok(u, src, lk->cond)) || (lk->skip && step_chance() < lk->skip))) {
                 int k = s - live.call_at;
                 if (j || !live.call_on || k < 0 || k > 15 || !(live.call_mask[k] >> v & 1))
                     continue;
@@ -2388,6 +2545,8 @@ static void fire_lanes(int s, int j)
         flags = perf_strip(v, u, s, j, t, flags);
         if (live.fill && !j && fill_step(v, u, s, t, &flags))
             vel = 0.55f;
+        if (rx >= 0 && !j)
+            flags = remix_step(rx, v, u, s, t, flags, &vel);
         if (live.call_on) { /* call and answer: the beat goes on, further back */
             vel *= 0.3f;
             int k = s - live.call_at;
@@ -2409,6 +2568,7 @@ static void fire_step(void)
     if (s % 16 == 0)
         chain_bar_line();
     perf_ages();
+    remix_bar(s);
     fire_lanes(s, 0);
     sub_i = 0;
     pin_play();
@@ -2667,6 +2827,8 @@ void engine_set_playing(int on)
             chain_fresh = 1;
     }
     live.playing = on;
+    if (!on)
+        live.remix_to = live.remix_held = 0;
     if (!on && rep_armed) {
         rep_armed = 0;
         rep_start = wpos;
@@ -2755,6 +2917,8 @@ void engine_set_position(double steps)
     live.step = s;
     clock_steps = steps;
     next_step = s + 1;
+    if (s < live.remix_from - 1)
+        live.remix_to = 0; /* back to before it: it doesn't wait there */
     step_phase = sps * (1.0 - frac);
     if (step_phase < 1.0)
         step_phase = 1.0;
@@ -3904,6 +4068,9 @@ int song_load(const char *path)
         for (int v = 0; v < NV; v++) {
             int8_t *r = i < 0 ? &s.rate[v] : &s.slot_rate[i][v];
             *r = (int8_t)clampi(*r, RATE_SLOW, RATE_FAST);
+            uint8_t *c = i < 0 ? &s.comp[v] : &s.slot_comp[i][v], *w = i < 0 ? &s.comp_with[v] : &s.slot_comp_with[i][v];
+            *c = *c < NCOMP ? *c : COMP_OFF;
+            *w = *w < NV - 1 ? *w : 0;
         }
     live.cur_slot = -1;
     live.cur_kit = -1;

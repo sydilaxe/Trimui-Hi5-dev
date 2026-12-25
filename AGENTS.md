@@ -45,6 +45,10 @@ Where the code comes from:
 - The lanes' rates (`Song.rate`, `slot_rate`): 0 is a 16th a step, and with all at 0 the engine is what it was. `fire_lanes` runs on the
   16ths and between them at `sub_at`, in twelfths of a 16th; a lane's own step comes from `lane_at` (engine) or `lane_now` / `lane_pos`
   (screen), never from `live.step`.
+- COMP (`Song.comp`, `comp_with`, `slot_comp*`; `comp_row`, `lane_flags`): whatever asks what a lane plays goes through `lane_flags` / `lane_hit`,
+  not `cell_hit`, which is the row as set (what the other drum hears). It is worked out each time and never written to the pattern.
+- REMIX (`engine_remix`, `remix_time`, `remix_step`; L3, L2 + START, CC 68) is played as it goes, like FILL, and has numbers of its own
+  (`remix_seed`), so off the sound is what it was. Its ways have plain names, no genre's.
 - PLAY's turns of the beat (`PF_THIN` to `PF_ALONE`, `perf_step`, `perf_lane`, `perf_strip`; `turns` and `rolls` in `src/ui_play.c`)
   each open at a level (`perf_need`) and have a form of the flower (`pw` in `src/form.c`).
 - Saves up to `SONG_MAGIC_V17` had eight kits: `widen` spreads them into today's layout before anything else, so `SONG_Vn_SIZE` are

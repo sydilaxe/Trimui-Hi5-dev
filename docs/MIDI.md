@@ -112,4 +112,5 @@ and how deep (the audio pop-up's INPUT TO and DEPTH). CC 69 is a pedal or pad he
 | 116 | Audio INPUT TO | 0-21 OFF, 22-42 ALL FM, 43-63 SUB, 64-85 KICK, 86-106 SNARE, 107-127 PERC |
 | 117 | Audio input DEPTH | 0 to 100 |
 | 69 | FILL, while it is on | 0-63 off, 64-127 on |
+| 68 | REMIX, as the button: on is the press, off lets go | 0-63 off, 64-127 on |
 <!-- end cc table -->

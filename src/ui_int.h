@@ -71,8 +71,10 @@ extern const char *const mix_row_names[2][NMIXROW_MASTER], *const verb_names[NVE
 /* the SEQUENCER pop-up */
 enum { LY_LEN, LY_PITCH, LY_LEVEL, LY_CHANCE, LY_ROLL, LY_COND, NLAYER };
 extern const char *const layer_names[NLAYER];
-extern int sp_open, sp_v, sp_row, sp_k, sp_layer; /* sp_row: 0 EUCLID / STEPS, SP_RATE, or 1 + a row */
+extern int sp_open, sp_v, sp_row, sp_k, sp_layer; /* sp_row: 0 EUCLID / STEPS, SP_RATE, SP_COMP, or 1 + a row */
 #define SP_RATE (NROW + 1)
+#define SP_COMP (NROW + 2)
+#define SP_ON_ROW (sp_row && sp_row < SP_RATE)
 void lock_text(const StepLock *L, int layer, char *s, int n, int full);
 int step_locked(const StepLock *L);
 
@@ -101,6 +103,8 @@ extern const UpdateStatus *upd;
 extern int upd_open;
 int aud_up(void); /* the audio pop-up is */
 extern int rec_tracks;        /* a recording: 0 the mix, 1 each lane beside it */
+void remix_press(int down); /* the REMIX pressed, or let go; under the lock */
+extern int remix_cc;
 extern int fill_l2, fill_cc;  /* what holds FILL: L2 with R2, a pedal over MIDI */
 extern atomic_int notes_play; /* what a MIDI note plays now: 0 the map's drums, 1 the PLAY page's, 2 none */
 

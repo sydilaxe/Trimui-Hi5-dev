@@ -22,6 +22,10 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 - **PLAY has eleven more ways to turn the beat**, from level 2 to level 12, each with its sound and its own form of the flower. Four
   strip the beat back. The three buttons together, one pressed twice and held, or with one or two drums held; a new level says which.
   DUST + HOLLOW, BEND + DUST, BEND + HOLLOW and all three no longer only add up on the whole beat: each has a rhythm of its own.
+- **COMP**: a drum listens to another's HIT row, and leaves out what would land with it (AVOID) or moves it to the nearest free step
+  (GAPS). The COMP row of the SEQUENCER pop-up; each pattern slot keeps its own.
+- **REMIX**: the beat played another way to the end of the bar, or for as long as it is held. L3 on the Brick Pro (tap tempo is
+  still R2 + X), L2 + START on the Brick, CC 68.
 - **32 kits** in place of 8: up / down on the SONG page's kits. MIDI program changes 9-40 load them (CC 115 the first eight).
 - **Keep a drum's sound by name**: hold A and press START on SYNTH, 16 for each drum; R2 + A / B go round them.
 - **A song saved by this version won't open in an older HI5.** Older songs open here as they were.
@@ -212,8 +216,8 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
   tempo and phase, START / CONTINUE / STOP / song position follow it.
 - **iPad over USB:** plug the Brick's bottom USB-C port into an iPad, then set **IPAD USB** in the audio pop-up to RECORD (iPad apps such as AUM or GarageBand record the Brick's output) or SAMPLE (the iPad's audio comes in as the Brick's input). MIDI runs both ways in either setting. One audio direction at a time is the Brick's hardware limit. OFF gives the port back. Tested on the Brick Pro.
 - **USB audio:** a USB sound card or DAC takes over the output while it is plugged in.
-- **Brick Pro:** the left stick closes the L2 filter by hand; the right stick plays FX slots 1-4; L3 taps
-  the tempo, R3 cycles the L2 sweep rate.
+- **Brick Pro:** the left stick closes the L2 filter by hand; the right stick plays FX slots 1-4; L3 plays
+  the remix, R3 cycles the L2 sweep rate.
 - **Updates itself** from this repo's releases, each device fetching its own package.
 
 If you hear crackles, set `HI5_BUFFER=1024` in `launch.sh` in the app folder

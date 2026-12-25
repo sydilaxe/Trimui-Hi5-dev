@@ -1048,7 +1048,7 @@ static void test_steps(const char *out, uint32_t *fb)
     while (v < NV - 1 && !song.st.seq[v])
         v++;
     pop &= song.st.seq[v];
-    press(BTN_DOWN), press(BTN_DOWN); /* past RATE, HIT */
+    press(BTN_DOWN), press(BTN_DOWN), press(BTN_DOWN); /* past RATE and COMP, HIT */
     uint32_t m0 = song.st.mask[v][ROW_HIT];
     int len = song.cell[v][ROW_HIT].steps;
     press(BTN_RIGHT), press(BTN_A);
@@ -1229,7 +1229,7 @@ static void test_steps(const char *out, uint32_t *fb)
            still && moves && mute);
     song.mute[V_KICK] = 0;
     ui_button(BTN_B, 1), press(BTN_START), ui_button(BTN_B, 0);
-    press(BTN_A), press(BTN_DOWN), press(BTN_DOWN);
+    press(BTN_A), press(BTN_DOWN), press(BTN_DOWN), press(BTN_DOWN);
     for (int k = 0; k < NV; k++)
         if (song.st.seq[k] && k != V_SNARE) {
             song.cell[k][ROW_HIT].steps = 16, song.st.mask[k][ROW_HIT] = 0x9249, cell_step_sync(k, ROW_HIT);
@@ -2561,6 +2561,265 @@ static void test_rate(const char *out, uint32_t *fb)
     steps_default(), song_default();
 }
 
+/* COMP: the hits two drums play over `steps` 16ths, and how many fall together */
+static void comp_play(int a, int b, int steps, int *na, int *nb, int *both)
+{
+    static float o[2 * 64];
+    int frames = (int)(RATE * 15.f / song.bpm) * steps - 64;
+    *na = *nb = *both = 0;
+    engine_set_playing(0), engine_set_playing(1);
+    for (int f = 0; f < frames; f += 64) {
+        uint32_t ta = live.row_count[a][ROW_HIT], tb = live.row_count[b][ROW_HIT];
+        engine_render_io(NULL, o, 64);
+        int ha = live.row_count[a][ROW_HIT] != ta, hb = live.row_count[b][ROW_HIT] != tb;
+        *na += ha, *nb += hb, *both += ha && hb;
+    }
+    engine_set_playing(0);
+}
+static void comp_cells(int k, int same) /* a KICK and a SNARE, another pair each k */
+{
+    static const unsigned char len[] = {16, 12, 13, 7, 15, 9};
+    steps_default();
+    song.bpm = 240.f;
+    for (int v = 0; v < NV; v++)
+        for (int r = 0; r < NROW; r++)
+            song.cell[v][r].on = 0;
+    int n = same ? 16 : len[k % 6];
+    song.cell[V_KICK][ROW_HIT] = (Cell){1, 16, (uint8_t)(3 + k % 6), (uint8_t)(k % 5)};
+    song.cell[V_SNARE][ROW_HIT] = (Cell){1, (uint8_t)n, (uint8_t)(same ? 4 + k % 4 : n / 2), (uint8_t)(k % 3)};
+    lane_set_steps(V_SNARE, k & 1), lane_set_steps(V_KICK, k >> 1 & 1);
+}
+static void test_comp(const char *out, uint32_t *fb)
+{
+    static int16_t a[2 * 4 * RATE], b[2 * 4 * RATE];
+    char path[512];
+    int na, nb, both, n0, m0, clash, avoid = 1, gaps = 1, met = 0;
+    /* OFF: the rows are as they are, whatever WITH says */
+    int off = 1;
+    for (int k = 0; k < 12; k++) {
+        comp_cells(k, 0);
+        song.rate[V_SNARE] = (int8_t)(k % 3 - 1), song.rate[V_KICK] = (int8_t)(k % 4 == 3 ? -2 : 0);
+        for (int v = 0; v < NV; v++)
+            song.comp_with[v] = (uint8_t)((v + k) % (NV - 1));
+        for (int v = 0; v < NV; v++) { /* the row as it is */
+            signed char from[MAX_STEPS];
+            off &= !comp_row(v, k, from);
+            for (int i = 0, n = song.cell[v][ROW_HIT].steps; i < n; i++)
+                off &= (from[i] == i) == (song.cell[v][ROW_HIT].on && cell_hit(v, ROW_HIT, k * n + i));
+        }
+        comp_play(V_SNARE, V_KICK, 96, &n0, &m0, &clash);
+        met += clash;
+        song.comp_with[V_SNARE] = (V_KICK - V_SNARE - 1 + NV) % NV;
+        for (int c = COMP_AVOID; c <= COMP_GAPS; c++) {
+            song.comp[V_SNARE] = (uint8_t)c;
+            comp_play(V_SNARE, V_KICK, 96, &na, &nb, &both);
+            int ok = !both && nb == m0 && (c == COMP_GAPS ? na >= n0 - clash : na == n0 - clash);
+            if (!ok)
+                avoid = 0, printf("  COMP %s, case %d: %d of %d hits, %d together of %d\n", comp_names[c], k, na, n0, both, clash);
+        }
+        /* where there is room, every hit is kept; and both ways round they never wait for each other */
+        comp_cells(k, 1);
+        comp_play(V_SNARE, V_KICK, 64, &n0, &m0, &clash);
+        song.comp_with[V_SNARE] = (V_KICK - V_SNARE - 1 + NV) % NV, song.comp[V_SNARE] = COMP_GAPS;
+        comp_play(V_SNARE, V_KICK, 64, &na, &nb, &both);
+        if (both || na != n0 || nb != m0)
+            gaps = 0, printf("  COMP GAPS, case %d: %d hits of %d, %d together\n", k, na, n0, both);
+    }
+    /* no room: left out, not on top; the pattern itself is never written to */
+    comp_cells(0, 1);
+    song.cell[V_KICK][ROW_HIT].hits = 16, song.comp[V_SNARE] = COMP_GAPS, song.comp_with[V_SNARE] = (V_KICK - V_SNARE - 1 + NV) % NV;
+    Song was = song;
+    comp_play(V_SNARE, V_KICK, 32, &na, &nb, &both);
+    gaps &= !na && nb == 32 && !memcmp(was.cell, song.cell, sizeof was.cell) && !memcmp(&was.st, &song.st, sizeof was.st);
+    /* it hears the row as set: the other's own COMP, a CHANCE and a COND are nothing to it; muted or off, it isn't heard */
+    comp_cells(0, 1);
+    song.cell[V_KICK][ROW_HIT] = song.cell[V_SNARE][ROW_HIT] = (Cell){1, 4, 1, 0};
+    song.comp_with[V_SNARE] = (V_KICK - V_SNARE - 1 + NV) % NV, song.comp_with[V_KICK] = (V_SNARE - V_KICK - 1 + NV) % NV;
+    song.comp[V_SNARE] = song.comp[V_KICK] = COMP_AVOID;
+    comp_play(V_SNARE, V_KICK, 32, &na, &nb, &both);
+    int hears = !na && !nb; /* both stand aside */
+    song.comp[V_KICK] = COMP_OFF, lane_set_steps(V_KICK, 1);
+    song.st.lock[V_KICK][cell_step_bit(V_KICK, ROW_HIT, 0)].cond = COND_4OF4;
+    comp_play(V_SNARE, V_KICK, 32, &na, &nb, &both), hears &= !na && nb == 2;
+    song.mute[V_KICK] = 1;
+    comp_play(V_SNARE, V_KICK, 32, &na, &nb, &both), hears &= na == 8;
+    song.mute[V_KICK] = 0, song.cell[V_KICK][ROW_HIT].on = 0;
+    comp_play(V_SNARE, V_KICK, 32, &na, &nb, &both), hears &= na == 8;
+    /* a moved step keeps its locks: soft where it was, soft where it lands */
+    comp_cells(0, 1);
+    song.cell[V_KICK][ROW_HIT] = song.cell[V_SNARE][ROW_HIT] = (Cell){1, 4, 1, 0};
+    lane_set_steps(V_SNARE, 1), song.st.lock[V_SNARE][0].drop = 60;
+    song.comp[V_SNARE] = COMP_GAPS, song.comp_with[V_SNARE] = (V_KICK - V_SNARE - 1 + NV) % NV;
+    comp_play(V_SNARE, V_KICK, 16, &na, &nb, &both);
+    hears &= na == 4 && fabsf(live.hit_vel[V_SNARE] - 0.4f) < 0.01f;
+
+    /* the pattern slots, the save, a bad file, an older one; the pop-up's row, and undo */
+    steps_default();
+    song.comp[V_HAT] = COMP_GAPS, song.comp_with[V_HAT] = 2, slot_save(0);
+    song.comp[V_HAT] = COMP_OFF, slot_save(1);
+    slot_load(0);
+    int slots = song.comp[V_HAT] == COMP_GAPS && song.comp_with[V_HAT] == 2;
+    slot_load(1), slots &= !song.comp[V_HAT], slot_load(0);
+    song.comp[V_SUB] = 77, song.comp_with[V_SUB] = 9;
+    snprintf(path, sizeof path, "%s/comp.sav", out);
+    slots &= song_save(path), song_default();
+    slots &= song_load(path) && song.comp[V_HAT] == COMP_GAPS && song.slot_comp[0][V_HAT] == COMP_GAPS && !song.slot_comp[1][V_HAT] &&
+             !song.comp[V_SUB] && !song.comp_with[V_SUB];
+    song.magic = 0x48493511u;
+    FILE *f = fopen(path, "wb");
+    write_old_song(f, NFMX, SONG_V17_SIZE), fclose(f);
+    slots &= song_load(path) && !song.comp[V_HAT] && !song.slot_comp[0][V_HAT];
+    comp_cells(1, 1), undo_reset(), ui_set_page(PAGE_PATTERN);
+    song.cell[V_SNARE][ROW_HIT] = (Cell){1, 16, 6, 0}, song.cell[V_KICK][ROW_HIT] = (Cell){1, 16, 4, 0}, lane_set_steps(V_SNARE, 0);
+    song.cell[V_HAT][ROW_HIT] = (Cell){1, 16, 7, 0};
+    song.comp[V_HAT] = COMP_AVOID, song.comp_with[V_HAT] = (V_KICK - V_HAT - 1 + NV) % NV;
+    for (int i = 0; i < NV && !(sp_open && sp_v == V_SNARE); i++) { /* wherever the cursor was left */
+        if (sp_open)
+            press(BTN_B), press(BTN_RIGHT);
+        ui_button(BTN_B, 1), press(BTN_START), ui_button(BTN_B, 0);
+    }
+    press(BTN_DOWN), press(BTN_DOWN);
+    int pop = sp_open && sp_v == V_SNARE && sp_row == SP_COMP;
+    press(BTN_RIGHT), pop &= song.comp[V_SNARE] == COMP_AVOID;
+    press(BTN_RIGHT), press(BTN_RIGHT), pop &= song.comp[V_SNARE] == COMP_GAPS;
+    for (int i = 0; i < 4 && comp_drum(V_SNARE, song.comp_with[V_SNARE]) != V_KICK; i++)
+        press(BTN_X);
+    pop &= comp_drum(V_SNARE, song.comp_with[V_SNARE]) == V_KICK;
+    press(BTN_A), pop &= !song.comp[V_SNARE];
+    chord(BTN_L1), pop &= song.comp[V_SNARE] == COMP_GAPS;
+    engine_set_playing(1);
+    static float o[2 * RATE];
+    for (int i = 0; i < 60; i++)
+        engine_render_io(NULL, o, RATE / 30), ui_tick(33), ui_draw(fb);
+    snprintf(path, sizeof path, "%s/comp.ppm", out), write_ppm(path, fb);
+    press(BTN_B), ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/comp_page.ppm", out), write_ppm(path, fb);
+    engine_set_playing(0);
+
+    /* OFF, to the bit: two engines started the same, one with every WITH set */
+    pid_t kid[2];
+    char wav[2][512];
+    for (int k = 0; k < 2; k++) {
+        snprintf(wav[k], sizeof wav[k], "%s/comp_off%d.raw", out, k);
+        fflush(NULL);
+        if (!(kid[k] = fork())) {
+            song_default(), engine_init(RATE);
+            for (int v = 0; k && v < NV; v++)
+                song.comp_with[v] = (uint8_t)(1 + v % 3);
+            engine_set_playing(1);
+            engine_render(a, 4 * RATE);
+            FILE *w = fopen(wav[k], "wb");
+            _exit(!w || fwrite(a, sizeof a, 1, w) != 1 || fclose(w));
+        }
+    }
+    for (int k = 0; k < 2; k++) {
+        int st = 1;
+        waitpid(kid[k], &st, 0);
+        FILE *w = fopen(wav[k], "rb");
+        off &= !st && w && fread(k ? b : a, sizeof a, 1, w) == 1;
+        if (w)
+            fclose(w);
+        remove(wav[k]);
+    }
+    off &= !memcmp(a, b, sizeof a);
+    printf("comp: OFF is as it was, to the bit %d; a hit is never with the other drum's (%d were) %d; GAPS keeps every hit where there is "
+           "room %d; hears the row as set, not one muted or off %d; pattern slots and the save %d; the pop-up and undo %d (want 1: %d)\n",
+           off, met, avoid && met > 0, gaps, hears, slots, pop, off && avoid && met > 0 && gaps && hears && slots && pop);
+    steps_default(), song_default(), undo_reset(), engine_init(RATE);
+}
+
+/* the REMIX: from the next 16th to the bar line, held another each bar, called off; the song never written to; each its own beat */
+static uint64_t remix_bar_hits(int style, int *n)
+{
+    static float o[2 * 512];
+    uint64_t h = 1469598103934665603ull;
+    int step = (int)(RATE * 15.f / song.bpm);
+    engine_set_playing(0), engine_set_playing(1);
+    if (style >= 0)
+        engine_remix(1), live.remix_style = style;
+    *n = 0;
+    for (int s = 0; s < 32; s++) {
+        uint32_t was[NV], st[NV];
+        for (int v = 0; v < NV; v++)
+            was[v] = live.row_count[v][ROW_HIT], st[v] = live.row_count[v][ROW_STUT];
+        for (int f = 0, part; f < step; f += part)
+            part = step - f < 512 ? step - f : 512, engine_render_io(NULL, o, part);
+        for (int v = 0; v < NV && s < 16; v++) {
+            int got = (int)(live.row_count[v][ROW_HIT] - was[v]);
+            *n += got;
+            h = (h ^ (uint64_t)(got * 8 + (live.row_count[v][ROW_STUT] != st[v]) + 1)) * 1099511628211ull;
+        }
+        if (style >= 0 && s == 8)
+            engine_remix(0);
+    }
+    engine_set_playing(0);
+    return h;
+}
+static void test_remix(const char *out, uint32_t *fb)
+{
+    char path[512];
+    static float o[2 * 512];
+    int n[NREMIX + 1], each = 1;
+    uint64_t h[NREMIX + 1];
+    steps_default(), song_default(), song.bpm = 120.f;
+    for (int v = 0; v < NV; v++)
+        song.cell[v][ROW_GLITCH].on = 0;
+    Song was = song;
+    for (int k = 0; k <= NREMIX; k++) {
+        h[k] = remix_bar_hits(k - 1, &n[k]);
+        each &= n[k] > 0;
+        for (int i = 0; i < k; i++)
+            each &= h[i] != h[k];
+    }
+    int plain;
+    int back = remix_bar_hits(-1, &plain) == h[0] && plain == n[0] && !memcmp(&was, &song, sizeof song);
+    /* timed: from the next 16th, over at the bar line; held, on past it with another each bar; pressed again, off */
+    live.step = 0, engine_set_playing(1);
+    int held_ok = 1, seen = 0, last = -1;
+    while (live.step < 5)
+        engine_render_io(NULL, o, 256);
+    engine_remix(1), engine_remix(0);
+    int timed = live.remix_from == live.step + 1 && live.remix_to == 16;
+    while (live.step < 16)
+        engine_render_io(NULL, o, 256);
+    timed &= !live.remix_to;
+    while (live.step < 29)
+        engine_render_io(NULL, o, 256);
+    engine_remix(1), timed &= live.remix_to == 48; /* in the last beat: the next bar too */
+    for (int bar = 2; bar < 6; bar++) {
+        while (live.step < bar * 16 + 1)
+            engine_render_io(NULL, o, 256);
+        held_ok &= live.remix_to == bar * 16 + 16 && live.remix_style != last;
+        last = live.remix_style, seen |= 1 << last;
+    }
+    held_ok &= (seen & (seen - 1)) != 0;
+    engine_remix(0);
+    while (live.step < 96)
+        engine_render_io(NULL, o, 256);
+    held_ok &= !live.remix_to;
+    /* the buttons: L2 + START, L3, a pad; FILL ends it, so does stopping */
+    ui_button(BTN_L2, 1), ui_button(BTN_START, 1);
+    int btn = live.playing && live.remix_to > 0 && live.remix_held && !live.filter_held;
+    ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/remix.ppm", out), write_ppm(path, fb);
+    ui_button(BTN_START, 0), ui_button(BTN_L2, 0), btn &= live.remix_to > 0 && !live.remix_held;
+    ui_remix(1), ui_remix(0), btn &= !live.remix_to;
+    ui_midi_cc(0, 68, 127), btn &= live.remix_to > 0 && live.remix_held, ui_midi_gone(), btn &= !live.remix_held;
+    live.fill = 1;
+    engine_render_io(NULL, o, 512);
+    for (int s = live.step; live.step == s;)
+        engine_render_io(NULL, o, 256);
+    btn &= !live.remix_to, live.fill = 0;
+    ui_remix(1), engine_set_playing(0), btn &= !live.remix_to && !live.remix_held;
+    ui_remix(1), btn &= !live.remix_to;
+    ui_button(BTN_L2, 1), press(BTN_START), ui_button(BTN_L2, 0), btn &= live.playing && !live.remix_to; /* stopped: START plays */
+    engine_set_playing(0);
+    printf("remix: %d ways, each its own beat %d (hits in the bar %d:", NREMIX, each, n[0]);
+    for (int k = 1; k <= NREMIX; k++)
+        printf(" %d", n[k]);
+    printf("); the bar after as it was, the song untouched %d; to the bar line %d, held another each bar %d; the buttons %d (want 1: %d)\n", back,
+           timed, held_ok, btn, each && back && timed && held_ok && btn);
+    song_default(), undo_reset(), engine_init(RATE);
+}
+
 /* one's own sounds: kept by name, gone round after the ready-made ones, saved over, deleted, undone, in the save; the kits past
  * the first eight */
 static void test_own(const char *out, uint32_t *fb)
@@ -3009,9 +3268,9 @@ int main(int argc, char **argv)
         play_pairs(out);
         return 0;
     }
-    if (argc > 3 && !strcmp(argv[3], "--new")) { /* the lanes' rates, one's own sounds and PLAY's turns alone */
+    if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX alone */
         static uint32_t scr[SCREEN_W * SCREEN_H];
-        test_rate(out, scr), test_own(out, scr), test_turns(out, scr);
+        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -4180,5 +4439,7 @@ int main(int argc, char **argv)
     test_rate(out, fb);
     test_own(out, fb);
     test_turns(out, fb);
+    test_comp(out, fb);
+    test_remix(out, fb);
     return 0;
 }

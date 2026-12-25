@@ -167,6 +167,8 @@ jobs:
           grep -q "^lane rates: .*(want 1: 1)" $r
           grep -q "^own sounds: .*(want 1: 1)" $r
           grep -q "^play turns: .*(want 1: 1)" $r
+          grep -q "^comp: .*(want 1: 1)" $r
+          grep -q "^remix: .*(want 1: 1)" $r
           grep -q "^kit names: .*(want 1: 1)" $r
           grep -q "^play: .*(want 1: 1)" $r
           grep -q "^play signs: .*(want 1: 1)" $r

@@ -643,7 +643,7 @@ static void step_tap(void)
         say("TAP IN STEPS WHILE IT PLAYS (START)");
         return;
     }
-    if (!sp_row || sp_row == SP_RATE)
+    if (!SP_ON_ROW)
         sp_row = 1 + ROW_HIT;
     int r = sp_row - 1, n = song.cell[sp_v][r].steps;
     sp_k = wrap((int)floor(lane_pos(sp_v, heard()) + 0.5), n);
@@ -657,7 +657,7 @@ static void step_erase(void)
 {
     int s = (int)floor(lane_pos(sp_v, heard()) + 1e-6);
     for (int r = 0; r < NROW; r++)
-        if ((!sp_row || sp_row == SP_RATE || r == sp_row - 1) && cell_hit(sp_v, r, s)) {
+        if ((!SP_ON_ROW || r == sp_row - 1) && cell_hit(sp_v, r, s)) {
             cell_step_flip(sp_v, r, s);
             changed = 1;
         }
@@ -724,10 +724,10 @@ static void steppop_button(int b)
         return;
     case BTN_UP:
     case BTN_DOWN:
-        /* down the screen: EUCLID / STEPS, RATE, and in STEPS the rows */
-        sp_row = !sp_row ? 0 : sp_row == SP_RATE ? 1 : sp_row + 1;
-        sp_row = wrap(sp_row + (b == BTN_DOWN ? 1 : -1), steps ? NROW + 2 : 2);
-        sp_row = !sp_row ? 0 : sp_row == 1 ? SP_RATE : sp_row - 1;
+        /* down the screen: EUCLID / STEPS, RATE, COMP, and in STEPS the rows */
+        sp_row = !sp_row ? 0 : sp_row >= SP_RATE ? 1 + sp_row - SP_RATE : sp_row + 2;
+        sp_row = wrap(sp_row + (b == BTN_DOWN ? 1 : -1), steps ? NROW + 3 : 3);
+        sp_row = !sp_row ? 0 : sp_row <= 2 ? SP_RATE + sp_row - 1 : sp_row - 2;
         return;
     }
     if (sp_row == SP_RATE) {
@@ -736,6 +736,20 @@ static void steppop_button(int b)
         song.rate[v] = (int8_t)r;
         changed = 1;
         say("%s RATE %s", voice_names[v], lane_rate_names[r - RATE_SLOW]);
+        return;
+    }
+    if (sp_row == SP_COMP) { /* left / right what it does, X / Y the drum it listens to */
+        int d = b == BTN_LEFT || b == BTN_Y ? -1 : b == BTN_RIGHT || b == BTN_X ? 1 : 0;
+        if (b == BTN_X || b == BTN_Y)
+            song.comp_with[v] = (uint8_t)wrap(song.comp_with[v] + d, NV - 1);
+        else
+            song.comp[v] = (uint8_t)(b == BTN_A ? COMP_OFF : clampi(song.comp[v] + d, 0, NCOMP - 1));
+        changed = 1;
+        const char *w = voice_names[comp_drum(v, song.comp_with[v])];
+        if (song.comp[v])
+            say(song.comp[v] == COMP_AVOID ? "%s LEAVES OUT WHAT LANDS WITH %s" : "%s MOVES WHAT LANDS WITH %s", voice_names[v], w);
+        else
+            say("%s COMP OFF  (WITH %s)", voice_names[v], w);
         return;
     }
     if (!sp_row) {
@@ -1247,15 +1261,34 @@ static int global_button(int b)
     else {
         say("%s: %s", b == BTN_L1 ? "UNDONE" : "REDONE", page_names[p]);
         changed = 1;
-        if (sp_open && !song.st.seq[sp_v] && sp_row != SP_RATE)
+        if (sp_open && !song.st.seq[sp_v] && SP_ON_ROW)
             sp_row = 0;
     }
     return 1;
 }
 
+/* the REMIX, for the Brick Pro's L3, L2 + START and a pad over MIDI: down, or let go. Under the lock */
+void remix_press(int down)
+{
+    int r = engine_remix(down);
+    if (down)
+        say(r > 0 ? "REMIX: %s   HELD, IT GOES ON" : r < 0 ? "THE REMIX PLAYS WHILE THE BEAT DOES" : "NO REMIX", remix_names[live.remix_style]);
+}
+void ui_remix(int down)
+{
+    if (down && (upd_open || np_is_open()))
+        return;
+    ui_lock();
+    remix_press(down);
+    ui_unlock();
+}
+
 int fill_l2, fill_cc; /* what holds FILL: L2 with R2, a pedal over MIDI */
+int remix_cc;         /* a pad over MIDI holds the remix */
 void ui_midi_gone(void)
 {
+    if (remix_cc)
+        remix_cc = 0, remix_press(0);
     fill_cc = 0;
     live.fill = fill_l2;
 }
@@ -1277,7 +1310,7 @@ static int repeatable(int b)
     if (b == BTN_X && held[BTN_R2])
         return 0; /* tap tempo never auto-repeats */
     if (sp_open)
-        return !held[BTN_R2] && sp_row && sp_row != SP_RATE && (b == BTN_X || b == BTN_Y);
+        return !held[BTN_R2] && SP_ON_ROW && (b == BTN_X || b == BTN_Y);
     return (page == PAGE_SYNTH || page == PAGE_FX) && (b == BTN_X || b == BTN_B);
 }
 
@@ -1296,6 +1329,10 @@ void ui_button(int b, int down)
         live.filter_held = down && !fill_l2;
         live.fill = fill_l2 || fill_cc;
     }
+    static int remix_start; /* START holds the remix */
+    if (b == BTN_START && !down && remix_start)
+        remix_start = 0, remix_press(0);
+    int remix = down && b == BTN_START && held[BTN_L2] && !held[BTN_R2] && live.playing && !upd_open && !np_is_open();
     if (down && is_dpad(b) && !upd_open && !np_is_open())
         note_dpad_press(b);
     if (upd_open) {
@@ -1307,6 +1344,10 @@ void ui_button(int b, int down)
         if (down)
             name_button(b);
         hand_end(0, page, now_ms);
+    }
+    else if (remix) { /* L2 + START; the sweep opens again, so it is heard */
+        remix_start = 1, live.filter_held = 0;
+        remix_press(1);
     }
     else if (down && !global_button(b))
         by_hand(b, 0);

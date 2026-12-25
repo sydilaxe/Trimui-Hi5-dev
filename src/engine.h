@@ -181,9 +181,21 @@ typedef struct {
     /* TrimUI: how fast each voice's lanes go, HIT, STUT and GLCH together, Euclidean or steps, and in the pattern slots:
      * lane_rate_names from a 16th a step (0, all of older songs), slower below 0 and faster above */
     int8_t rate[NV], slot_rate[NSLOT][NV];
+    /* TrimUI: each voice's COMP (COMP_*), and the drum it listens to: comp_drum of its number here, so 0 is one too. In the
+     * pattern slots as well */
+    uint8_t comp[NV], comp_with[NV], slot_comp[NSLOT][NV], slot_comp_with[NSLOT][NV];
     /* TrimUI: each voice's own sounds, saved by name: the first ones with a name are used */
     MySound my[NV][NMY];
 } Song;
+/* COMP, after Jaffedrone's: a drum listens to another's HIT row, as it is set (not its COMP, CHANCE or COND; muted or off
+ * it isn't heard). What it would play together with a hit of that row it leaves out (AVOID), or a HIT moves to the nearest
+ * free step of its own row, with its locks, STUT and GLCH, and is only left out when there is none (GAPS) */
+enum { COMP_OFF, COMP_AVOID, COMP_GAPS, NCOMP };
+extern const char *const comp_names[NCOMP];
+int comp_drum(int v, int with); /* with 0..NV-2: the other drums, from the next one round */
+/* one pass of voice v's HIT row as COMP leaves it: from[i] the step whose hit plays on step i, or -1; the bits: steps
+ * whose hit is left out */
+uint32_t comp_row(int v, int pass, signed char from[MAX_STEPS]);
 #define RATE_SLOW (-5)
 #define RATE_FAST 3
 #define NLRATE (RATE_FAST - RATE_SLOW + 1)
@@ -269,6 +281,8 @@ typedef struct {
                            * up to -1 the high-pass opened by hand */
     int fx_held[NFXSLOT]; /* R2 + direction held, per slot */
     int fill;             /* TrimUI: FILL held: R2 + L2, or a pedal over MIDI */
+    /* TrimUI, the REMIX: the steps it plays, up to remix_to (0: none), what it does (RX_*), and whether it is held on */
+    int remix_from, remix_to, remix_style, remix_held;
     int perf;             /* TrimUI: the PLAY page's mutators and textures that are on, a bit each */
     volatile float pin_vel[NV]; /* a drum held there rolls, this hard: played on the next 32nd */
     int tex_drums;              /* the drums the textures are on, a bit each; 0 for all of them */
@@ -382,6 +396,13 @@ double engine_position(void);
 void engine_set_position(double steps);
 void engine_set_rate(double r);
 double engine_steps_per_frame(void); /* how far the position moves each frame */
+
+/* the REMIX, as Columbia Street's one touch: the pattern played another way from the next 16th to the bar line, another way
+ * each time and each bar it is held on; it never writes to the song. A press while it plays calls it off. down 0: let go.
+ * 1 it is on, 0 off, -1 not playing */
+enum { RX_CUT, RX_GHOSTS, RX_HALF, RX_ECHOES, RX_TRADE, RX_BACK, NREMIX };
+extern const char *const remix_names[NREMIX];
+int engine_remix(int down);
 
 int euclid_hit(const Cell *c, int step);
 /* the playing pattern's cells, Euclidean or steps (under the lock). A step is counted as heard, after the rotation */
