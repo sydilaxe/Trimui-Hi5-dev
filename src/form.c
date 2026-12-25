@@ -130,6 +130,12 @@ static float footx[NV], footy[NV];
 
 void form_foot(int v, float *x, float *y) { *x = footx[v], *y = footy[v]; }
 
+/* the turns of the beat, on the flower: how much each is on (pw[PF_* - PF_THIN]), and what comes of them */
+#define NTURNS (NPERF - PF_THIN)
+#define PW(k) pw[(k) - PF_THIN]
+static float pw[NTURNS], thin, tight = 1.f, rest[NV], rolling[4], bell[NV];
+static int hands; /* the drums held */
+
 static float hash(int a, int b)
 {
     uint32_t h = (uint32_t)a * 374761393u + (uint32_t)b * 668265263u;
@@ -247,10 +253,20 @@ static const struct { float off, root, tip, wide; } ring_[NRING] = {
     {0.f, 0.22f, 1.00f, 0.66f}, {EACH / 4.f, 0.16f, 0.79f, 0.40f}, {0.f, 0.10f, 0.58f, 0.58f}, {EACH / 4.f, 0.05f, 0.38f, 0.40f}};
 static float shape_[NV][NP], qalong[NP], qside[NP]; /* the drums' shapes this frame; a petal's own outline, from its tip round */
 
+/* a ring's part when the beat is stripped: THIN takes them from the core out, TOLL leaves the rim alone */
+static float ring_there(int ring)
+{
+    float gone = fmaxf(thin * (NRING - 1) - (NRING - 1 - ring), 0.f);
+    return ring ? (1.f - fminf(1.f, gone)) * (1.f - PW(PF_TOLL)) : 1.f;
+}
+
 /* one petal: x, y its outline, the tip first. open 0 a bud to 1 in flower */
 static void petal(int v, int ring, int side, int above, float open, float t, float *x, float *y)
 {
     float root = ring_[ring].root, len = (ring_[ring].tip - root) * (0.74f + 0.26f * open), w = ring_[ring].wide * (0.70f + 0.30f * open);
+    float bare = ring_there(ring);
+    w *= (1.f + 0.55f * PW(PF_HALF) + 0.45f * PW(PF_ALONE) * (1.f - rest[v])) * (1.f - 0.55f * rest[v]) * (0.35f + 0.65f * bare);
+    len *= 1.f - 0.40f * rest[v];
     float a = side * ring_[ring].off, sway = fx[v][TX_BEND] * 0.16f * sinf(t * PI / 8.f + ring), turnd = above ? -1.f : 1.f;
     a += tear[v] * 0.10f * hash(ring * 2 + side, (int)(t * 2.f));
     for (int i = 0; i < NP; i++) {
@@ -262,7 +278,14 @@ static void petal(int v, int ring, int side, int above, float open, float t, flo
             float n = 5.f + 14.f * (1.f - step_[v]);
             q += (roundf(q * n) / n - q) * step_[v], h += (roundf(h * n) / n - h) * step_[v];
         }
-        at_(fmaxf(0.02f, root + len * q), facing(v, above) + turnd * (a + w * h + sway * q), &x[i], &y[i]);
+        if (hands >> v & 1 && rolling[2] > 0.05f) /* in threes: three beads along it */
+            h *= 1.f - 0.62f * rolling[2] * (0.5f + 0.5f * cosf(6.f * PI * qalong[i])) * (qalong[i] < 0.97f);
+        float at = root + len * q;
+        at += (1.10f - at - at) * PW(PF_GAPS);                 /* inside out: the tips at the core */
+        at += (sqrtf(fmaxf(0.f, at)) - at) * 0.75f * PW(PF_HALF); /* opened out into a wide bowl */
+        at *= tight;
+        /* falling from drum to drum: all of it one whirl */
+        at_(fmaxf(0.02f, at), facing(v, above) + turnd * (a + w * h + sway * q) + 1.25f * PW(PF_FALL) * at * at, &x[i], &y[i]);
     }
 }
 
@@ -373,7 +396,23 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         form.show = 0;
     int show = form.show;
     turned += ((show ? 1.f : 0.f) - turned) * 0.08f;
+    hands = held;
+    /* the turns, each coming and going slowly */
+    static double turn_at;
+    static int turn_was;
+    if (form.turn != turn_was)
+        turn_was = form.turn, turn_at = now;
+    float since = (float)fmax(0., now - turn_at);
+    for (int k = 0; k < NTURNS; k++)
+        pw[k] += ((form.turn == PF_THIN + k) - pw[k]) * 0.07f;
+    thin += ((form.turn == PF_THIN ? fminf(1.f, 0.25f + since / 48.f) : 0.f) - thin) * 0.05f;
+    tight += ((form.turn == PF_GATHER ? 0.22f + 0.18f * log2f((float)gather_len((int)since)) : 1.f) - tight) * 0.10f;
+    int still = form.turn ? perf_rests(form.turn, (int)fmax(0., now)) : 0;
+    for (int k = 1; k < 4; k++)
+        rolling[k] += ((form.roll == k) - rolling[k]) * 0.10f;
     for (int v = 0; v < NV; v++) {
+        rest[v] += ((float)(still >> v & 1) - rest[v]) * 0.09f;
+        bell[v] = flash[v] > 0.9f && form.turn == PF_TOLL ? 0.f : fminf(1.f, bell[v] + 1.f / 110.f); /* a strike goes out as one wide ring */
         wove[v] = (form_worn(v) >> 8) / 3.f; /* how deep its timbre goes */
         int down = held >> v & 1, any = 0, id = (form_worn(v) & 255) - 1;
         soft[v] += (fmaxf(flash[v], 0.6f * vis_level(v)) - soft[v]) * 0.25f;
@@ -401,11 +440,15 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         if (form.show) /* something found: for a while the whole flower is its shape */
             shapes[v] = form.show;
         float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v] + 0.35f * well[v];
+        to = to * (1.f - rest[v]) * (1.f - 0.5f * thin);
+        if (down && rolling[1] > 0.05f) /* a ball let fall: it closes, and each hit throws it open */
+            to += (0.15f + 0.85f * soft[v] - to) * rolling[1];
         stand[v] += ((to > 1.f ? 1.f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
         /* between pools of colour and its waveform: there and back in eight bars, each drum behind the last. Struck and
          * held, the waveform comes out of it; as it rings away the colour runs back */
         float lean = 0.56f + 0.36f * sinf(t * PI / 64.f - v * 1.1f) - 0.35f * soft[v] - 0.30f * down + 0.35f * bloom[v];
         lean -= 0.5f * (tex[v] >> TX_HOLLOW & 1);
+        lean += 0.8f * PW(PF_HALF) - 0.5f * thin;
         pool[v] += (fmaxf(0.06f, fminf(1.f, lean)) - pool[v]) * (lean < pool[v] ? 0.09f : 0.03f);
         step_[v] += (fmaxf(open[v] > 0.4f ? (open[v] - 0.4f) / 0.6f : 0.f, 0.5f * tear[v]) - step_[v]) * 0.3f;
         hue[v] = gfx_mix(col[v], dusky[v], 0.8f * turn[v]);
@@ -470,7 +513,10 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                             v = u;
                 down = held >> v & 1;
             }
-            float s = fminf(1.f, soft[v]), dim = (above ? 0.74f : 1.f) * (1.f - 0.45f * hush[v]);
+            float s = fminf(1.f, soft[v]), dim = (above ? 0.74f : 1.f) * (1.f - 0.45f * hush[v]) * (1.f - 0.72f * rest[v]), there = ring_there(ring);
+            if (there < 0.03f)
+                continue;
+            dim *= 0.25f + 0.75f * there;
             float open = stand[v] * (1.f - 0.10f * ring) + 0.10f * sinf(t * PI / 32.f + ring * 0.8f + v * 0.5f);
             open = fmaxf(0.f, fminf(1.1f, open));
             /* the colour: deep at the rim and running into its neighbours', warm towards the core, and always on the move */
@@ -486,11 +532,12 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
             float light = (0.42f + 0.45f * s + 0.30f * full + 0.25f * down + 0.5f * bloom[v] + 0.5f * near_ + 0.35f * well[v]) * dim;
             for (int side = ring & 1 ? -1 : 0; side < 2; side += 2) {
                 float x[NP], y[NP], ix[NP], iy[NP];
+                int k0;
                 petal(v, ring, side, above, open, t, x, y);
                 if (!ring && !side)
-                    (above ? tipx : footx)[v] = x[0], (above ? tipy : footy)[v] = y[0];
+                    k0 = PW(PF_GAPS) > 0.5f ? NP / 2 : 0, (above ? tipx : footx)[v] = x[k0], (above ? tipy : footy)[v] = y[k0];
                 /* pools: the same petal again and again, smaller and brighter, one wash on another */
-                float a = (26.f + 40.f * light) * (0.45f + 0.75f * pool[v]) * (1.f - 0.92f * fx[v][TX_HOLLOW]);
+                float a = (26.f + 40.f * light) * (0.45f + 0.75f * pool[v]) * (1.f - 0.92f * fx[v][TX_HOLLOW]) * there * (1.f - 0.8f * rest[v]);
                 int washes = ring < 2 && !above ? 4 : 3;
                 for (int k = 0; k < washes && a > 2.f; k++) {
                     float z = (float)k / (washes - 1);
@@ -518,6 +565,13 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                         continue;
                     glow_line(x[i], y[i], x[m], y[m], gfx_mix(c, heart, 0.20f + 0.5f * s), 0.16f + 0.48f * light);
                 }
+                for (int e = 1; !ring && e <= 2 && down && rolling[3] > 0.1f; e++) { /* between the beats: the same petal, beside itself */
+                    float off = (e & 1 ? 1.f : -1.f) * 26.f * rolling[3] * (0.5f + 0.5f * s);
+                    for (int i = 0; i < NP; i++) {
+                        int m = (i + 1) % NP;
+                        glow_line(x[i] + off, y[i], x[m] + off, y[m], gfx_mix(c, heart, 0.5f), 0.55f * rolling[3] * dim);
+                    }
+                }
                 for (int e = 1; !ring && e <= 2 && echo[v] > 0.12f; e++) { /* a stutter: its edge again, further out */
                     in_by(x, y, -0.09f * e * echo[v], ix, iy);
                     for (int i = 0; i < NP; i++) {
@@ -541,6 +595,17 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
             if (i && !cut && y > TOP && y < LOW && ly > TOP && ly < LOW)
                 glow_line(lx, ly, x, y, pale, sinf(PI * z) * (0.95f - 0.25f * k));
             lx = x, ly = y;
+        }
+    }
+
+    for (int v = 0; v < NV; v++) { /* a drum rung once: its ring, all the way round, out over the water */
+        float px = 0.f, py = 0.f, z = bell[v];
+        for (int i = 0; i <= 72 && z < 1.f && PW(PF_TOLL) > 0.05f; i++) {
+            float x, y;
+            at_(0.12f + 0.95f * z + 0.015f * vis_at(v, i / 72.f), i * PI / 36.f, &x, &y);
+            if (i && y > TOP && y < LOW && py > TOP && py < LOW)
+                glow_line(px, py, x, y, gfx_mix(hue[v], pale, 0.3f), 0.95f * (1.f - z) * PW(PF_TOLL));
+            px = x, py = y;
         }
     }
 

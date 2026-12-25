@@ -14,7 +14,7 @@ The engine is the Miyoo version's with additions that start switched off (more F
 waveforms, the step sequencer): a song from the Miyoo sounds the same, sample for sample, and its
 `hi5.sav` loads as it is.
 
-**Latest release:** [v0.11.0](../../releases/tag/v0.11.0) · [all releases](../../releases) · each release has this manual
+**Latest release:** [v0.12.0](../../releases/tag/v0.12.0) · [all releases](../../releases) · each release has this manual
 as a PDF (`HI5-manual.pdf`)
 
 ## Install
@@ -105,6 +105,7 @@ These work on every page:
 | START | Play / stop |
 | L2 (hold) | Tempo-synced resonant filter sweep |
 | R2, then L2 (hold) | **FILL**: the beat fills in for as long as you hold L2 (see [Fill](#fill)) |
+| L2 + START while it plays (L3 on the Brick Pro) | **REMIX**: the beat played another way to the end of the bar; hold it to go on (see [Remix](#remix)) |
 | SELECT | Cycle the L2 sweep rate (1/4, 1/2, 1 bar, 2 bars) |
 | R2 + d-pad | Play the punch-in FX in slots 1-4 (up, down, left, right) |
 | R2 + X | Tap tempo |
@@ -133,6 +134,18 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     plays: each tap sets the step nearest what you hear on the row picked (HIT from the top row).
     **Hold L1** while it plays to erase the steps as they pass (on the row picked, or every row from the
     top one). B or MENU closes it; START still plays and stops, and L2 and R2 + d-pad still play.
+  - **Rate**: how fast each drum's lanes go, on the pop-up's RATE row, for EUCLID and STEPS alike: left / right pick **1/2, 1/4,
+    1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32** or **1/64** (T: triplets), A goes back to 1/16, which is where every drum starts. It is
+    the drum's HIT, STUT and GLCH together; a row of 16 at 1/8 takes two bars, at 1/32 half a bar. A drum not at 1/16 shows its rate
+    inside its HIT ring. Each pattern slot keeps its five drums' rates, so loading another pattern, or the chain, changes them.
+  - **COMP** (after Jaffedrone's): a drum listens to another drum's HIT row and keeps out of its way, EUCLID or STEPS. On the pop-up's
+    COMP row, left / right pick OFF, AVOID or GAPS, X / Y the drum it listens to (**WITH**), and A is OFF.
+    **AVOID** leaves out what would land with one of that drum's hits. **GAPS** moves such a hit to the nearest free step of its own row,
+    with its locks, STUT and GLCH, so the drum keeps its number of hits; with no free step left, it is left out.
+    It hears the other row as it is set, whatever that drum's own COMP, CHANCE or COND do, so two drums can listen to each
+    other. A muted drum, or one with HIT off, isn't heard. The pattern itself never changes: on the page, hits left out are hollow and
+    moved ones are drawn where they land. With rows of different lengths or rates that differs each time round.
+    Each pattern slot keeps its own. FILL, the remix and PLAY's turns add hits of their own, which can land together again.
   - **Step locks**: SELECT in the pop-up picks what X / Y change on the HIT row: LENGTH, or the HIT step
     picked's own **PITCH** (-24 to +24 semitones), **LEVEL** (100% down to 5%), **CHANCE** (100% down to 5%),
     **ROLL** (as set, none, or a stutter of x2 to x8 whatever the STUT row does) or **COND**, when it
@@ -161,16 +174,24 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
   X / B change the selected setting (held, they keep going) and Y rolls the dice on it.
-- **SONG** has eight pattern slots (A-H), eight kits (synth params + mix balance), a 16-step
-  chain, the MIDI and START settings and the Wi-Fi sync panel.
-  - On MIDI or START (left / right past the chain): up / down or A changes it (see
+- **SONG** has eight pattern slots (A-H), 32 kits (synth params + mix balance), eight on the screen, a 16-step
+  chain with a kit chain inside it, the MIDI and START settings and the Wi-Fi sync panel.
+  - On MIDI or START (left / right past the two chains, or left from slot A): up / down or A changes it (see
     [USB: MIDI clock and audio](#usb-midi-clock-and-audio)).
   - On a pattern slot or kit: A loads, X saves, Y copies a pattern slot and R2+Y clears.
+  - **Up / down on the kits** go to the eight before or after; the four dots by KITS say which eight are shown and which have
+    something in them.
   - **Y on a kit names it**: A on NAME opens the keyboard, START is done, and START again saves. The name shows beside KITS and
     on MOTION's MORPH TO, and is kept with the song.
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
-  - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
+  - **The kit chain** is the ring inside: up to 16 kits in turn, each for its bars, round and round **by itself**, whatever the
+    length of the pattern chain, so three bars of kits over four bars of patterns meet differently each time. The buttons are the
+    pattern chain's: up / down picks the kit (of those saved), A its bars (1/2/4/8), X pastes, Y copies, R2+Y clears and R2+A
+    plays the kits from that node. **B turns it on and off**, apart from song mode, so it also goes round over one pattern in
+    loop mode. A kit comes in on the bar line, as A on it does. The same kit twice running plays on, with what you have
+    changed since; another kit takes the place of changes you haven't saved to one.
+  - B toggles song mode and loop mode. R2+B hops from the slots to the chain, to the kit chain and back.
 - **PLAY** is for your hands. A lotus lies on its water, four rings of petals round a core, and each drum has the petals
   over its own button, in the order of your thumbs: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT.
   Struck, they open. They go between pools of colour running into each other and the drum's own waveforms, slowly by
@@ -184,6 +205,24 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     note stays put, grains, a ring modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
     in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own, shown by the
     two shapes one in the other: DUST + HOLLOW from level 2, BEND + DUST from 3, BEND + HOLLOW from 5, all three from 7.
+  - **More to turn, level by level.** With no drum held, the three buttons together, or one **pressed twice and held**, turn the
+    whole beat, its sound and the flower with it; some strip it back. With drums held they change the roll:
+
+    | Level | Hold | The beat | The flower |
+    |---|---|---|---|
+    | 2 | DUST + HOLLOW | **strips back** bar by bar, the hits between the beats first, down to its bones; what is left rings longer | loses its rings from the core out |
+    | 3 | BEND + DUST | one rhythm falls from drum to drum, another each bar | a whirl |
+    | 4 | DUST twice | **strips back** to two drums at a time, dry, another two each bar | only those two are open |
+    | 5 | BEND + HOLLOW | inside out: each drum plays where it was still | its tips at the core |
+    | 6 | BEND twice | half as fast, long and open | a wide bowl |
+    | 7 | all three | the bar's opening over and over, shorter and tighter, then the whole bar again | closes to a knot and opens |
+    | 8 | a drum + BEND | its roll closes in like a dropped ball, over a bar | a petal thrown open by each hit |
+    | 9 | HOLLOW twice | **strips back** to one hit a bar from each drum, left to ring | a bare rim, a ring over the water for each hit |
+    | 10 | a drum + DUST | its roll goes in threes against the beat | beads along its petals |
+    | 11 | two drums + HOLLOW | **the others fall silent** | the others fold away |
+    | 12 | a drum + HOLLOW | its roll falls between the beats | its petals beside themselves |
+
+    A level that opens one says which buttons. Before that they do what each does alone.
   - **Level up**: a drum played in time fills with light, and full, it opens and takes on one of twelve timbres. In each
     the FM core and its grains work on one another, and an effect goes with them; its section and its button take the
     timbre's shape. As it is found, rings in that
@@ -220,6 +259,13 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     page away, or three bars left alone, and it is the beat as it was.
   - Let go and the beat is as it was: the song is never changed. The level, the timbres and the pairs are kept in `hi5.sav.play`.
   - **MIDI**: notes and pads play the drums here as the buttons do, held ones roll (docs/MIDI.md).
+
+### Sounds of your own
+
+On SYNTH, any view: **hold A and press START** to keep the drum's sound by name: A on NAME opens the keyboard, START is done, and
+START again saves. It keeps all that the SYNTH page has for the drum, its modulators too, in 16 places for each drum, the hat as
+well. **R2 + A / B** go round them after the ready-made ones. Save under the same name to save over it; **hold A and press SELECT**
+deletes the one that is on (R2 + L1 brings it back). They are kept with the song, whatever pattern or kit is loaded.
 
 ### The FM voices
 
@@ -290,6 +336,23 @@ a COND plays, hits stutter now and then and all of them in the bar's last beat, 
 rhythm three steps behind, softer. SUB keeps to its own hits. Nothing in the song changes. You can let go of R2 once it is on, and
 R2 + d-pad plays the punch-in FX over it. (L2 first is the sweep, as before.) Over MIDI it is CC 69, a pad or a pedal.
 
+### Remix
+
+Press **L3** on the Brick Pro, or hold **L2** and press **START** while the beat plays: from the next step to the end of the bar the
+pattern is played another way (pressed in the bar's last beat, through the next bar as well). Hold the button and it goes on, another
+way each bar, until the bar you let go in ends. Press again while it plays to call it off. The part of the bar it plays is lit under the
+header, and its name shows at the bottom right:
+
+- **CUT UP**: the bar's 8ths in another order, a stutter here and there.
+- **GHOSTS**: soft hits round the snare's own, and a roll into the bar line.
+- **HALF**: the bar's first half over the whole of it; the hat goes on as it was.
+- **ECHOES**: snare and perc come again after three steps and after six, softer; the hat plays only between the beats.
+- **TRADE**: kick and snare swap rhythms, and so do perc and hat.
+- **BACKWARDS**: the bar's steps from the last to the first.
+
+It is never the same one twice running, and nothing in the song changes. FILL ends it. Over MIDI it is CC 68. (With L2 + START the sweep
+opens again, so you hear the remix. L2 held with L3 gives you both.)
+
 ### Undo
 
 **R2 + L1** takes back the last change to the song and **R2 + R1** makes it again, 32 deep: settings, dice, random sounds,
@@ -323,7 +386,7 @@ go, and nothing they do is saved.
 | right, up / down / left / right | Plays FX slot 1 / 2 / 3 / 4, as R2 + the d-pad |
 | on PLAY: left | Up and to the sides: holds the drum it points at, SUB at the left to HAT at the right |
 | on PLAY: right | Up BEND, right DUST, left HOLLOW, and down SPARK (keys and clicks); between two of them both, fused |
-| L3 (click) | Tap tempo |
+| L3 (click) | The [remix](#remix); hold it to go on. Tap tempo is R2 + X |
 | R3 (click) | The next L2 sweep rate, as SELECT |
 | HOME (on the left, under the volume keys) | Random sounds, as the Brick's side switch |
 
@@ -400,7 +463,7 @@ clock times the clock both ways and the link between Bricks.
   any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119, 3, 9 and 80-83 the FM voices' others), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
   the kit, 116-117 the pop-up's INPUT TO and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
-- **Program change:** 1-8 load the pattern slots A-H and 9-16 the kits 1-8, on any channel, so a sequencer or a foot
+- **Program change:** 1-8 load the pattern slots A-H and 9-40 the kits 1-32, on any channel, so a sequencer or a foot
   controller can switch them. (Some gear counts programs from 0: its 0 is 1 here.)
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40
   SNARE, 37 and 39 PERC, 42, 44 and 46 HAT, at their velocity. A pad controller or a sequencer's drum

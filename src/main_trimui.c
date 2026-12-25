@@ -196,6 +196,7 @@ static void bk_process(const float *in, int in_ch, float *dev_out, int out_ch, i
     else
         engine_render_tracks(have_input ? mc_stereo_in : NULL, NULL, out, lanes, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
+    perf_audio_gain(g0, g1, frames); /* (a routing change's dip, made below, is no click) */
     for (int i = 0; i < frames; i += 512) {
         int k = frames - i < 512 ? frames - i : 512;
         for (int j = 0; j < 2 * k; j++) {
@@ -621,7 +622,7 @@ static void on_hat(int v)
  *                it opens again
  *   right stick  the punch-in FX slots, as R2 + the d-pad: up plays slot 1,
  *                down slot 2, left slot 3, right slot 4
- *   L3           tap tempo;  R3  the next L2 sweep rate (as SELECT)
+ *   L3           the REMIX, held it goes on;  R3  the next L2 sweep rate (as SELECT)
  * Axes: pad_axes above. */
 static float stick[AX_RY + 1]; /* by AX_LX .. AX_RY: -1 .. 1, centre dead zone removed */
 static int stick_slot_now = -1;
@@ -830,8 +831,7 @@ static void on_event(const SDL_Event *e)
         }
 #ifdef HI5_BRICKPRO
         else if (m == JB_L3) {
-            if (down)
-                ui_tap_tempo();
+            ui_remix(down);
         }
         else if (m == JB_R3) {
             if (down)

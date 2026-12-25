@@ -28,6 +28,8 @@ typedef struct {
     int plain;        /* the timbres off for now */
     int show;         /* the shape the whole flower is turning into (form_show), 0 none */
     float show_t;     /* 0..1, how far that is */
+    int turn;         /* what the hands make of the whole beat (PF_THIN up), 0 none: the flower takes its form */
+    int roll;         /* the drum held rolls in another way: 1 falling closer, 2 in threes, 3 between the beats */
 } Form;
 extern Form form;
 

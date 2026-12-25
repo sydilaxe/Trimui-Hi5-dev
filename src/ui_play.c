@@ -15,6 +15,18 @@ static const int drum_btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
 static const struct { int btn, tex, mut; const char *name; } bender[] = {
     {BTN_UP, TX_BEND, PF_MIRROR, "BEND"}, {BTN_RIGHT, TX_DUST, PF_LIMP, "DUST"}, {BTN_X, TX_HOLLOW, PF_TRADE, "HOLLOW"}};
 #define NBEND 3
+/* what the buttons do to the whole beat beside their sounds, each from its level (perf_need); before that they only add up */
+static const struct { int tex, twice, pf; } turns[] = {
+    {1 << TX_DUST | 1 << TX_HOLLOW, 0, PF_THIN}, {1 << TX_BEND | 1 << TX_DUST, 0, PF_FALL}, {1 << TX_DUST, 1, PF_PAIRS},
+    {1 << TX_BEND | 1 << TX_HOLLOW, 0, PF_GAPS}, {1 << TX_BEND, 1, PF_HALF},
+    {1 << TX_BEND | 1 << TX_DUST | 1 << TX_HOLLOW, 0, PF_GATHER}, {1 << TX_HOLLOW, 1, PF_TOLL}};
+#define NTURN ((int)(sizeof turns / sizeof *turns))
+/* ... and to one drum's roll, held with it: BEND a ball let fall, DUST in threes, HOLLOW between the beats */
+enum { ROLL_PLAIN, ROLL_FALL, ROLL_THREES, ROLL_BETWEEN };
+static const struct { int tex, roll, need; } rolls[] = {
+    {1 << TX_BEND, ROLL_FALL, 8}, {1 << TX_DUST, ROLL_THREES, 10}, {1 << TX_HOLLOW, ROLL_BETWEEN, 12}};
+static int twice;                 /* the button pressed twice and held, by its texture's bit */
+static uint32_t bend_at[NBEND];   /* when each was pressed last */
 static double play_now; /* the song's place in steps, smooth between them */
 static int hold_ms[NV], hold_tick[NV]; /* how long a drum has been held; the last 32nd its roll was on */
 int play_note[NV]; /* the MIDI note holding it, + 1 */
@@ -40,28 +52,53 @@ int textures(void)
     return on;
 }
 
+static int turn_of(int tex, int drums) /* the turn the buttons held make of the beat, a PF_* or -1 */
+{
+    if (drums & (drums - 1)) /* two drums and HOLLOW: they are alone */
+        return tex == 1 << TX_HOLLOW && live.play_level >= perf_need(PF_ALONE) ? PF_ALONE : -1;
+    for (int i = 0; i < NTURN && !drums; i++)
+        if (tex == turns[i].tex && (!turns[i].twice || twice == tex) && live.play_level >= perf_need(turns[i].pf))
+            return turns[i].pf;
+    return -1;
+}
+static int roll_of(int tex, int drums)
+{
+    for (int i = 0; i < 3 && drums && !(drums & (drums - 1)); i++)
+        if (tex == rolls[i].tex && live.play_level >= rolls[i].need)
+            return rolls[i].roll;
+    return ROLL_PLAIN;
+}
+
 void perf_set(void)
 {
-    int tex = textures(), on = tex << NPERF, drums = play_held();
-    for (int i = 0; i < NBEND && !drums; i++)
+    int tex = textures(), on = tex << NPERF, drums = play_held(), turn = turn_of(tex, drums);
+    if (turn >= 0)
+        on |= 1 << turn;
+    for (int i = 0; i < NBEND && !drums && turn < 0; i++)
         on |= (tex >> bender[i].tex & 1) << bender[i].mut;
     live.tex_drums = drums;
     live.perf = on;
 }
 
-static void play_opened(void) /* what is found is seen, not named */
+static void play_opened(int shape) /* what is found is seen, not named */
 {
     live.play_level = form.level;
     changed = 1;
-    form_show(form.got);
-    for (int t = 1; t < 1 << NTEX; t++) /* a level opens a fusion now and then: which buttons, held together */
-        if (tex_need(t) == form.level && !(t >> TX_SPARK & 1)) {
+    form_show(shape);
+    for (int i = 0; i < NTURN; i++) /* a level opens a turn of the beat now and then: which buttons, held together or twice */
+        if (perf_need(turns[i].pf) == form.level) {
             char keys[24] = "";
-            for (int i = 0; i < NBEND; i++)
-                if (t >> bender[i].tex & 1)
-                    snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s", keys[0] ? " + " : "", bender[i].name);
-            say("HOLD %s", keys);
+            for (int k = 0; k < NBEND; k++)
+                if (turns[i].tex >> bender[k].tex & 1)
+                    snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s", keys[0] ? " + " : "", bender[k].name);
+            say(turns[i].twice ? "NEW: PRESS %s TWICE AND HOLD" : "NEW: HOLD %s", keys);
         }
+    for (int i = 0; i < 3; i++)
+        for (int k = 0; k < NBEND; k++)
+            if (rolls[i].need == form.level && rolls[i].tex == 1 << bender[k].tex)
+                say("NEW: HOLD A DRUM + %s", bender[k].name);
+    if (form.level == perf_need(PF_ALONE))
+        say("NEW: HOLD TWO DRUMS + HOLLOW");
 }
 
 /* the drums the hands hold here: not MIDI's, as a note whose end is lost would keep L1 / R1 from the pages */
@@ -242,7 +279,7 @@ void play_strike_by(int v, float vel, int struck) /* struck: a MIDI note's, alre
         engine_trigger(v, vel);
     call_tap(v);
     if (form_play(v, play_now, 1.f))
-        play_opened();
+        play_opened(form.got);
 }
 
 void ui_sticks_play(float lx, float ly, float rx, float ry)
@@ -271,6 +308,11 @@ void play_button(int b, int repeats)
     for (int v = 0; v < NV; v++)
         if (b == drum_btn[v])
             play_strike(v, 1.f);
+    for (int i = 0; i < NBEND; i++)
+        if (b == bender[i].btn) { /* twice within 400 ms */
+            twice = bend_at[i] && now_ms + 1 - bend_at[i] < 400 ? 1 << bender[i].tex : 0;
+            bend_at[i] = now_ms + 1;
+        }
     if (b == BTN_SELECT && form_found())
         form.plain ^= 1, say(form.plain ? "THE PLAIN DRUMS" : "YOUR TIMBRES");
 }
@@ -278,9 +320,19 @@ void play_button(int b, int repeats)
 /* held: after a moment it rolls, sixteenths and from the second beat 32nds, and the longer the further it goes from a
  * valve's warmth to a memory's steps */
 static float hold_open(int v) { return fmaxf(0.f, fminf(1.f, (hold_ms[v] - 220) / 2400.f)); }
+static int roll_hits(int roll, int next, int early) /* whether it strikes on this 32nd */
+{
+    static const uint32_t fall = 1u | 1u << 8 | 1u << 14 | 1u << 18 | 1u << 22 | 1u << 25 | 1u << 27 | 7u << 29; /* closer and closer, over a bar */
+    switch (roll) {
+    case ROLL_FALL: return fall >> (next & 31) & 1;
+    case ROLL_THREES: return next % 3 == 0;
+    case ROLL_BETWEEN: return next % 4 == 2;
+    default: return !early || next % 2 == 0;
+    }
+}
 static void play_rolls(int ms)
 {
-    int drums = play_held(), at = (int)floor(play_now * 2.0);
+    int drums = play_held(), at = (int)floor(play_now * 2.0), roll = roll_of(textures(), drums);
     for (int v = 0; v < NV; v++) {
         if (!(drums >> v & 1))
             hold_ms[v] = 0;
@@ -292,15 +344,15 @@ static void play_rolls(int ms)
             continue;
         hold_tick[v] = at;
         int next = at + 1; /* the 32nd about to come */
-        if (open <= 0.f || (hold_ms[v] < 1200 && next % 2))
+        if (open <= 0.f || !roll_hits(roll, next, hold_ms[v] < 1200))
             continue;
-        float vel = 0.6f + 0.3f * open - (next % 2 ? 0.2f : 0.f);
+        float vel = roll == ROLL_FALL ? 1.f - 0.45f * (next & 31) / 32.f : 0.6f + 0.3f * open - (next % 2 && roll != ROLL_THREES ? 0.2f : 0.f);
         if (live.playing)
             live.pin_vel[v] = vel;
         else
             engine_trigger(v, vel);
         if (form_play(v, next * 0.5, 0.25f))
-            play_opened();
+            play_opened(form.got);
     }
 }
 
@@ -348,8 +400,8 @@ void play_tick(int ms)
         open[v] = hold_open(v);
     int bond = form_bond(drums, open, &live.bond_a, &live.bond_b);
     if (bond && !form.pair[bond - 1]) {
-        form.pair[bond - 1] = 1, live.play_level = ++form.level, changed = 1;
-        form_show(NTIMB + bond);
+        form.pair[bond - 1] = 1, form.level++;
+        play_opened(NTIMB + bond);
     }
     static int kept; /* two bars locked, and the pair turns over */
     kept = bond && bond == live.bond ? kept + ms : 0;
@@ -358,6 +410,8 @@ void play_tick(int ms)
         form_show(NTIMB + bond);
     live.bond = bond, live.bond_turn = over;
     call_tick();
+    if (!(textures() & twice)) /* let go */
+        twice = 0;
 }
 
 void ui_play_save(char *line, int size)
@@ -432,6 +486,10 @@ void draw_play(void)
     float open[NV];
     for (int v = 0; v < NV; v++)
         on[v] = !drums || drums >> v & 1 ? tex : 0, open[v] = hold_open(v);
+    form.turn = 0;
+    for (int i = PF_THIN; i < NPERF; i++)
+        form.turn = live.perf >> i & 1 ? i : form.turn;
+    form.roll = roll_of(tex, drums);
     form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
     for (int v = 0; v < NV; v++) {
         int x = FORM_X(v), id = (live.worn[v] & 255) - 1;
@@ -474,6 +532,8 @@ void draw_play(void)
         text_c(320, 56, turn < 0.0 ? "A CALL IS COMING" : turn < 15.5 ? "LISTEN" : "YOUR TURN", turn < 15.5 ? C_DIM : C_TEXT, FONT_SMALL);
     else if (live.bond)
         form_sign(NTIMB + live.bond, 320, 64, 9.f, 1, C_TEXT);
+    else if (form.turn && !fused) /* its shape once more in itself */
+        form_fuse(tex, 320, 64, 11.f, 0xa886ff), form_fuse(tex, 320, 64, 5.f, 0xa886ff);
     else if (fused && tex_need(tex) <= live.play_level)
         form_fuse(tex, 320, 64, 11.f, 0xa886ff);
 }

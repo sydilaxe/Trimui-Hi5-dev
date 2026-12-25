@@ -12,7 +12,7 @@
  * bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
  * the kit. A CC's 0-127 spans the setting's range; an on / off is on from 64. */
 enum { CCK_VOICE, CCK_PARAM, CCK_LEVEL, CCK_PAN, CCK_DRIVE, CCK_SEND, CCK_MUTE, CCK_SOLO, CCK_BPM, CCK_MASTER,
-       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT, CCK_IN_ROUTE, CCK_IN_DEPTH, CCK_MORPH, CCK_FILL };
+       CCK_MDRIVE, CCK_VTYPE, CCK_VTIME, CCK_VTONE, CCK_CELL, CCK_SLOT, CCK_KIT, CCK_IN_ROUTE, CCK_IN_DEPTH, CCK_MORPH, CCK_FILL, CCK_REMIX };
 typedef struct {
     unsigned char cc, kind, a, b; /* a, b: the param, or the row and field (0 on, 1 steps, 2 hits, 3 rotate) */
 } CcMap;
@@ -32,7 +32,7 @@ static const CcMap cc_map[] = {
     {108, CCK_CELL, ROW_STUT, 2},   {109, CCK_CELL, ROW_STUT, 3},   {110, CCK_CELL, ROW_GLITCH, 0},
     {111, CCK_CELL, ROW_GLITCH, 1}, {112, CCK_CELL, ROW_GLITCH, 2}, {113, CCK_CELL, ROW_GLITCH, 3},
     {114, CCK_SLOT, 0, 0},  {115, CCK_KIT, 0, 0},
-    {116, CCK_IN_ROUTE, 0, 0}, {117, CCK_IN_DEPTH, 0, 0}, {69, CCK_FILL, 0, 0},
+    {116, CCK_IN_ROUTE, 0, 0}, {117, CCK_IN_DEPTH, 0, 0}, {69, CCK_FILL, 0, 0}, {68, CCK_REMIX, 0, 0},
 };
 #define NCC_MAP ((int)(sizeof cc_map / sizeof cc_map[0]))
 static int cc_v; /* the voice the voice CCs act on */
@@ -40,7 +40,7 @@ static int cc_last_slot = -1, cc_last_kit = -1;
 
 static int cc_scale(int v, int lo, int hi) { return lo + ((hi - lo) * v + 63) / 127; }
 
-/* a program change is A on a slot or a kit of the SONG page: 1-8 the pattern slots, 9-16 the kits. The rest are
+/* a program change is A on a slot or a kit of the SONG page: 1-8 the pattern slots, 9-40 the kits. The rest are
  * for something else on the cable. */
 static int midi_program(int n)
 {
@@ -85,6 +85,13 @@ int ui_midi_cc(int ch, int cc, int v)
     if (m->kind == CCK_FILL) { /* played, not a setting: nothing to undo or save */
         fill_cc = on;
         live.fill = fill_l2 || fill_cc;
+        ui_unlock();
+        return 1;
+    }
+    if (m->kind == CCK_REMIX) {
+        if (on != remix_cc)
+            remix_press(on);
+        remix_cc = on;
         ui_unlock();
         return 1;
     }
@@ -143,7 +150,7 @@ int ui_midi_cc(int ch, int cc, int v)
         break;
     }
     case CCK_KIT: {
-        int i = v * NKIT / 128;
+        int i = v * KIT_ROW / 128; /* the first eight, as before there were more: program changes reach them all */
         if (i != cc_last_kit && song.kit_used[i]) {
             kit_load(i);
             say("LOADED KIT %s", kit_label(i));
@@ -221,7 +228,7 @@ void ui_midi_chart(FILE *f)
                                         "Voice DRIVE", "Voice SEND (reverb)", "Voice MUTE", "Voice SOLO", "BPM",
                                         "MASTER", "MASTER DRIVE", "REVERB type", "REVERB TIME", "REVERB TONE", "",
                                         "Pattern SLOT", "KIT", "Audio INPUT TO", "Audio input DEPTH",
-                                        "MORPH: how far into MOTION's kit", "FILL, while it is on"};
+                                        "MORPH: how far into MOTION's kit", "FILL, while it is on", "REMIX, as the button: on is the press, off lets go"};
     static const char *const rows[NROW] = {"HIT", "STUT", "GLITCH"}, *const fields[4] = {"ON", "STEPS", "HITS", "ROTATE"};
     fprintf(f, "| CC | Setting | Range |\n|---|---|---|\n");
     for (int i = 0; i < NCC_MAP; i++) {
@@ -249,6 +256,7 @@ void ui_midi_chart(FILE *f)
         }
         case CCK_MUTE:
         case CCK_FILL:
+        case CCK_REMIX:
         case CCK_SOLO: fprintf(f, "| %d | %s | 0-63 off, 64-127 on |\n", m->cc, names[m->kind]); break;
         case CCK_PAN: fprintf(f, "| %d | %s | -100 to 100 |\n", m->cc, names[m->kind]); break;
         case CCK_BPM: fprintf(f, "| %d | %s | 40 to 250 |\n", m->cc, names[m->kind]); break;

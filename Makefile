@@ -35,7 +35,7 @@ PLATH  := src/hi5midi.h lib/brickio/https.h lib/brickio/perflog.h src/ringleds.h
 BK     := lib/brickio
 BKMIDI := $(BK)/midi.c $(BK)/link.c $(BK)/linkpos.c $(BK)/mclock.c $(BK)/mclockio.c
 BKSRC  := $(BK)/usbaudio.c $(BK)/aring.c $(BK)/duplex.c $(BK)/tune.c $(BK)/kdrv.c $(BK)/uapanel.c $(BK)/blink.c $(BK)/blinkio.c $(BK)/blinkauto.c $(BKMIDI)
-BKHDR  := $(BK)/usbaudio.h $(BK)/uapanel.h $(BK)/uaclock.h $(BK)/uadev.h $(BK)/pwfree.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
+BKHDR  := $(BK)/usbaudio.h $(BK)/boundcall.h $(BK)/uapanel.h $(BK)/uaclock.h $(BK)/uadev.h $(BK)/pwfree.h $(BK)/aring.h $(BK)/duplex.h $(BK)/tune.h $(BK)/kdrv.h $(BK)/rtsys.h $(BK)/brickio.h \
 	$(BK)/midi.h $(BK)/link.h $(BK)/linkpos.h $(BK)/mclock.h $(BK)/mclockio.h $(BK)/aclock.h $(BK)/blink.h $(BK)/blinkio.h $(BK)/blinkauto.h $(BK)/plat.h
 BKVER  := $(shell sed -n 's/^\#define BRICKIO_VERSION "\([^"]*\)".*/\1/p' $(BK)/brickio.h)
 # the newer USB audio driver for the Brick's kernel, beside the app (kdrv.c loads it), and its script

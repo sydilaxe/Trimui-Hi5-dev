@@ -50,15 +50,18 @@ extern int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c, sg_cur;
 typedef struct {
     int has, slot, bars; /* slot is 1-based like Song.chain_slot */
 } ChainClip;
-extern ChainClip clip; /* a node of the chain copied */
+extern ChainClip clip, kclip; /* a node of the chain copied; and one of the kit chain (slot: its kit) */
 /* sg_cur: the pattern slots, then */
 #define SG_KIT0 NSLOT
 #define SG_CHAIN0 (NSLOT + NKIT)
-#define SG_SYNC (NSLOT + NKIT + NCHAIN)
+#define SG_KCHAIN0 (SG_CHAIN0 + NCHAIN) /* the kit chain, the ring inside it */
+#define SG_SYNC (SG_KCHAIN0 + NCHAIN)
 #define SG_MIDI (SG_SYNC + 1)  /* the MIDI clock over USB: which way it goes */
 #define SG_START (SG_SYNC + 2) /* follow its START / STOP, or the clock only */
 int sg_on_kit(void);
 int sg_on_chain(void);
+int sg_on_kchain(void);
+int sg_kit_row(void);
 const char *kit_label(int i);
 
 /* mix page rows: the fader, then three rows under it. Voices: PAN, DRIVE,
@@ -70,13 +73,19 @@ extern const char *const mix_row_names[2][NMIXROW_MASTER], *const verb_names[NVE
 /* the SEQUENCER pop-up */
 enum { LY_LEN, LY_PITCH, LY_LEVEL, LY_CHANCE, LY_ROLL, LY_COND, NLAYER };
 extern const char *const layer_names[NLAYER];
-extern int sp_open, sp_v, sp_row, sp_k, sp_layer;
+extern int sp_open, sp_v, sp_row, sp_k, sp_layer; /* sp_row: 0 EUCLID / STEPS, SP_RATE, SP_COMP, or 1 + a row */
+#define SP_RATE (NROW + 1)
+#define SP_COMP (NROW + 2)
+#define SP_ON_ROW (sp_row && sp_row < SP_RATE)
 void lock_text(const StepLock *L, int layer, char *s, int n, int full);
 int step_locked(const StepLock *L);
 
 /* the SYNTH page */
 enum { SYN_SIMPLE, SYN_ALL, SYN_MOTION, NSYN }; /* the SYNTH page's views, R2 + Y goes round them */
 extern int syn_view, syn_m;
+int sound_count(int v);
+const char *sound_name(int v, int i);
+int sound_now(int v);
 #define NMACRO 8
 typedef struct {
     const char *name;
@@ -96,6 +105,8 @@ extern const UpdateStatus *upd;
 extern int upd_open;
 int aud_up(void); /* the audio pop-up is */
 extern int rec_tracks;        /* a recording: 0 the mix, 1 each lane beside it */
+void remix_press(int down); /* the REMIX pressed, or let go; under the lock */
+extern int remix_cc;
 extern int fill_l2, fill_cc;  /* what holds FILL: L2 with R2, a pedal over MIDI */
 extern atomic_int notes_play; /* what a MIDI note plays now: 0 the map's drums, 1 the PLAY page's, 2 none */
 

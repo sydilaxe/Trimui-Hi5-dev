@@ -19,7 +19,7 @@ sound as it is heard; its clock link carries both to and from other Bricks.
 | Aftertouch | none | no | |
 | Pitch bend | none | no | |
 | Control change | none | yes | The settings in the CC table below. |
-| Program change | none | yes | 1-8 load the pattern slots A-H, 9-16 the kits 1-8, on any channel, as A on the SONG page does: at once. An empty slot or kit changes nothing; 17-128 are ignored. `HI5_MIDI_PROGRAM=0` in `launch.sh` ignores them all. |
+| Program change | none | yes | 1-8 load the pattern slots A-H, 9-40 the kits 1-32, on any channel, as A on the SONG page does: at once. An empty slot or kit changes nothing; 41-128 are ignored. `HI5_MIDI_PROGRAM=0` in `launch.sh` ignores them all. |
 | System exclusive | yes | yes | Only the Brick link's position (`F0 7D 'T' 'L' ... F7`, 14 bytes, about 50 a second, to linked Bricks only); others pass by. |
 | Song position | none | yes | Places the sequencer, in 16ths (not with START set to IGNORE). |
 | Song select | none | no | |
@@ -112,4 +112,5 @@ and how deep (the audio pop-up's INPUT TO and DEPTH). CC 69 is a pedal or pad he
 | 116 | Audio INPUT TO | 0-21 OFF, 22-42 ALL FM, 43-63 SUB, 64-85 KICK, 86-106 SNARE, 107-127 PERC |
 | 117 | Audio input DEPTH | 0 to 100 |
 | 69 | FILL, while it is on | 0-63 off, 64-127 on |
+| 68 | REMIX, as the button: on is the press, off lets go | 0-63 off, 64-127 on |
 <!-- end cc table -->

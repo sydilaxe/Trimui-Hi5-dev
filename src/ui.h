@@ -57,6 +57,7 @@ void ui_stick_fx(int slot);
  * right one is textures (up BEND, right DUST, left HOLLOW, down SPARK; between two, both) */
 void ui_sticks_play(float lx, float ly, float rx, float ry);
 void ui_tap_tempo(void);
+void ui_remix(int down); /* the REMIX (engine_remix): the Brick Pro's L3, down and let go */
 /* every voice's sound parameters (the synth page, the hat's sample and
  * extras included) set at random; the mix, the patterns and the FX stay.
  * The Brick Pro's HOME key, the Brick's side switch. */
