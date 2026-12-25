@@ -2754,6 +2754,101 @@ static uint64_t remix_bar_hits(int style, int *n)
     engine_set_playing(0);
     return h;
 }
+/* the kit chain: the kits and the patterns heard in each bar, as digits and letters */
+static void ring_bars(int bars, char *kits, char *pats)
+{
+    static float o[2 * 64];
+    engine_set_playing(0), engine_set_playing(1);
+    int frames = (int)(RATE * 15.0 / song.bpm * 16);
+    for (int b = 0, at = 0; b < bars; b++) {
+        for (; at < b * frames + frames / 2; at += 64)
+            engine_render_io(NULL, o, 64);
+        kits[b] = (char)('0' + song.vol[V_KICK] / 10), pats[b] = (char)(song.cell[V_KICK][ROW_HIT].hits + 'A' - 1);
+    }
+    kits[bars] = pats[bars] = 0;
+    engine_set_playing(0);
+}
+static void test_kchain(const char *out, uint32_t *fb)
+{
+    char path[512], k[20], p[20];
+    song_default(), engine_set_playing(0);
+    song.bpm = 240.f;
+    for (int i = 0; i < 4; i++) /* kit n has KICK's level at 10n; pattern A has a hit, B two */
+        song.vol[V_KICK] = 10 * (i + 1), kit_save(i);
+    song.cell[V_KICK][ROW_HIT] = (Cell){1, 16, 1, 0}, slot_save(0);
+    song.cell[V_KICK][ROW_HIT].hits = 2, slot_save(1);
+    song.chain_slot[0] = 1, song.chain_bars[0] = 1, song.chain_slot[1] = 2, song.chain_bars[1] = 2;
+    song.kchain_kit[0] = 1, song.kchain_bars[0] = 1, song.kchain_kit[1] = 3, song.kchain_bars[1] = 2, song.kchain_kit[2] = 2, song.kchain_bars[2] = 1;
+    /* off: nothing; on: round by itself, in loop mode and beside a chain of another length */
+    song_mode_set(0), slot_load(0), kit_load(3);
+    ring_bars(9, k, p);
+    int off = !strcmp(k, "444444444") && !strcmp(p, "AAAAAAAAA");
+    kchain_play_from(0), ring_bars(9, k, p);
+    int loop = !strcmp(k, "133213321") && !strcmp(p, "AAAAAAAAA");
+    song.kchain_bars[1] = 1, chain_play_from(0), kchain_play_from(1), ring_bars(9, k, p);
+    song.chain_bars[1] = 1;
+    int both = !strcmp(k, "321321321") && !strcmp(p, "ABBABBABB");
+    if (!off || !loop || !both)
+        printf("  kits %s, patterns %s\n", k, p);
+    song_mode_set(1);
+    chain_play_from(0), kchain_play_from(0), ring_bars(9, k, p);
+    both &= !strcmp(k, "132132132") && !strcmp(p, "ABABABABA");
+    /* the same kit again plays on, with what was changed of it; another comes in as saved; an empty one is passed over */
+    song.kchain_kit[1] = 1, song.kchain_kit[2] = 0;
+    kchain_play_from(0), song.vol[V_KICK] = 70, live.cur_kit = -1, ring_bars(4, k, p);
+    int edits = !strcmp(k, "7777");
+    song.kchain_kit[1] = 9, song.kchain_kit[2] = 4, song.kchain_bars[2] = 1;
+    kchain_play_from(0), ring_bars(4, k, p), edits &= !strcmp(k, "7741");
+    /* kept in the save; a test build's from before it, and an older one, have none */
+    snprintf(path, sizeof path, "%s/kchain.sav", out);
+    song.kchain_kit[3] = 200;
+    int kept = song_save(path);
+    song_default();
+    kept &= song_load(path) && song.kchain_on && song.kchain_kit[2] == 4 && song.kchain_bars[1] == 1 && song.kchain_kit[3] == NKIT;
+    FILE *f = fopen(path, "wb");
+    kept &= fwrite(&song, SONG_V18A_SIZE, 1, f) == 1, fclose(f);
+    song_default();
+    kept &= song_load(path) && !song.kchain_on && !kchain_len() && song.kchain_bars[5] == 1 && song.kit_used[3] && song.chain_slot[1] == 2;
+    /* the page: R2 + B from the slots to the chain, to the kits; up / down go round the kits there are */
+    song_default(), undo_reset();
+    song.bpm = 120.f;
+    kit_save(0), kit_save(4), kit_save(11), slot_save(0), slot_save(1);
+    ui_set_page(PAGE_SONG);
+    while (!sg_on_kchain())
+        chord(BTN_B);
+    int page = sg_cur == SG_KCHAIN0;
+    press(BTN_UP), page &= song.kchain_kit[0] == 1;
+    press(BTN_UP), page &= song.kchain_kit[0] == 5;
+    press(BTN_DOWN), press(BTN_DOWN), page &= !song.kchain_kit[0];
+    press(BTN_DOWN), page &= song.kchain_kit[0] == 12;
+    press(BTN_A), press(BTN_A), page &= song.kchain_bars[0] == 4;
+    press(BTN_Y), press(BTN_RIGHT), press(BTN_X), page &= song.kchain_kit[1] == 12 && song.kchain_bars[1] == 4;
+    press(BTN_DOWN), press(BTN_A), press(BTN_A), page &= song.kchain_kit[1] == 5 && song.kchain_bars[1] == 1;
+    press(BTN_RIGHT), press(BTN_UP), press(BTN_A);
+    press(BTN_B), page &= song.kchain_on && !song.song_mode && live.cur_kit == 11;
+    press(BTN_LEFT), chord(BTN_A), page &= live.kchain_pos == 1 && live.cur_kit == 4; /* R2 + A: from this one */
+    chord(BTN_Y), page &= !song.kchain_kit[1], chord(BTN_L1); /* undone */
+    page &= song.kchain_kit[1] == 5;
+    for (int i = 0; i < 6; i++)
+        song.chain_slot[i] = (uint8_t)(1 + (i & 1)), song.chain_bars[i] = (uint8_t)(1 << i % 4);
+    song_mode_set(1);
+    engine_set_playing(1);
+    static float o[2 * RATE / 30];
+    for (int i = 0; i < 90; i++)
+        engine_render_io(NULL, o, RATE / 30), ui_tick(33), ui_draw(fb);
+    snprintf(path, sizeof path, "%s/kchain.ppm", out), write_ppm(path, fb);
+    for (int i = 0; i < 16; i++) /* full */
+        song.kchain_kit[i] = (uint8_t)(17 + i), song.kchain_bars[i] = 8, song.chain_slot[i] = 1, song.chain_bars[i] = 8, song.kit_used[16 + i] = 1;
+    press(BTN_Y);
+    ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/kchain_full.ppm", out), write_ppm(path, fb);
+    press(BTN_B), page &= !song.kchain_on;
+    engine_set_playing(0);
+    printf("kit chain: off nothing %d; round by itself over one pattern %d, beside the chain %d; changes kept, empty ones passed %d; "
+           "saved, none in older ones %d; the page %d (want 1: %d)\n", off, loop, both, edits, kept, page,
+           off && loop && both && edits && kept && page);
+    song_default(), undo_reset();
+}
+
 static void test_remix(const char *out, uint32_t *fb)
 {
     char path[512];
@@ -3268,9 +3363,9 @@ int main(int argc, char **argv)
         play_pairs(out);
         return 0;
     }
-    if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX alone */
+    if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX, the kit chain alone */
         static uint32_t scr[SCREEN_W * SCREEN_H];
-        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr);
+        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -3921,13 +4016,13 @@ int main(int argc, char **argv)
         }
         midi_reset();
         /* on the page: R2+B, LEFT, R2+B lands on the chain's first step from
-         * anywhere; past the chain and WIFI SYNC is MIDI, where A steps it on */
+         * anywhere; past the chain, the kit chain and WIFI SYNC is MIDI, where A steps it on */
         song_default();
         ui_set_page(PAGE_SONG);
         ui_button(BTN_R2, 1), ui_button(BTN_B, 1), ui_button(BTN_B, 0), ui_button(BTN_R2, 0);
         ui_button(BTN_LEFT, 1), ui_button(BTN_LEFT, 0);
         ui_button(BTN_R2, 1), ui_button(BTN_B, 1), ui_button(BTN_B, 0), ui_button(BTN_R2, 0);
-        for (int k = 0; k < NCHAIN + 1; k++)
+        for (int k = 0; k < 2 * NCHAIN + 1; k++)
             ui_button(BTN_RIGHT, 1), ui_button(BTN_RIGHT, 0);
         ui_button(BTN_A, 1), ui_button(BTN_A, 0);
         int page = song.midi_mode == MIDI_SEND;
@@ -4441,5 +4536,6 @@ int main(int argc, char **argv)
     test_turns(out, fb);
     test_comp(out, fb);
     test_remix(out, fb);
+    test_kchain(out, fb);
     return 0;
 }

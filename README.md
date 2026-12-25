@@ -175,8 +175,8 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
   X / B change the selected setting (held, they keep going) and Y rolls the dice on it.
 - **SONG** has eight pattern slots (A-H), 32 kits (synth params + mix balance), eight on the screen, a 16-step
-  chain, the MIDI and START settings and the Wi-Fi sync panel.
-  - On MIDI or START (left / right past the chain): up / down or A changes it (see
+  chain with a kit chain inside it, the MIDI and START settings and the Wi-Fi sync panel.
+  - On MIDI or START (left / right past the two chains, or left from slot A): up / down or A changes it (see
     [USB: MIDI clock and audio](#usb-midi-clock-and-audio)).
   - On a pattern slot or kit: A loads, X saves, Y copies a pattern slot and R2+Y clears.
   - **Up / down on the kits** go to the eight before or after; the four dots by KITS say which eight are shown and which have
@@ -185,7 +185,13 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     on MOTION's MORPH TO, and is kept with the song.
   - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
     Y copies, R2+Y clears and R2+A plays the song from that node.
-  - B toggles song mode and loop mode. R2+B hops between the slots and the chain.
+  - **The kit chain** is the ring inside: up to 16 kits in turn, each for its bars, round and round **by itself**, whatever the
+    length of the pattern chain, so three bars of kits over four bars of patterns meet differently each time. The buttons are the
+    pattern chain's: up / down picks the kit (of those saved), A its bars (1/2/4/8), X pastes, Y copies, R2+Y clears and R2+A
+    plays the kits from that node. **B turns it on and off**, apart from song mode, so it also goes round over one pattern in
+    loop mode. A kit comes in on the bar line, as A on it does. The same kit twice running plays on, with what you have
+    changed since; another kit takes the place of changes you haven't saved to one.
+  - B toggles song mode and loop mode. R2+B hops from the slots to the chain, to the kit chain and back.
 - **PLAY** is for your hands. A lotus lies on its water, four rings of petals round a core, and each drum has the petals
   over its own button, in the order of your thumbs: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT.
   Struck, they open. They go between pools of colour running into each other and the drum's own waveforms, slowly by

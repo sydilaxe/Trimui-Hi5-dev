@@ -50,15 +50,17 @@ extern int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c, sg_cur;
 typedef struct {
     int has, slot, bars; /* slot is 1-based like Song.chain_slot */
 } ChainClip;
-extern ChainClip clip; /* a node of the chain copied */
+extern ChainClip clip, kclip; /* a node of the chain copied; and one of the kit chain (slot: its kit) */
 /* sg_cur: the pattern slots, then */
 #define SG_KIT0 NSLOT
 #define SG_CHAIN0 (NSLOT + NKIT)
-#define SG_SYNC (NSLOT + NKIT + NCHAIN)
+#define SG_KCHAIN0 (SG_CHAIN0 + NCHAIN) /* the kit chain, the ring inside it */
+#define SG_SYNC (SG_KCHAIN0 + NCHAIN)
 #define SG_MIDI (SG_SYNC + 1)  /* the MIDI clock over USB: which way it goes */
 #define SG_START (SG_SYNC + 2) /* follow its START / STOP, or the clock only */
 int sg_on_kit(void);
 int sg_on_chain(void);
+int sg_on_kchain(void);
 int sg_kit_row(void);
 const char *kit_label(int i);
 

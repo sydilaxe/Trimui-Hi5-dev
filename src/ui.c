@@ -30,7 +30,7 @@ int page;
 int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c;
 /* song page cursor: 0..NSLOT-1 are the pattern slots, then the chain nodes */
 int sg_cur;
-ChainClip clip;
+ChainClip clip, kclip;
 const char *const mix_row_names[2][NMIXROW_MASTER] = {{"LEVEL", "PAN", "DRIVE", "SEND", ""},
                                                       {"LEVEL", "DRIVE", "VERB", "TIME", "TONE"}};
 const char *const verb_names[NVERB] = {"DIGITAL", "SPRING"};
@@ -367,7 +367,8 @@ static void name_button(int b)
 
 /* song page cursor stops: pattern slots, kit slots, chain nodes, sync panel */
 int sg_on_kit(void) { return sg_cur >= SG_KIT0 && sg_cur < SG_CHAIN0; }
-int sg_on_chain(void) { return sg_cur >= SG_CHAIN0 && sg_cur < SG_SYNC; }
+int sg_on_chain(void) { return sg_cur >= SG_CHAIN0 && sg_cur < SG_KCHAIN0; }
+int sg_on_kchain(void) { return sg_cur >= SG_KCHAIN0 && sg_cur < SG_SYNC; }
 
 int sg_kit_row(void) /* the eight kits on the screen */
 {
@@ -377,12 +378,82 @@ int sg_kit_row(void) /* the eight kits on the screen */
     return row;
 }
 
+/* the kit chain's entry i to the next kit with something in it (dir 1, or -1 the one before), past the last to none */
+static int kit_next(int k, int dir)
+{
+    for (int n = 0; n <= NKIT; n++) {
+        k = wrap(k + dir, NKIT + 1);
+        if (!k || song.kit_used[k - 1])
+            return k;
+    }
+    return 0;
+}
+
+/* the kit chain, the ring inside the pattern chain: its buttons, as that one's */
+static void kchain_action(int b)
+{
+    int i = sg_cur - SG_KCHAIN0, k = song.kchain_kit[i];
+    switch (b) {
+    case BTN_B:
+        kchain_set(!song.kchain_on);
+        say("%s", !song.kchain_on ? "KIT CHAIN OFF: THE SOUNDS STAY" : kchain_len() ? "KIT CHAIN ON: THE KITS GO ROUND" : "KIT CHAIN ON: NO KITS IN IT YET");
+        break;
+    case BTN_UP:
+    case BTN_DOWN: {
+        int to = kit_next(k, b == BTN_UP ? 1 : -1);
+        song.kchain_kit[i] = (uint8_t)to;
+        if (to)
+            say("KIT STEP %d: %s", i + 1, kit_label(to - 1));
+        else
+            say(k ? "KIT STEP %d: NONE" : "NO KITS SAVED YET: X ON A KIT", i + 1);
+        break;
+    }
+    case BTN_A:
+        if (held[BTN_R2]) {
+            if (i < kchain_len()) {
+                kchain_play_from(i);
+                say("KITS FROM STEP %d", i + 1);
+            }
+            else
+                say("KIT CHAIN ENDS AT STEP %d", kchain_len());
+        }
+        else {
+            int bars = song.kchain_bars[i];
+            song.kchain_bars[i] = bars >= 8 ? 1 : bars * 2;
+        }
+        break;
+    case BTN_X:
+        if (kclip.has) {
+            song.kchain_kit[i] = (uint8_t)kclip.slot;
+            song.kchain_bars[i] = (uint8_t)kclip.bars;
+            say("PASTED KIT %d x%d AT STEP %d", kclip.slot, kclip.bars, i + 1);
+        }
+        else
+            say("NOTHING COPIED YET");
+        break;
+    case BTN_Y:
+        if (held[BTN_R2]) {
+            song.kchain_kit[i] = 0;
+            say("KIT STEP %d CLEARED", i + 1);
+        }
+        else if (k) {
+            kclip.has = 1;
+            kclip.slot = k;
+            kclip.bars = song.kchain_bars[i];
+            say("COPIED KIT %d x%d", k, kclip.bars);
+        }
+        break;
+    }
+}
+
 static void song_action(int b)
 {
     sg_kit_row(); /* (kept for the way back down) */
     if (held[BTN_R2] && b == BTN_B) {
-        /* shortcut: hop between the pattern slots and the chain */
+        /* shortcut: hop from the pattern slots to the chain, to the kit chain, and back */
         if (sg_on_chain())
+            sg_cur = SG_KCHAIN0 + (song.kchain_on && live.kchain_pos < kchain_len() ? live.kchain_pos : 0);
+        else if (sg_on_kchain())
             sg_cur = live.cur_slot >= 0 ? live.cur_slot : 0;
         else
             sg_cur = SG_CHAIN0 + (song.song_mode && live.chain_pos < chain_len() ? live.chain_pos : 0);
@@ -414,6 +485,10 @@ static void song_action(int b)
             engine_set_rate(1.0);
             say("WIFI SYNC  %s", sync_mode_names[song.sync_mode]);
         }
+        return;
+    }
+    if (sg_on_kchain()) {
+        kchain_action(b);
         return;
     }
     if (b == BTN_B) {

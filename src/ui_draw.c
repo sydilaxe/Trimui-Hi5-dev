@@ -145,6 +145,7 @@ static void draw_footer(void)
         hint = sg_cur == SG_SYNC    ? "^v:OFF/AUTO/LEAD/FOLLOW  (WIFI MUST BE ON)"
                : sg_cur == SG_MIDI  ? "^v:MIDI CLOCK AUTO/SEND/FOLLOW/OFF  (USB)"
                : sg_cur == SG_START ? "^v:FOLLOW / IGNORE START AND STOP"
+               : sg_on_kchain()  ? "^v:KIT A:BARS X:PASTE Y:COPY R2+Y:CLEAR R2+A:PLAY B:ON/OFF"
                : sg_on_chain()   ? "^v:SLOT A:BARS X:PASTE Y:COPY R2+Y:CLEAR R2+A:PLAY B:SONG"
                : sg_on_kit()     ? "KIT  A:LOAD X:SAVE Y:NAME R2+Y:CLEAR ^v:MORE KITS B:SONG"
                                  : "A:LOAD X:SAVE Y:COPY R2+Y:CLEAR B:SONG R2+B:CHAIN";
@@ -669,7 +670,8 @@ static void draw_synth(void)
 
 /* the song page keeps the pattern page's rings: each slot is a small ring
  * whose 15 dots are the voice rows it holds, and the chain is one big ring
- * of 16 nodes that the playhead walks around */
+ * of 16 nodes that the playhead walks around, with the kit chain a ring of
+ * its own inside it */
 static void draw_song(void)
 {
     gfx_text(14, BODY_Y + 2, "PATTERNS", C_DIM, FONT_SMALL);
@@ -726,9 +728,9 @@ static void draw_song(void)
         }
     }
 
-    const float cx = 466.f, cy = BODY_Y + 200.f, R = 136.f;
+    const float cx = 466.f, cy = BODY_Y + 200.f, R = 136.f, KR = 97.f;
     int n = chain_len();
-    vis_ring(VIS_MIX, cx, cy, R * 0.68f, R * 0.17f, gfx_mix(C_BG, C_ACCENT, 0.25f + 0.55f * vis_level(VIS_MIX)), 1.5f);
+    vis_ring(VIS_MIX, cx, cy, KR, R * 0.13f, gfx_mix(C_BG, C_ACCENT, 0.25f + 0.55f * vis_level(VIS_MIX)), 1.5f);
     gfx_ring(cx, cy, R, 1.5f, C_LINE);
     for (int i = 0; i < NCHAIN; i++) {
         float a = -1.5707963f + 6.2831853f * i / NCHAIN;
@@ -753,6 +755,32 @@ static void draw_song(void)
             gfx_ring(px, py, 19.f, 2.f, C_TEXT);
         if (sel)
             gfx_ring(px, py, playing ? 24.f : 20.f, 2.5f, C_ACCENT);
+    }
+
+    /* the kit chain: its kits by number, their bars inside, lit while it plays */
+    int nk = kchain_len();
+    for (int i = 0; i < NCHAIN; i++) {
+        float a = -1.5707963f + 6.2831853f * i / NCHAIN;
+        float px = cx + KR * cosf(a), py = cy + KR * sinf(a);
+        int k = song.kchain_kit[i], sel = sg_cur == SG_KCHAIN0 + i, in = i < nk, on = in && song.kchain_on;
+        int playing = on && live.kchain_pos == i;
+        if (k) {
+            gfx_disc(px, py, 13.f, on ? gfx_mix(C_PANEL2, C_PLAY, 0.4f) : C_PANEL2);
+            char l[4];
+            snprintf(l, sizeof l, "%d", k);
+            text_c((int)px, (int)py - gfx_font_h(FONT_SMALL) / 2, l, on ? 0xffffff : in && song.kit_used[k - 1] ? C_TEXT : C_DIM, FONT_SMALL);
+            if (song.kchain_bars[i] > 1) {
+                char b[6];
+                snprintf(b, sizeof b, "x%d", song.kchain_bars[i]);
+                text_c((int)(cx + (KR - 25.f) * cosf(a)), (int)(cy + (KR - 25.f) * sinf(a)) - 9, b, in ? C_TEXT : C_DIM, FONT_SMALL);
+            }
+        }
+        else
+            gfx_disc(px, py, 2.f, nk || sg_on_kchain() ? C_DIM : C_LINE);
+        if (playing)
+            gfx_ring(px, py, 15.5f, 2.f, C_TEXT);
+        if (sel)
+            gfx_ring(px, py, playing ? 19.f : 17.f, 2.5f, C_ACCENT);
     }
 
     /* the MIDI clock over USB, between the kits and Wi-Fi sync: LINK while
@@ -804,9 +832,10 @@ static void draw_song(void)
 
     /* centre: mode and where the playhead is */
     char s[32];
-    text_c((int)cx, (int)cy - 30, song.song_mode ? "SONG" : "LOOP", song.song_mode ? C_PLAY : C_DIM, FONT_LARGE);
+    int two = nk > 0; /* (a line for the kits, and less room between the bars' numbers) */
+    text_c((int)cx, (int)cy - (two ? 42 : 30), song.song_mode ? "SONG" : "LOOP", song.song_mode ? C_PLAY : C_DIM, FONT_LARGE);
     if (song.song_mode && n && live.chain_pos < n && song.chain_slot[live.chain_pos])
-        snprintf(s, sizeof s, "%c  BAR %d/%d", 'A' + song.chain_slot[live.chain_pos] - 1, live.chain_bar + 1,
+        snprintf(s, sizeof s, two ? "%c  %d/%d" : "%c  BAR %d/%d", 'A' + song.chain_slot[live.chain_pos] - 1, live.chain_bar + 1,
                  song.chain_bars[live.chain_pos]);
     else if (n == 0)
         snprintf(s, sizeof s, "CHAIN EMPTY");
@@ -814,10 +843,21 @@ static void draw_song(void)
         snprintf(s, sizeof s, "PATTERN %c", 'A' + live.cur_slot);
     else
         snprintf(s, sizeof s, "%d STEPS", n);
-    text_c((int)cx, (int)cy + 4, s, C_TEXT, FONT_SMALL);
-    if (clip.has) {
-        snprintf(s, sizeof s, "CLIP %c x%d", 'A' + clip.slot - 1, clip.bars);
-        text_c((int)cx, (int)cy + 26, s, C_DIM, FONT_SMALL);
+    text_c((int)cx, (int)cy - (two ? 10 : -4), s, C_TEXT, FONT_SMALL);
+    if (two) {
+        if (song.kchain_on && live.kchain_pos < nk)
+            snprintf(s, sizeof s, "KIT %d  %d/%d", song.kchain_kit[live.kchain_pos], live.kchain_bar + 1,
+                     song.kchain_bars[live.kchain_pos]);
+        else
+            snprintf(s, sizeof s, "KITS OFF");
+        text_c((int)cx, (int)cy + 10, s, song.kchain_on ? C_PLAY : C_DIM, FONT_SMALL);
+    }
+    if (sg_on_kchain() ? kclip.has : clip.has) {
+        if (sg_on_kchain())
+            snprintf(s, sizeof s, "CLIP %d x%d", kclip.slot, kclip.bars);
+        else
+            snprintf(s, sizeof s, "CLIP %c x%d", 'A' + clip.slot - 1, clip.bars);
+        text_c((int)cx, (int)cy + (two ? 30 : 26), s, C_DIM, FONT_SMALL);
     }
 }
 

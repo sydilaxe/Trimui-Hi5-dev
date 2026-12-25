@@ -186,6 +186,9 @@ typedef struct {
     uint8_t comp[NV], comp_with[NV], slot_comp[NSLOT][NV], slot_comp_with[NSLOT][NV];
     /* TrimUI: each voice's own sounds, saved by name: the first ones with a name are used */
     MySound my[NV][NMY];
+    /* TrimUI, the kit chain: a ring of kits (0 the end, 1 to NKIT) and the bars each plays for, going round by itself
+     * beside the pattern chain, whatever its length; kchain_on: it plays, in song mode and in loop mode */
+    uint8_t kchain_kit[NCHAIN], kchain_bars[NCHAIN], kchain_on, kchain_pad[3];
 } Song;
 /* COMP, after Jaffedrone's: a drum listens to another's HIT row, as it is set (not its COMP, CHANCE or COND; muted or off
  * it isn't heard). What it would play together with a hit of that row it leaves out (AVOID), or a HIT moves to the nearest
@@ -238,6 +241,7 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V14_SIZE offsetof(Song, mv)
 #define SONG_V16_SIZE offsetof(Song, kit_name)
 #define SONG_V17_SIZE offsetof(Song, rate)
+#define SONG_V18A_SIZE offsetof(Song, kchain_kit) /* test builds only: today's, before the kit chain */
 
 #define BY_INPUT (NV + 1) /* FM.BY's last choice, after the drums: the audio input */
 
@@ -306,6 +310,7 @@ typedef struct {
     volatile int cur_slot;      /* slot the pattern was last loaded from / saved to, or -1 */
     volatile int cur_kit;       /* same for kits */
     volatile int chain_pos, chain_bar;
+    volatile int kchain_pos, kchain_bar; /* the kit chain's */
     volatile float move_out[NV][NMOVE]; /* the modulators where they stand, -1..1 (FOLLOW 0..1), for the screen */
     volatile float in_meter; /* the audio input's peak, after IN GAIN (0..1+), for the audio pop-up's GAIN row */
 } Live;
@@ -357,6 +362,9 @@ void kit_load(int i);
 void kit_clear(int i);
 int chain_len(void);
 void chain_play_from(int pos);
+int kchain_len(void);          /* the kit chain, the same way */
+void kchain_play_from(int pos);
+void kchain_set(int on);
 void song_mode_set(int on);
 
 void engine_init(int sample_rate);

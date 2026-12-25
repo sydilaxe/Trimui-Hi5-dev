@@ -2272,6 +2272,66 @@ static void chain_bar_line(void)
     live.chain_bar = chain_bar;
 }
 
+/* the kit chain: its own place and bars, the pattern chain's or not. kc_kit: the kit it put in last */
+static int kc_pos, kc_bar, kc_fresh, kc_kit;
+
+int kchain_len(void)
+{
+    int n = 0;
+    while (n < NCHAIN && song.kchain_kit[n])
+        n++;
+    return n;
+}
+
+/* the kit of entry pos in; the one playing already plays on, with what a hand has changed of it since */
+static void kchain_load(int pos)
+{
+    int k = song.kchain_kit[pos];
+    if (k >= 1 && k <= NKIT && (k != kc_kit || (live.cur_kit >= 0 && live.cur_kit != k - 1)))
+        kit_load(k - 1);
+    kc_kit = k;
+    live.kchain_pos = pos;
+    live.kchain_bar = kc_bar;
+}
+
+/* the kit chain on, from entry pos: its kit now, its bars counted from the next bar line */
+void kchain_play_from(int pos)
+{
+    song.kchain_on = 1;
+    kc_pos = pos;
+    kc_bar = 0;
+    kc_fresh = 1;
+    kchain_load(pos);
+}
+
+void kchain_set(int on)
+{
+    int n = kchain_len();
+    if (on && n)
+        kchain_play_from(kc_pos < n ? kc_pos : 0);
+    else
+        song.kchain_on = (uint8_t)!!on;
+}
+
+static void kchain_bar_line(void)
+{
+    int n = kchain_len();
+    if (!song.kchain_on || !n)
+        return;
+    if (kc_fresh) {
+        kc_fresh = 0;
+        kc_bar = 0;
+        kc_pos = kc_pos < n ? kc_pos : 0;
+        kchain_load(kc_pos);
+    }
+    else if (++kc_bar >= song.kchain_bars[kc_pos] || kc_pos >= n) {
+        kc_bar = 0;
+        kc_pos = kc_pos + 1 < n ? kc_pos + 1 : 0;
+        kchain_load(kc_pos);
+    }
+    live.kchain_bar = kc_bar;
+}
+
 /* 0-99 for the steps' CHANCE, from a generator of its own, so the sounds' stays as it was */
 static int step_chance(void)
 {
@@ -2565,8 +2625,10 @@ static void fire_step(void)
     int s = next_step++;
     live.step = s;
     clock_steps = s;
-    if (s % 16 == 0)
+    if (s % 16 == 0) {
         chain_bar_line();
+        kchain_bar_line();
+    }
     perf_ages();
     remix_bar(s);
     fire_lanes(s, 0);
@@ -2825,6 +2887,7 @@ void engine_set_playing(int on)
         next_step = 0; /* start from the top of the bar */
         if (song.song_mode)
             chain_fresh = 1;
+        kc_fresh = 1;
     }
     live.playing = on;
     if (!on)
@@ -3801,7 +3864,7 @@ void song_default(void)
     for (int v = 0; v < NV; v++)
         song.pan[v] = def_pan[v];
     for (int i = 0; i < NCHAIN; i++)
-        song.chain_bars[i] = 1;
+        song.chain_bars[i] = song.kchain_bars[i] = 1;
     song.verb_type = VERB_DIGITAL;
     song.verb_time = 50;
     song.verb_tone = 60;
@@ -3960,6 +4023,8 @@ int song_load(const char *path)
         fill_defaults(&s, SONG_V16_SIZE);
     else if (got == SONG_V17_SIZE && s.magic == SONG_MAGIC_V17)
         fill_defaults(&s, SONG_V17_SIZE);
+    else if (got == SONG_V18A_SIZE && s.magic == SONG_MAGIC)
+        fill_defaults(&s, SONG_V18A_SIZE);
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
     for (int v = 0; v < NV; v++) {
@@ -4004,8 +4069,11 @@ int song_load(const char *path)
     for (int i = 0; i < NCHAIN; i++) {
         s.chain_slot[i] = clampi(s.chain_slot[i], 0, NSLOT);
         s.chain_bars[i] = clampi(s.chain_bars[i], 1, 8);
+        s.kchain_kit[i] = clampi(s.kchain_kit[i], 0, NKIT);
+        s.kchain_bars[i] = clampi(s.kchain_bars[i], 1, 8);
     }
     s.song_mode = !!s.song_mode;
+    s.kchain_on = !!s.kchain_on;
     s.sync_mode = clampi(s.sync_mode, 0, NSYNCMODE - 1);
     for (int k = 0; k < NKIT; k++) {
         s.kit_used[k] = !!s.kit_used[k];
@@ -4076,6 +4144,8 @@ int song_load(const char *path)
     live.cur_kit = -1;
     chain_pos = chain_bar = 0;
     chain_fresh = 1;
+    kc_pos = kc_bar = kc_kit = live.kchain_pos = live.kchain_bar = 0;
+    kc_fresh = 1;
     song = s;
     return 1;
 }

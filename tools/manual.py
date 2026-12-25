@@ -32,6 +32,7 @@ PAGES = [
     ("synth_simple", "SYNTH: the eight settings of a voice"),
     ("fx_repeat", "FX: the four punch-in slots"),
     ("song", "SONG: patterns, kits, the chain, MIDI and sync"),
+    ("kchain", "SONG: the kit chain, the ring inside the pattern chain"),
     ("play", "PLAY: the lotus"),
 ]
 # screens shown under a section (by its heading's anchor), each with its caption

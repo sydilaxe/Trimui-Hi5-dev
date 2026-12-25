@@ -27,6 +27,8 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 - **REMIX**: the beat played another way to the end of the bar, or for as long as it is held. L3 on the Brick Pro (tap tempo is
   still R2 + X), L2 + START on the Brick, CC 68.
 - **32 kits** in place of 8: up / down on the SONG page's kits. MIDI program changes 9-40 load them (CC 115 the first eight).
+- **A kit chain** on the SONG page, a ring inside the pattern chain: up to 16 kits in turn, each for its bars, looping by itself over the
+  pattern chain or over one pattern. B on it turns it on and off.
 - **Keep a drum's sound by name**: hold A and press START on SYNTH, 16 for each drum; R2 + A / B go round them.
 - **A song saved by this version won't open in an older HI5.** Older songs open here as they were.
 - **The audio input is a choice of FM.BY** on SYNTH: what comes in over USB drives a drum's FM as another drum would, FM.AMT how far.

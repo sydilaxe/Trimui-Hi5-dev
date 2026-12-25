@@ -53,6 +53,8 @@ Where the code comes from:
   each open at a level (`perf_need`) and have a form of the flower (`pw` in `src/form.c`).
 - Saves up to `SONG_MAGIC_V17` had eight kits: `widen` spreads them into today's layout before anything else, so `SONG_Vn_SIZE` are
   places in today's `Song`. Changing `NKIT` or a kit's fields again needs a new magic and a place in that table.
+- The kit chain (`Song.kchain_*`; `kchain_bar_line`, `kchain_load`; `kchain_action` in `src/ui.c`) goes round beside the pattern
+  chain with a place of its own (`kc_pos`), in song mode and loop mode. The kit playing isn't put in again, so what a hand changed stays.
 - A drum's own sounds (`Song.my`, `my_*`) are kept in the song, so UNDO and the save have them.
 - An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `widen`
   spreads the older rows.
