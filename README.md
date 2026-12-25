@@ -610,8 +610,6 @@ Both builds are aarch64 for glibc 2.28, for the Cortex-A53. They link against a 
 At run time the app reads MustardOS's "muOS-Keys" controller (its numbering is MustardOS's own,
 from its `device/tui-brick*` controller maps), and updates from its device's `.muxapp`.
 
-`src/font_data.h` is a generated file, made by `tools/mkfont.py` (from Noto Sans Mono Bold).
-
 ### Releases
 
 CI (`.github/workflows/build.yml`) builds both MustardOS packages with zig and runs the tests on
@@ -648,7 +646,7 @@ in statically.
 | `src/ui_draw.c` | The other pages' drawing |
 | `src/ui_midi.c` | MIDI control changes, notes and programs |
 | `src/visual.c` | The sound on the screen: the waveforms, the petals and the spectrum |
-| `src/gfx.c`, `src/font_data.h` | Framebuffer drawing and the font |
+| `lib/brickio/gfx.c`, `lib/brickio/gfx_font.h` | Framebuffer drawing and the font (brickio's) |
 | `lib/brickio/sync.c` | Wi-Fi sync (brickio's, as in the sibling apps) |
 | `lib/brickio/aclock.c` | Audio clock: where the music is at the speaker, for Wi-Fi sync (brickio's, as in the sibling apps) |
 | `src/update.c` | Self-update: which release is HI5's and which files are yours; the rest is brickio's `appupdate` and `https` |

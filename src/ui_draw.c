@@ -256,14 +256,14 @@ static void draw_pattern(void)
                     continue;
                 if (r == ROW_STUT) { /* the pulses' shape; one alone points from the centre */
                     if (last >= 0)
-                        gfx_line(px[last], py[last], px[i], py[i], 1.f + 1.5f * fl, gfx_mix(gfx_mix(bg, col, 0.45f), 0xffffff, fl));
+                        gfx_stroke(px[last], py[last], px[i], py[i], 1.f + 1.5f * fl, gfx_mix(gfx_mix(bg, col, 0.45f), 0xffffff, fl));
                     if (first < 0)
                         first = i;
                 }
                 last = i;
             }
             if (r == ROW_STUT && first >= 0)
-                gfx_line(px[last], py[last], first == last ? cx : px[first], first == last ? cy : py[first], 1.f + 1.5f * fl,
+                gfx_stroke(px[last], py[last], first == last ? cx : px[first], first == last ? cy : py[first], 1.f + 1.5f * fl,
                          gfx_mix(gfx_mix(bg, col, 0.45f), 0xffffff, fl));
             for (int i = 0; i < n; i++) {
                 int now = i == ph && (live.playing || live.step > 0);

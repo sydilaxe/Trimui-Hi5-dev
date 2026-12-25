@@ -123,7 +123,7 @@ void vis_ring(int tap, float cx, float cy, float base, float swing, uint32_t col
         }
         float r = base + swing * v, x = cx + sn[i] * r, y = cy - cs[i] * r;
         if (k)
-            gfx_line(x0, y0, x, y, t, col);
+            gfx_stroke(x0, y0, x, y, t, col);
         x0 = x, y0 = y;
     }
 }
@@ -134,7 +134,7 @@ void vis_scope(int tap, int x, int y, int w, int h, uint32_t col)
     for (int k = 0; k < PTS; k++) {
         float yy = cy - a * wave[tap][k];
         if (k)
-            gfx_line(x + (float)w * (k - 1) / (PTS - 1), y0, x + (float)w * k / (PTS - 1), yy, 1.f, col);
+            gfx_stroke(x + (float)w * (k - 1) / (PTS - 1), y0, x + (float)w * k / (PTS - 1), yy, 1.f, col);
         y0 = yy;
     }
 }
@@ -147,7 +147,7 @@ void vis_petals(float cx, float cy, float r0, float r1, int petals, float amount
         float u = 0.5f + 0.5f * sinf(petals * TWO_PI * i / PTS + spin);
         float r = r0 + (r1 - r0) * amount * u * u, x = cx + sn[i] * r, y = cy - cs[i] * r;
         if (k)
-            gfx_line(x0, y0, x, y, 1.f, col);
+            gfx_stroke(x0, y0, x, y, 1.f, col);
         x0 = x, y0 = y;
     }
 }

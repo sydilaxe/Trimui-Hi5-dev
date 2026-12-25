@@ -185,8 +185,8 @@ static void lit(float x0, float y0, float x1, float y1, uint32_t c, float light,
 {
     light = light > 1.f ? 1.f : light < 0.f ? 0.f : light;
     if (halo) /* a filament: the glow, then the wire */
-        gfx_line(x0, y0, x1, y1, 5.f, gfx_mix(water, c, 0.22f * light));
-    gfx_line(x0, y0, x1, y1, halo ? 1.8f : 1.f, gfx_mix(water, c, light));
+        gfx_stroke(x0, y0, x1, y1, 5.f, gfx_mix(water, c, 0.22f * light));
+    gfx_stroke(x0, y0, x1, y1, halo ? 1.8f : 1.f, gfx_mix(water, c, light));
 }
 
 static void fill(const float *x, const float *y, int n, uint32_t c, int alpha)
@@ -221,7 +221,7 @@ static void fill(const float *x, const float *y, int n, uint32_t c, int alpha)
 static void glow_line(float x0, float y0, float x1, float y1, uint32_t c, float light)
 {
     if (light > 0.12f)
-        gfx_line(x0, y0, x1, y1, 1.f + 0.8f * fminf(1.f, light), gfx_mix(gfx_mix(water, c, 0.55f), c, fminf(1.f, light)));
+        gfx_stroke(x0, y0, x1, y1, 1.f + 0.8f * fminf(1.f, light), gfx_mix(gfx_mix(water, c, 0.55f), c, fminf(1.f, light)));
 }
 
 /* over: on top of the petals */
@@ -310,7 +310,7 @@ static void edge(const float *x, const float *y, int n, float grains, float gaps
         int m = (i + 1) % n;
         if ((grains > 0.5f && i % 4 > 1) || (gaps > 0.5f && fabsf(cosf(4.f * PI * i / n)) < 0.35f))
             continue;
-        gfx_line(x[i], y[i], x[m], y[m], w, c);
+        gfx_stroke(x[i], y[i], x[m], y[m], w, c);
     }
 }
 
