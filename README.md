@@ -231,34 +231,30 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   - **Hold two** and they play into each other: each one's sound bends the other's FM, each one's grains open and shut the
     other's and set off its own, deeper the longer you hold. A current runs between them, and they take on each other's
     shape and colour. With three or more, each plays into the next one round.
-  - **Up** BEND, **right** DUST and **X** HOLLOW change what you are holding, and only that: a tone that warps while the
-    note stays put, grains, a ring modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
-    in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own, shown by the
-    two shapes one in the other: DUST + HOLLOW from level 2, BEND + DUST from 3, BEND + HOLLOW from 5, all three from 7.
-  - **More to turn, level by level.** With no drum held, the three buttons together, or one **pressed twice and held**, turn the
-    whole beat, its sound and the flower with it; some strip it back. With drums held they change the roll:
+  - **Up, right and X are three pads. Hold one, and that is all it takes.** **SELECT** goes on to the next three; the names are on
+    the screen, and a pad not open yet says at which level it will be. The dots under SELECT are the sets.
 
-    | Level | Hold | The beat | The flower |
+    | Pads | Up | Right | X |
     |---|---|---|---|
-    | 2 | DUST + HOLLOW | **strips back** bar by bar, the hits between the beats first, down to its bones; what is left rings longer | loses its rings from the core out |
-    | 3 | BEND + DUST | one rhythm falls from drum to drum, another each bar | a whirl |
-    | 4 | DUST twice | **strips back** to two drums at a time, dry, another two each bar | only those two are open |
-    | 5 | BEND + HOLLOW | inside out: each drum plays where it was still | its tips at the core |
-    | 6 | BEND twice | half as fast, long and open | a wide bowl |
-    | 7 | all three | the bar's opening over and over, shorter and tighter, then the whole bar again | closes to a knot and opens |
-    | 8 | a drum + BEND | its roll closes in like a dropped ball, over a bar | a petal thrown open by each hit |
-    | 9 | HOLLOW twice | **strips back** to one hit a bar from each drum, left to ring | a bare rim, a ring over the water for each hit |
-    | 10 | a drum + DUST | its roll goes in threes against the beat | beads along its petals |
-    | 11 | two drums + HOLLOW | **the others fall silent** | the others fold away |
-    | 12 | a drum + HOLLOW | its roll falls between the beats | its petals beside themselves |
+    | Tone | **BEND** a tone that warps while the note stays put | **DUST** grains | **HOLLOW** a ring modulated shell |
+    | Effects | **ECHO** again a dotted 8th apart, darker and more folded each time | **CLOUD** (level 3) grains of what was just played, scattered after it | **BACK** (6) each beat backwards in the next one, swelling into it |
+    | Time | **APART** (4) every drum goes round in a length of its own: 16, 16, 12, 10 and 7 steps | **RUSH** (8) the bar starts slowly and hurries to its end | **ANSWER** (10) SUB and KICK have half the bar, the others answer with their rhythm |
+    | Strip | **BARE** (2) bar by bar down to the beat's bones; what is left rings longer | **FALL** (3) one rhythm falls from drum to drum, another each bar | **PAIRS** (4) two drums at a time, dry, another two each bar |
+    | Shape | **GAPS** (5) inside out: each drum plays where it was still | **HALF** (6) half as fast, long and open | **CLOSE** (7) the bar's opening over and over, shorter and tighter, then the whole bar again |
+    | Space | **TOLL** (9) one hit a bar from each drum, left to ring | **ALONE** (11) only the drums you hold are left | **SPILL** (13) hits and stutters pour in, more each step |
 
-    A level that opens one says which buttons. Before that they do what each does alone.
+    Tone and Effects are on the drums you hold, or on all of them with none held. The others turn the whole beat, its sound and the flower
+    with it, and you can go on playing drums over them.
+  - With no drum held BEND also plays each bar's half backwards, DUST loops the beat in uneven lengths, and HOLLOW has the drums trade
+    rhythms. Held with a drum, they change its roll: from level 8 BEND closes it in like a dropped ball, from 10 DUST has it in threes, from
+    12 HOLLOW puts it between the beats. (Two of the three together still fuse into a sound of their own, and open some of the pads above
+    without SELECT, as before.)
   - **Level up**: a drum played in time fills with light, and full, it opens and takes on one of twelve timbres. In each
     the FM core and its grains work on one another, and an effect goes with them; its section and its button take the
     timbre's shape. As it is found, rings in that
     shape go out through the flower and all of it turns into the shape for a moment. Found again it goes deeper, three times at
     most: its symbol gets a heart, then a larger one. The timbres have no names, only their symbols: those you have are at
-    the top right, in the colour of the drum that has one on, the secret pairs under them. **SELECT** goes between your timbres and the plain drums.
+    the top right, in the colour of the drum that has one on, the secret pairs under them. **Hold SELECT** to go between your timbres and the plain drums.
     **A timbre sounds while you play or hold its drum.** What the beat plays by itself keeps the sounds you set on SYNTH.
 
     | Symbol | The core and the grains | With it |
@@ -290,21 +286,25 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     page away, or three bars left alone, and it is the beat as it was.
   - **PLAY lies on top of the song.** Patterns, kits, chains and MORPH go on under it, and a timbre only fills in what the drum's own
     sound leaves off: its algorithm, waves, grains and keys stay where they are set, so a kit change is heard through it.
-  - Let go and the beat is as it was: the song is never changed. The level, the timbres and the pairs are kept in `hi5.sav.play`.
+  - Let go and the beat is as it was: the song is never changed, and an effect is gone within about a second. The only way PLAY gets into
+    your patterns and kits is **F1** and **F2** (see [Keeping a sound](#keeping-a-sound)). The level, the timbres and the pairs are kept in `hi5.sav.play`.
   - **MIDI**: notes and pads play the drums here as the buttons do, held ones roll (docs/MIDI.md).
 
 ### Keeping a sound
 
 **F1** saves the pattern to the next open slot and **F2** the sounds to the next open kit, from any page, without touching what plays. The
-screen says which one it was. When all 24 are full it says it can't save, and nothing is written over. R2 + L1 takes back one you didn't mean.
+screen says which one it was. On PLAY, F1 keeps the beat **as you hear it**: hold a pad that turns it, or a drum that rolls, and press F1. It is
+set out as steps, a bar or two of it as it stands at that moment, for you to change like any others. When all 24 are full it says it can't save, and nothing is written over. R2 + L1 takes back one you didn't mean.
 
 When PLAY takes a drum somewhere you like, press **F2** while you still hold it: the kit gets all the sounds there are, and that drum as you hear
-it: its timbre, BEND, DUST or HOLLOW if they are held, and how deep the hold has gone. With no drum held it is all five. The beat itself stays
+it: its timbre, the pad you hold (BEND, ECHO...), and how deep the hold has gone. With no drum held it is all five. The beat itself stays
 as it was: load the kit on SONG to hear it there.
 
 - It is a kit like any other: name it on SONG (Y), put it in the chain, or MORPH to it. The third sound of a secret pair and the rolls aren't part of it.
 - On SYNTH a kept timbre shows as its symbol over the drum, and its settings are the drum's own there: GRAINS, KEYS and the rest are yours to
   change. **GRAINS at OFF takes the timbre off** (LOOP at OFF for the hat), and so do another SOUND or **A held + X**.
+- A kept ECHO, CLOUD or BACK shows as one, two or three rings at the left of the drum's name. SYNTH's bottom line says it is there, and
+  **A held + X** takes it off.
 
 ### Sounds of your own
 
@@ -431,7 +431,7 @@ go, and nothing they do is saved.
 | left, down / up | Plays the filter by hand: pulled down a low-pass (the further, the darker), pushed up a high-pass (the further, the thinner). Let go, it opens again. L2 held wins |
 | right, up / down / left / right | Plays FX slot 1 / 2 / 3 / 4, as R2 + the d-pad |
 | on PLAY: left | Up and to the sides: holds the drum it points at, SUB at the left to HAT at the right |
-| on PLAY: right | Up BEND, right DUST, left HOLLOW, and down SPARK (keys and clicks); between two of them both, fused |
+| on PLAY: right | The pads: up, right and (left) X's. In the first set also down, SPARK (keys and clicks), and between two of them both, fused |
 | L3 (click) | The [remix](#remix); hold it to go on. Tap tempo is R2 + X |
 | R3 (click) | The next L2 sweep rate, as SELECT |
 | HOME (on the left, under the volume keys) | Random sounds, as the Brick's side switch |
