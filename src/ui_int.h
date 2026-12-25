@@ -48,17 +48,26 @@ double heard(void); /* the song's place as it is heard, in steps */
 /* where each page's cursor is */
 extern int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c, sg_cur;
 /* sg_cur: the pattern slots (four rows of SLOT_ROW), the kits (four of KIT_ROW beside them), then what is under them */
-#define SLOT_ROW 4
 #define SG_KIT0 NSLOT
 #define SG_PLAY (NSLOT + NKIT) /* PLAY CHAIN */
-#define SG_CHAIN (SG_PLAY + 1) /* the chains' pop-up */
-#define SG_MIDI (SG_PLAY + 2)  /* the MIDI clock over USB: which way it goes */
-#define SG_START (SG_PLAY + 3) /* follow its START / STOP, or the clock only */
-#define SG_SYNC (SG_PLAY + 4)
+#define SG_SONGS (SG_PLAY + 1) /* the songs kept by name (ui_songs.c), under PLAY CHAIN */
+#define SG_CHAIN (SG_PLAY + 2) /* the chains' pop-up */
+#define SG_MIDI (SG_PLAY + 3)  /* the MIDI clock over USB: which way it goes */
+#define SG_START (SG_PLAY + 4) /* follow its START / STOP, or the clock only */
+#define SG_SYNC (SG_PLAY + 5)
 /* the chains' pop-up: ch_q the ring the cursor is in (0 the patterns', 1 the kits'), ch_i its step in each, ch_hand what
  * A pastes there (from 1; 0 none) */
 extern int ch_open, ch_q, ch_i[2], ch_hand[2];
 int ch_len(int q);
+/* the songs' pop-up (ui_songs.c), up while so_open */
+extern int so_open;
+void songs_open(void);
+void songs_button(int b);
+void songs_named(const char *nm); /* the name pop-up's answer */
+void name_song_open(const char *title, const char *from);
+void songs_tick(void);
+int songs_busy(void);
+void draw_songs(void);
 int sg_on_kit(void);
 const char *kit_label(int i);
 

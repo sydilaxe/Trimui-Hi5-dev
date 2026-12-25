@@ -149,7 +149,7 @@ int ui_quit_requested(void) { return quit; }
 void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void)) { aud_toggle = toggle, aud_is_open = is_open; }
 void update_fx(void);
 int ui_page(void) { return page; }
-void ui_set_page(int p) { page = p, sp_open = ch_open = 0; }
+void ui_set_page(int p) { page = p, sp_open = ch_open = so_open = 0; }
 void ui_synth_full(int on) { syn_view = on ? SYN_ALL : SYN_SIMPLE; }
 
 int ui_take_changed(void)
@@ -325,7 +325,7 @@ const char *kit_label(int i)
 }
 
 /* Y on a kit: brickio's name pop-up takes the buttons while it is up; the music keeps playing */
-enum { NAME_KIT, NAME_SOUND };
+enum { NAME_KIT, NAME_SOUND, NAME_SONG };
 static int name_what, name_i; /* the kit's number, or the voice whose sound it is */
 static void name_open(int i)
 {
@@ -334,6 +334,11 @@ static void name_open(int i)
     snprintf(plain, sizeof plain, "KIT-%d", i + 1);
     np_open(&(NpOpen){.title = title, .name = song.kit_name[i][0] ? song.kit_name[i] : plain});
     name_what = NAME_KIT, name_i = i;
+}
+void name_song_open(const char *title, const char *from)
+{
+    np_open(&(NpOpen){.title = title, .name = from});
+    name_what = NAME_SONG;
 }
 static int ready(int v);
 static void name_button(int b)
@@ -347,6 +352,12 @@ static void name_button(int b)
     if (!key[b] || np_button(key[b] - 1) != NP_SAVED || (name_what == NAME_KIT && !song.kit_used[name_i]))
         return;
     char nm[KIT_NAME], plain[16];
+    if (name_what == NAME_SONG) {
+        char sn[SONG_NAME];
+        np_result(sn, sizeof sn, NULL, NULL, 0);
+        songs_named(sn);
+        return;
+    }
     np_result(nm, sizeof nm, NULL, NULL, 0);
     if (name_what == NAME_SOUND) {
         int over = my_find(name_i, nm) >= 0, i = my_save(name_i, nm);
@@ -496,12 +507,20 @@ static void song_move(int b)
         }
         col = wrap(col + side, w);
     }
+    else if (sg_cur == SG_PLAY && b == BTN_DOWN) { /* (one over the other) */
+        sg_cur = SG_SONGS;
+        return;
+    }
+    else if (sg_cur == SG_SONGS && b == BTN_UP) {
+        sg_cur = SG_PLAY;
+        return;
+    }
     else if (row < 0)
         row = b == BTN_UP ? NSLOT / SLOT_ROW - 1 : 0;
     else {
         row += b == BTN_UP ? -1 : 1;
         if (row < 0 || row >= NSLOT / SLOT_ROW) {
-            sg_cur = col < SLOT_ROW - 1 ? SG_PLAY : col < SLOT_ROW + 4 ? SG_CHAIN : SG_MIDI;
+            sg_cur = col < 3 ? (b == BTN_UP ? SG_SONGS : SG_PLAY) : col < 7 ? SG_CHAIN : SG_MIDI;
             return;
         }
     }
@@ -551,6 +570,11 @@ static void song_action(int b)
     if (sg_cur == SG_PLAY) {
         if (b == BTN_A)
             play_chain();
+        return;
+    }
+    if (sg_cur == SG_SONGS) {
+        if (b == BTN_A)
+            songs_open();
         return;
     }
     if (sg_cur == SG_CHAIN) {
@@ -1032,6 +1056,10 @@ static void action(int b, int repeats)
         chain_button(b);
         return;
     }
+    if (so_open) {
+        songs_button(b);
+        return;
+    }
     if (b == BTN_START && held[BTN_B] && page == PAGE_PATTERN) { /* B + START: the lane's sequencer */
         if (b_was.ok) {
             memcpy(song.cell[b_was.v], b_was.cell, sizeof b_was.cell);
@@ -1405,6 +1433,8 @@ static int repeatable(int b)
         return !held[BTN_R2];
     if (b == BTN_X && held[BTN_R2])
         return 0; /* tap tempo never auto-repeats */
+    if (so_open)
+        return 0;
     if (ch_open)
         return !held[BTN_R2] && (b == BTN_X || b == BTN_Y);
     if (sp_open)
@@ -1465,6 +1495,7 @@ void ui_tick(int ms)
         update_fx(); /* the prompt lets go of any effect held */
         ui_unlock();
     }
+    songs_tick();
     char done[600];
     if (wr_poll(done, sizeof done))
         say("%s", done);

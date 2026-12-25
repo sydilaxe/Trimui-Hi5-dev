@@ -51,12 +51,16 @@ Where the code comes from:
   (`remix_seed`), so off the sound is what it was. Its ways have plain names, no genre's.
 - PLAY's turns of the beat (`PF_THIN` to `PF_ALONE`, `perf_step`, `perf_lane`, `perf_strip`; `turns` and `rolls` in `src/ui_play.c`)
   each open at a level (`perf_need`) and have a form of the flower (`pw` in `src/form.c`).
-- Saves up to `SONG_MAGIC_V17` had eight kits, and up to V18 (test builds) eight pattern slots: `widen` spreads them into today's
+- Saves up to `SONG_MAGIC_V17` had eight kits and eight pattern slots, and those of test builds (V18, V19) other numbers: `widen` spreads them into today's
   layout before anything else, so `SONG_Vn_SIZE` are places in today's `Song`. Changing `NKIT`, `NSLOT` or a kit's or a slot's fields
   again needs a new magic and a place in that table.
 - The chain is two rings, `Song.chain_*` and `Song.kchain_*`, each with a place of its own (`chain_pos`, `kc_pos`), both on with
   `song_mode`. The kit playing isn't put in again, so what a hand changed stays. They are edited only in the pop-up (`chain_button` in
   `src/ui.c`, `draw_chainpop`), and by R2 + A on SONG. The SONG page is for few presses: keep the slots and the kits one grid (`song_move`).
+- The songs kept by name (`src/ui_songs.c`, `songs/NAME.sav`): `hi5.sav` is the one worked on and holds its own name (`Song.name`), so a name and
+  its song are never apart on the card. The card is only touched on the job's thread, never under the lock; what is read is taken in by
+  `song_take` in `ui_tick`. Opening another writes the one there is first, and if that fails nothing is opened. A setting that is the
+  device's and not a song's goes into `keep_device`.
 - A drum's own sounds (`Song.my`, `my_*`) are kept in the song, so UNDO and the save have them.
 - An FM extra (`FX_*`) goes at the end of the enum. `NFMX` changes the save's layout: a new magic, and `widen`
   spreads the older rows.

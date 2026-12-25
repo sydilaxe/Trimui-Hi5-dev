@@ -28,7 +28,8 @@
 #define SONG_MAGIC_V16 0x48493510u /* no kit names */
 #define SONG_MAGIC_V17 0x48493511u /* no lane rates, eight kits, no sounds of one's own */
 #define SONG_MAGIC_V18 0x48493512u /* test builds only: eight pattern slots, the kit chain with a switch of its own */
-#define SONG_MAGIC 0x48493513u
+#define SONG_MAGIC_V19 0x48493513u /* test builds only: 16 pattern slots, and 32 kits as V18 had */
+#define SONG_MAGIC 0x48493514u
 _Static_assert(SONG_V17_SIZE % 4 == 0, "an older save ends where the rates begin");
 #define TWO_PI 6.28318531f
 
@@ -3943,16 +3944,14 @@ static void fill_defaults(Song *s, size_t from)
     s->magic = SONG_MAGIC;
 }
 
-/* an older save, spread out into today's layout: eight pattern slots, so many kits, and row FM extras a voice (n of them
+/* an older save, spread out into today's layout: so many pattern slots and kits (those past today's left out), and row FM extras a voice (n of them
  * kept). What follows the save's end is as it was. The size it has now, or 0: not a save's */
-#define OLD_NSLOT 8
-#define OLD_NKIT 8
-static size_t widen(Song *s, size_t got, int row, int n, int kits)
+static size_t widen(Song *s, size_t got, int row, int n, int slots, int kits)
 {
     static Song old; /* (the UI thread's only) */
     old = *s;
 #define KITS(f) {offsetof(Song, f), NKIT, (size_t)kits, sizeof s->f[0], sizeof s->f[0], sizeof s->f[0]}
-#define SLOTS(f) {offsetof(Song, f), NSLOT, OLD_NSLOT, sizeof s->f[0], sizeof s->f[0], sizeof s->f[0]}
+#define SLOTS(f) {offsetof(Song, f), NSLOT, (size_t)slots, sizeof s->f[0], sizeof s->f[0], sizeof s->f[0]}
     const size_t ex = NFMX * sizeof(int), o = (size_t)row * sizeof(int), k = (size_t)n * sizeof(int);
     const struct { size_t at, now, was, each, each_was, keep; } f[] = {
         SLOTS(slot_cell), SLOTS(slot_mute), SLOTS(slot_used),
@@ -3975,7 +3974,7 @@ static size_t widen(Song *s, size_t got, int row, int n, int kits)
         if (got < len)
             return 0;
         memset(to + at, 0, f[i].now * f[i].each);
-        for (size_t j = 0; j < f[i].was; j++)
+        for (size_t j = 0; j < f[i].was && j < f[i].now; j++)
             memcpy(to + at + j * f[i].each, from + j * f[i].each_was, f[i].keep);
         from += len, got -= len, at += f[i].now * f[i].each;
     }
@@ -3990,12 +3989,144 @@ int song_load(const char *path)
     FILE *f = fopen(path, "rb");
     if (!f)
         return 0;
-    Song s = song;
-    size_t got = fread(&s, 1, sizeof s, f);
+    static unsigned char raw[sizeof(Song) + 1]; /* (the UI thread's only) */
+    size_t got = fread(raw, 1, sizeof raw, f);
     fclose(f);
-    if (s.magic >= SONG_MAGIC_V1 && s.magic <= SONG_MAGIC_V18) { /* (a test build's six FM extras: its sixth, ATTACK, is gone) */
+    return song_take(raw, got);
+}
+
+/* a song as it may be in a file, every setting in its range */
+void song_fit(Song *x)
+{
+    for (int v = 0; v < NV; v++) {
+        for (int r = 0; r < NROW; r++)
+            sanitize_cell(&x->cell[v][r]);
+        for (int p = 0; p < NPARAM; p++)
+            x->param[v][p] = clampi(x->param[v][p], param_def(v, p)->min, param_def(v, p)->max);
+        x->vol[v] = clampi(x->vol[v], 0, 100);
+        x->mute[v] = !!x->mute[v];
+        x->solo[v] = !!x->solo[v];
+    }
+    x->master = clampi(x->master, 0, 100);
+    if (!(x->bpm >= 40.f && x->bpm <= 250.f))
+        x->bpm = 124.f;
+    x->sweep_rate = clampi(x->sweep_rate, 0, NSWEEP - 1);
+    for (int i = 0; i < NFXSLOT; i++) {
+        FxSlot *f = &x->fx[i];
+        f->type = clampi(f->type, 0, NFXT - 1);
+        f->p1 = clampi(f->p1, fx_types[f->type].p[0].min, fx_types[f->type].p[0].max);
+        f->p2 = clampi(f->p2, fx_types[f->type].p[1].min, fx_types[f->type].p[1].max);
+        f->mix = clampi(f->mix, 0, 100);
+    }
+    x->out_mode = clampi(x->out_mode, 0, 1);
+    x->clk_side = clampi(x->clk_side, 0, 1);
+    x->clk_ppqn = clampi(x->clk_ppqn, 0, NPPQN - 1);
+    x->clk_width = clampi(x->clk_width, 1, 20);
+    for (int v = 0; v < NV; v++) {
+        x->pan[v] = clampi(x->pan[v], -100, 100);
+        x->drive[v] = clampi(x->drive[v], 0, 100);
+    }
+    x->master_drive = clampi(x->master_drive, 0, 100);
+    for (int i = 0; i < NHATX; i++)
+        x->hat_x[i] = clampi(x->hat_x[i], 0, 100);
+    for (int i = 0; i < NSLOT; i++) {
+        x->slot_used[i] = !!x->slot_used[i];
+        for (int v = 0; v < NV; v++) {
+            x->slot_mute[i][v] = !!x->slot_mute[i][v];
+            for (int r = 0; r < NROW; r++)
+                sanitize_cell(&x->slot_cell[i][v][r]);
+        }
+    }
+    for (int i = 0; i < NCHAIN; i++) {
+        x->chain_slot[i] = clampi(x->chain_slot[i], 0, NSLOT);
+        x->chain_bars[i] = clampi(x->chain_bars[i], 1, CHAIN_REP);
+        x->kchain_kit[i] = clampi(x->kchain_kit[i], 0, NKIT);
+        x->kchain_bars[i] = clampi(x->kchain_bars[i], 1, CHAIN_REP);
+    }
+    x->song_mode = !!x->song_mode;
+    memset(x->kchain_pad, 0, sizeof x->kchain_pad);
+    x->name[SONG_NAME - 1] = 0;
+    if (strchr(x->name, '/') || x->name[0] == '.') /* (it is a file's name) */
+        x->name[0] = 0;
+    memset(x->name + strlen(x->name), 0, SONG_NAME - strlen(x->name));
+    x->sync_mode = clampi(x->sync_mode, 0, NSYNCMODE - 1);
+    for (int k = 0; k < NKIT; k++) {
+        x->kit_used[k] = !!x->kit_used[k];
+        clean_name(x->kit_name[k], x->kit_used[k]);
+        for (int v = 0; v < NV; v++) {
+            for (int p = 0; p < NPARAM; p++)
+                x->kit_param[k][v][p] = clampi(x->kit_param[k][v][p], param_def(v, p)->min, param_def(v, p)->max);
+            x->kit_vol[k][v] = clampi(x->kit_vol[k][v], 0, 100);
+            x->kit_pan[k][v] = clampi(x->kit_pan[k][v], -100, 100);
+            x->kit_drive[k][v] = clampi(x->kit_drive[k][v], 0, 100);
+            x->kit_send[k][v] = clampi(x->kit_send[k][v], 0, 100);
+        }
+        for (int i = 0; i < NHATX; i++)
+            x->kit_hat_x[k][i] = clampi(x->kit_hat_x[k][i], 0, 100);
+        x->kit_master_drive[k] = clampi(x->kit_master_drive[k], 0, 100);
+    }
+    for (int v = 0; v < NV; v++)
+        x->send[v] = clampi(x->send[v], 0, 100);
+    x->verb_type = clampi(x->verb_type, 0, NVERB - 1);
+    x->verb_time = clampi(x->verb_time, 0, 100);
+    x->verb_tone = clampi(x->verb_tone, 0, 100);
+    x->midi_mode = clampi(x->midi_mode, 0, NMIDIMODE - 1);
+    x->midi_clock_only = !!x->midi_clock_only;
+    x->in_route = clampi(x->in_route, 0, NINROUTE - 1);
+    x->in_target = clampi(x->in_target, 0, NINTARGET - 1);
+    x->in_depth = clampi(x->in_depth, 0, 100);
+    x->in_gain = clampi(x->in_gain, IN_GAIN_MIN, IN_GAIN_MAX);
+    for (int v = 0; v < NV; v++) {
+        x->in_src[v] = v == V_HAT ? 0 : clampi(x->in_src[v], 0, NINSRC - 1);
+        x->in_vtarget[v] = clampi(x->in_vtarget[v], 0, NINTARGET - 1);
+        x->in_vdepth[v] = clampi(x->in_vdepth[v], 0, 100);
+    }
+    sanitize_fmx(x->fm_x);
+    for (int k = 0; k < NKIT; k++)
+        sanitize_fmx(x->kit_fm_x[k]);
+    sanitize_moves(x->mv);
+    for (int k = 0; k < NKIT; k++)
+        sanitize_moves(x->kit_mv[k]);
+    for (int v = 0; v < NV; v++)
+        for (int i = 0, end = 0; i < NMY; i++) {
+            MySound *m = &x->my[v][i];
+            clean_name(m->name, !end);
+            end |= !m->name[0];
+            if (end) {
+                memset(m, 0, sizeof *m);
+                continue;
+            }
+            for (int p = 0; p < NPARAM; p++)
+                m->param[p] = clampi(m->param[p], param_def(v, p)->min, param_def(v, p)->max);
+            for (int k = 0; k < NFMX; k++)
+                m->x[k] = v != V_HAT ? clampi(m->x[k], fmx_params[k].min, fmx_params[k].max) : k < NHATX ? clampi(m->x[k], 0, 100) : 0;
+            sanitize_mover(v, &m->mv[0]), sanitize_mover(v, &m->mv[1]);
+        }
+    x->morph_to = clampi(x->morph_to, 0, NKIT);
+    x->morph = clampi(x->morph, 0, 100);
+    sanitize_steps(&x->st, x->cell);
+    for (int i = 0; i < NSLOT; i++)
+        sanitize_steps(&x->slot_st[i], x->slot_cell[i]);
+    for (int i = -1; i < NSLOT; i++)
+        for (int v = 0; v < NV; v++) {
+            int8_t *r = i < 0 ? &x->rate[v] : &x->slot_rate[i][v];
+            *r = (int8_t)clampi(*r, RATE_SLOW, RATE_FAST);
+            uint8_t *c = i < 0 ? &x->comp[v] : &x->slot_comp[i][v], *w = i < 0 ? &x->comp_with[v] : &x->slot_comp_with[i][v];
+            *c = *c < NCOMP ? *c : COMP_OFF;
+            *w = *w < NV - 1 ? *w : 0;
+        }
+}
+
+int song_take(const void *data, size_t got)
+{
+    static Song s; /* (the UI thread's only) */
+    if (got < sizeof s.magic || got > sizeof s)
+        return 0; /* (every older save is shorter than today's) */
+    s = song;
+    memcpy(&s, data, got);
+    if (s.magic >= SONG_MAGIC_V1 && s.magic <= SONG_MAGIC_V19) { /* (a test build's six FM extras: its sixth, ATTACK, is gone) */
         int row = s.magic == SONG_MAGIC_V13 ? 6 : s.magic <= SONG_MAGIC_V15 ? 7 : NFMX;
-        got = widen(&s, got, row, row == 6 ? FX_MICRO : row, s.magic == SONG_MAGIC_V18 ? NKIT : OLD_NKIT);
+        got = widen(&s, got, row, row == 6 ? FX_MICRO : row, s.magic == SONG_MAGIC_V19 ? 16 : 8, s.magic >= SONG_MAGIC_V18 ? 32 : 8);
     }
     if (got == SONG_V1_SIZE && s.magic == SONG_MAGIC_V1)
         fill_defaults(&s, SONG_V1_SIZE);
@@ -4029,126 +4160,16 @@ int song_load(const char *path)
         fill_defaults(&s, SONG_V16_SIZE);
     else if (got == SONG_V17_SIZE && s.magic == SONG_MAGIC_V17)
         fill_defaults(&s, SONG_V17_SIZE);
-    else if ((got == SONG_V18A_SIZE || got == sizeof s) && s.magic == SONG_MAGIC_V18) {
-        if (got == sizeof s && s.kchain_pad[0]) /* (the kit chain's own switch) */
+    else if ((got == SONG_V18A_SIZE || got == SONG_V19A_SIZE) && s.magic == SONG_MAGIC_V18) {
+        if (got == SONG_V19A_SIZE && s.kchain_pad[0]) /* (the kit chain's own switch) */
             s.song_mode = 1;
         fill_defaults(&s, got);
     }
+    else if (got == SONG_V19A_SIZE && s.magic == SONG_MAGIC_V19)
+        fill_defaults(&s, SONG_V19A_SIZE);
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
-    for (int v = 0; v < NV; v++) {
-        for (int r = 0; r < NROW; r++)
-            sanitize_cell(&s.cell[v][r]);
-        for (int p = 0; p < NPARAM; p++)
-            s.param[v][p] = clampi(s.param[v][p], param_def(v, p)->min, param_def(v, p)->max);
-        s.vol[v] = clampi(s.vol[v], 0, 100);
-        s.mute[v] = !!s.mute[v];
-        s.solo[v] = !!s.solo[v];
-    }
-    s.master = clampi(s.master, 0, 100);
-    if (!(s.bpm >= 40.f && s.bpm <= 250.f))
-        s.bpm = 124.f;
-    s.sweep_rate = clampi(s.sweep_rate, 0, NSWEEP - 1);
-    for (int i = 0; i < NFXSLOT; i++) {
-        FxSlot *x = &s.fx[i];
-        x->type = clampi(x->type, 0, NFXT - 1);
-        x->p1 = clampi(x->p1, fx_types[x->type].p[0].min, fx_types[x->type].p[0].max);
-        x->p2 = clampi(x->p2, fx_types[x->type].p[1].min, fx_types[x->type].p[1].max);
-        x->mix = clampi(x->mix, 0, 100);
-    }
-    s.out_mode = clampi(s.out_mode, 0, 1);
-    s.clk_side = clampi(s.clk_side, 0, 1);
-    s.clk_ppqn = clampi(s.clk_ppqn, 0, NPPQN - 1);
-    s.clk_width = clampi(s.clk_width, 1, 20);
-    for (int v = 0; v < NV; v++) {
-        s.pan[v] = clampi(s.pan[v], -100, 100);
-        s.drive[v] = clampi(s.drive[v], 0, 100);
-    }
-    s.master_drive = clampi(s.master_drive, 0, 100);
-    for (int i = 0; i < NHATX; i++)
-        s.hat_x[i] = clampi(s.hat_x[i], 0, 100);
-    for (int i = 0; i < NSLOT; i++) {
-        s.slot_used[i] = !!s.slot_used[i];
-        for (int v = 0; v < NV; v++) {
-            s.slot_mute[i][v] = !!s.slot_mute[i][v];
-            for (int r = 0; r < NROW; r++)
-                sanitize_cell(&s.slot_cell[i][v][r]);
-        }
-    }
-    for (int i = 0; i < NCHAIN; i++) {
-        s.chain_slot[i] = clampi(s.chain_slot[i], 0, NSLOT);
-        s.chain_bars[i] = clampi(s.chain_bars[i], 1, CHAIN_REP);
-        s.kchain_kit[i] = clampi(s.kchain_kit[i], 0, NKIT);
-        s.kchain_bars[i] = clampi(s.kchain_bars[i], 1, CHAIN_REP);
-    }
-    s.song_mode = !!s.song_mode;
-    memset(s.kchain_pad, 0, sizeof s.kchain_pad);
-    s.sync_mode = clampi(s.sync_mode, 0, NSYNCMODE - 1);
-    for (int k = 0; k < NKIT; k++) {
-        s.kit_used[k] = !!s.kit_used[k];
-        clean_name(s.kit_name[k], s.kit_used[k]);
-        for (int v = 0; v < NV; v++) {
-            for (int p = 0; p < NPARAM; p++)
-                s.kit_param[k][v][p] = clampi(s.kit_param[k][v][p], param_def(v, p)->min, param_def(v, p)->max);
-            s.kit_vol[k][v] = clampi(s.kit_vol[k][v], 0, 100);
-            s.kit_pan[k][v] = clampi(s.kit_pan[k][v], -100, 100);
-            s.kit_drive[k][v] = clampi(s.kit_drive[k][v], 0, 100);
-            s.kit_send[k][v] = clampi(s.kit_send[k][v], 0, 100);
-        }
-        for (int i = 0; i < NHATX; i++)
-            s.kit_hat_x[k][i] = clampi(s.kit_hat_x[k][i], 0, 100);
-        s.kit_master_drive[k] = clampi(s.kit_master_drive[k], 0, 100);
-    }
-    for (int v = 0; v < NV; v++)
-        s.send[v] = clampi(s.send[v], 0, 100);
-    s.verb_type = clampi(s.verb_type, 0, NVERB - 1);
-    s.verb_time = clampi(s.verb_time, 0, 100);
-    s.verb_tone = clampi(s.verb_tone, 0, 100);
-    s.midi_mode = clampi(s.midi_mode, 0, NMIDIMODE - 1);
-    s.midi_clock_only = !!s.midi_clock_only;
-    s.in_route = clampi(s.in_route, 0, NINROUTE - 1);
-    s.in_target = clampi(s.in_target, 0, NINTARGET - 1);
-    s.in_depth = clampi(s.in_depth, 0, 100);
-    s.in_gain = clampi(s.in_gain, IN_GAIN_MIN, IN_GAIN_MAX);
-    for (int v = 0; v < NV; v++) {
-        s.in_src[v] = v == V_HAT ? 0 : clampi(s.in_src[v], 0, NINSRC - 1);
-        s.in_vtarget[v] = clampi(s.in_vtarget[v], 0, NINTARGET - 1);
-        s.in_vdepth[v] = clampi(s.in_vdepth[v], 0, 100);
-    }
-    sanitize_fmx(s.fm_x);
-    for (int k = 0; k < NKIT; k++)
-        sanitize_fmx(s.kit_fm_x[k]);
-    sanitize_moves(s.mv);
-    for (int k = 0; k < NKIT; k++)
-        sanitize_moves(s.kit_mv[k]);
-    for (int v = 0; v < NV; v++)
-        for (int i = 0, end = 0; i < NMY; i++) {
-            MySound *m = &s.my[v][i];
-            clean_name(m->name, !end);
-            end |= !m->name[0];
-            if (end) {
-                memset(m, 0, sizeof *m);
-                continue;
-            }
-            for (int p = 0; p < NPARAM; p++)
-                m->param[p] = clampi(m->param[p], param_def(v, p)->min, param_def(v, p)->max);
-            for (int k = 0; k < NFMX; k++)
-                m->x[k] = v != V_HAT ? clampi(m->x[k], fmx_params[k].min, fmx_params[k].max) : k < NHATX ? clampi(m->x[k], 0, 100) : 0;
-            sanitize_mover(v, &m->mv[0]), sanitize_mover(v, &m->mv[1]);
-        }
-    s.morph_to = clampi(s.morph_to, 0, NKIT);
-    s.morph = clampi(s.morph, 0, 100);
-    sanitize_steps(&s.st, s.cell);
-    for (int i = 0; i < NSLOT; i++)
-        sanitize_steps(&s.slot_st[i], s.slot_cell[i]);
-    for (int i = -1; i < NSLOT; i++)
-        for (int v = 0; v < NV; v++) {
-            int8_t *r = i < 0 ? &s.rate[v] : &s.slot_rate[i][v];
-            *r = (int8_t)clampi(*r, RATE_SLOW, RATE_FAST);
-            uint8_t *c = i < 0 ? &s.comp[v] : &s.slot_comp[i][v], *w = i < 0 ? &s.comp_with[v] : &s.slot_comp_with[i][v];
-            *c = *c < NCOMP ? *c : COMP_OFF;
-            *w = *w < NV - 1 ? *w : 0;
-        }
+    song_fit(&s);
     live.cur_slot = -1;
     live.cur_kit = -1;
     chain_pos = chain_bar = 0;

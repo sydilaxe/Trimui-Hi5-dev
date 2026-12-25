@@ -100,10 +100,10 @@ static const Ev script[] = {
     /* song page: save the pattern to A and B and the sounds to kit 1 (two rows down is still the slots, four along the
      * kits); in the chains' pop-up A x2, B, and B pasted; the song from step 1 */
     PRESS(25100, BTN_R1), PRESS(25200, BTN_X), PRESS(25300, BTN_RIGHT), PRESS(25400, BTN_X),
-    PRESS(25570, BTN_RIGHT), PRESS(25640, BTN_RIGHT), PRESS(25710, BTN_RIGHT), PRESS(25990, BTN_X),
-    PRESS(26060, BTN_LEFT), PRESS(26130, BTN_LEFT), PRESS(26200, BTN_LEFT),
-    {26270, BTN_R2, 1, NULL}, PRESS(26300, BTN_B), {26400, BTN_R2, 0, NULL},
-    PRESS(26480, BTN_UP), PRESS(26690, BTN_X), PRESS(26760, BTN_RIGHT), PRESS(26830, BTN_UP),
+    PRESS(25500, BTN_RIGHT), PRESS(25570, BTN_RIGHT), PRESS(25640, BTN_RIGHT), PRESS(25710, BTN_RIGHT), PRESS(25780, BTN_RIGHT),
+    PRESS(25990, BTN_X),
+    {26270, BTN_R2, 1, NULL}, PRESS(26300, BTN_B), {26400, BTN_R2, 0, NULL}, PRESS(26430, BTN_L1),
+    PRESS(26520, BTN_UP), PRESS(26690, BTN_X), PRESS(26760, BTN_RIGHT), PRESS(26830, BTN_UP),
     PRESS(26900, BTN_UP), PRESS(27040, BTN_RIGHT), PRESS(27110, BTN_A),
     PRESS(27160, BTN_RIGHT), {27320, BTN_R2, 1, NULL}, PRESS(27370, BTN_A),
     {27450, BTN_R2, 0, NULL},
@@ -132,13 +132,14 @@ static void write_wav(const char *path, const int16_t *pcm, int frames)
     fclose(f);
 }
 
-/* the song as an older version wrote it: eight pattern slots, so many kits, n FM extras a voice, up to `to` (a place in
+/* the song as an older version wrote it: so many pattern slots and kits, n FM extras a voice, up to `to` (a place in
  * today's Song) */
-static void write_older_song(FILE *f, int n, size_t to, int kits)
+static void write_older_song(FILE *f, int n, size_t to, int slots, int kits)
 {
+    static const char none[4096];
     const struct { size_t at, now, was, each, keep; } p[] = {
 #define KITS(m) {offsetof(Song, m), NKIT, (size_t)kits, sizeof song.m[0], sizeof song.m[0]}
-#define SLOTS(m) {offsetof(Song, m), NSLOT, 8, sizeof song.m[0], sizeof song.m[0]}
+#define SLOTS(m) {offsetof(Song, m), NSLOT, (size_t)slots, sizeof song.m[0], sizeof song.m[0]}
         SLOTS(slot_cell), SLOTS(slot_mute), SLOTS(slot_used),
         KITS(kit_param), KITS(kit_hat_x), KITS(kit_vol), KITS(kit_pan), KITS(kit_drive), KITS(kit_master_drive), KITS(kit_used),
         KITS(kit_send), {offsetof(Song, fm_x), NFM, NFM, NFMX * sizeof(int), (size_t)n * sizeof(int)},
@@ -151,13 +152,13 @@ static void write_older_song(FILE *f, int n, size_t to, int kits)
     for (size_t i = 0; i < sizeof p / sizeof *p && at < to; i++) {
         fwrite(b + at, 1, (to < p[i].at ? to : p[i].at) - at, f);
         for (size_t k = 0; k < p[i].was && to > p[i].at; k++)
-            fwrite(b + p[i].at + k * p[i].each, 1, p[i].keep, f);
+            fwrite(k < p[i].now ? b + p[i].at + k * p[i].each : none, 1, p[i].keep, f);
         at = p[i].at + p[i].now * p[i].each;
     }
     if (at < to)
         fwrite(b + at, 1, to - at, f);
 }
-static void write_old_song(FILE *f, int n, size_t to) { write_older_song(f, n, to, 8); }
+static void write_old_song(FILE *f, int n, size_t to) { write_older_song(f, n, to, 8, 8); }
 
 static void write_ppm(const char *path, const uint32_t *fb)
 {
@@ -2775,6 +2776,105 @@ static void ring_bars(int bars, char *kits, char *pats)
     kits[bars] = pats[bars] = 0;
     engine_set_playing(0);
 }
+/* the songs kept by name: the pop-up's buttons, what is on the card after each, and a song's own settings and the device's */
+static void songs_wait(void)
+{
+    for (int i = 0; i < 2000 && songs_busy(); i++)
+        usleep(1000), ui_tick(1);
+}
+static void sp(int b) { press(b), songs_wait(); }
+static void type_as(int key, int n) /* the name pop-up: what is there gone, a key n times, saved */
+{
+    press(BTN_A);
+    for (int i = 0; i < 24 && np_is_open(); i++)
+        press(BTN_Y);
+    for (int i = 0; i < key; i++)
+        press(BTN_RIGHT);
+    for (int i = 0; i < n; i++)
+        press(BTN_A);
+    press(BTN_START), press(BTN_START), songs_wait();
+}
+static int on_card(const char *out, const char *name)
+{
+    char p[600];
+    snprintf(p, sizeof p, "%s/songs/%s.sav", out, name);
+    return access(p, F_OK) == 0;
+}
+static void songs_clear(const char *out)
+{
+    static const char *const f[] = {"AA", "BB", "BBB", "AAA", "SONG-1", "SONG-2", "BAD"};
+    char p[600];
+    for (size_t i = 0; i < sizeof f / sizeof *f; i++)
+        snprintf(p, sizeof p, "%s/songs/%s.sav", out, f[i]), remove(p);
+}
+static void test_songs(const char *out, uint32_t *fb)
+{
+    char p[600];
+    snprintf(p, sizeof p, "%s/songs", out), ui_set_songs(p), songs_clear(out);
+    song_default(), undo_reset(), engine_set_playing(0);
+    ui_set_page(PAGE_SONG), sg_cur = 0;
+    /* one press up from A; a new song on one that is new already is nothing */
+    press(BTN_UP);
+    int page = sg_cur == SG_SONGS;
+    sp(BTN_A), page &= so_open;
+    sp(BTN_A), page &= so_open && !song.name[0];
+    /* named, saved, a copy; the same name isn't taken twice */
+    song.bpm = 101.f, slot_save(3), song.chain_slot[0] = 4, song.chain_bars[0] = 7, song.kchain_kit[0] = 2, kit_save(1), song.sync_mode = SYNC_LEAD;
+    sp(BTN_X), page &= np_is_open(), type_as(0, 2);
+    int save = !strcmp(song.name, "AA") && on_card(out, "AA");
+    song.bpm = 102.f;
+    press(BTN_SELECT), type_as(1, 2), save &= !strcmp(song.name, "BB") && on_card(out, "BB");
+    press(BTN_SELECT), type_as(0, 2), save &= !strcmp(song.name, "BB");
+    /* loading AA keeps BB first, with what has changed; the chain and the slots come, the sync stays the device's; undo starts again */
+    song.bpm = 103.f, song.sync_mode = SYNC_OFF;
+    press(BTN_UP), sp(BTN_A);
+    int load = !so_open && !strcmp(song.name, "AA") && song.bpm == 101.f && song.chain_slot[0] == 4 && song.chain_bars[0] == 7
+               && song.kchain_kit[0] == 2 && song.slot_used[3] && song.sync_mode == SYNC_OFF && undo_step(-1, &song) < 0;
+    sp(BTN_A), press(BTN_DOWN), sp(BTN_A), load &= !strcmp(song.name, "BB") && song.bpm == 103.f;
+    /* the save has the name, so the one there is and its name are never apart */
+    char sv[600];
+    snprintf(sv, sizeof sv, "%s/songs.sav", out);
+    load &= song_save(sv), song_default(), load &= song_load(sv) && !strcmp(song.name, "BB");
+    /* a new one: an untouched song leaves nothing on the card, one without a name gets one */
+    sp(BTN_A), press(BTN_UP), press(BTN_UP), sp(BTN_A);
+    int fresh = !song.name[0] && song.bpm == 124.f && !song.slot_used[3] && !chain_len() && !so_open;
+    sp(BTN_A), press(BTN_DOWN);
+    sp(BTN_A), fresh &= !strcmp(song.name, "AA") && !on_card(out, "SONG-1");
+    sp(BTN_A), press(BTN_UP), sp(BTN_A), song.bpm = 90.f, sp(BTN_A);
+    sp(BTN_A), fresh &= on_card(out, "SONG-1") && song.bpm == 124.f && !song.name[0];
+    /* renamed, the one there is with it; deleted at the second press only; a file that is no song leaves all as it is */
+    sp(BTN_A), press(BTN_DOWN), press(BTN_DOWN), sp(BTN_A);
+    int files = !strcmp(song.name, "BB");
+    sp(BTN_A), press(BTN_Y), type_as(1, 3), files &= !strcmp(song.name, "BBB") && on_card(out, "BBB") && !on_card(out, "BB");
+    press(BTN_DOWN), chord(BTN_Y), files &= on_card(out, "SONG-1"), press(BTN_UP), press(BTN_DOWN), chord(BTN_Y), files &= on_card(out, "SONG-1");
+    ui_draw(fb), snprintf(p, sizeof p, "%s/songs_delete.ppm", out), write_ppm(p, fb);
+    chord(BTN_Y), songs_wait(), files &= !on_card(out, "SONG-1") && !strcmp(song.name, "BBB");
+    snprintf(p, sizeof p, "%s/songs/BAD.sav", out);
+    FILE *f = fopen(p, "wb");
+    fputs("not a song", f), fclose(f);
+    press(BTN_B), sp(BTN_A);
+    static Song was;
+    press(BTN_UP), was = song, sp(BTN_A), files &= !memcmp(&was, &song, sizeof song) && so_open;
+    /* a card that can't be written: nothing is loaded, nothing lost */
+    ui_set_songs("/proc/hi5"), press(BTN_UP), was = song, sp(BTN_A);
+    int full = !memcmp(&was, &song, sizeof song);
+    snprintf(p, sizeof p, "%s/songs", out), ui_set_songs(p);
+    press(BTN_B), sp(BTN_A);
+    song.bpm = 88.f, ui_songs_end(), song_default();
+    snprintf(p, sizeof p, "%s/songs/BBB.sav", out), full &= song_load(p) && song.bpm == 88.f;
+    engine_set_playing(1);
+    static float o[2 * RATE / 30];
+    for (int i = 0; i < 30; i++)
+        engine_render_io(NULL, o, RATE / 30), ui_tick(100), ui_draw(fb);
+    snprintf(p, sizeof p, "%s/songs.ppm", out), write_ppm(p, fb);
+    press(BTN_B), ui_draw(fb), snprintf(p, sizeof p, "%s/songs_page.ppm", out), write_ppm(p, fb);
+    engine_set_playing(0);
+    printf("songs: the page %d; saved by name, a copy, no name twice %d; loaded, the one before kept, the device's settings left %d; "
+           "a new one %d; renamed, deleted, not a song %d; a card that fails, and the end %d (want 1: %d)\n",
+           page, save, load, fresh, files, full, page && save && load && fresh && files && full);
+    songs_clear(out), snprintf(p, sizeof p, "%s/songs", out), rmdir(p);
+    ui_set_page(PAGE_PATTERN), song_default(), undo_reset();
+}
 static void test_kchain(const char *out, uint32_t *fb)
 {
     char path[512], k[20], p[20];
@@ -2813,14 +2913,14 @@ static void test_kchain(const char *out, uint32_t *fb)
     int kept = song_save(path);
     song_default();
     kept &= song_load(path) && song.song_mode && song.kchain_kit[2] == 4 && song.kchain_bars[1] == 1 && song.kchain_kit[3] == NKIT;
-    for (int part = 0; part < 2; part++) { /* the test builds' saves: eight slots; and before that no kit chain */
-        slot_save(6), kit_save(30), song.kchain_kit[3] = 31, song.my[V_KICK][0].name[0] = 'K', song.slot_comp_with[6][1] = 2;
-        song.magic = 0x48493512u;
+    for (int part = 0; part < 3; part++) { /* the test builds' saves, with 32 kits: 16 slots; 8; and before that no kit chain */
+        slot_save(6), kit_save(20), song.kchain_kit[3] = 21, song.my[V_KICK][0].name[0] = 'K', song.slot_comp_with[6][1] = 2;
+        song.magic = part ? 0x48493512u : 0x48493513u;
         FILE *f = fopen(path, "wb");
-        write_older_song(f, NFMX, part ? SONG_V18A_SIZE : sizeof song, NKIT), fclose(f);
+        write_older_song(f, NFMX, part == 2 ? SONG_V18A_SIZE : SONG_V19A_SIZE, part ? 8 : 16, 32), fclose(f);
         song_default();
-        kept &= song_load(path) && song.kit_used[30] && song.slot_used[6] && !song.slot_used[8] && song.slot_cell[6][V_KICK][ROW_HIT].hits
-                && song.slot_comp_with[6][1] == 2 && song.my[V_KICK][0].name[0] == 'K' && kchain_len() == (part ? 0 : 4) && song.kchain_bars[5] == 1;
+        kept &= song_load(path) && song.kit_used[20] && song.slot_used[6] && !song.slot_used[8] && song.slot_cell[6][V_KICK][ROW_HIT].hits
+                && song.slot_comp_with[6][1] == 2 && song.my[V_KICK][0].name[0] == 'K' && kchain_len() == (part == 2 ? 0 : 4) && song.kchain_bars[5] == 1;
     }
     song_default(), song_save(path);
     /* the page: R2 + A adds what the cursor is on; R2 + B opens the pop-up with it in hand */
@@ -2865,7 +2965,7 @@ static void test_kchain(const char *out, uint32_t *fb)
     press(BTN_B), sg_cur = 1, ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/song_chain.ppm", out), write_ppm(path, fb);
     sg_cur = SG_CHAIN, press(BTN_A);
     for (int i = 0; i < 16; i++) /* full */
-        song.kchain_kit[i] = (uint8_t)(17 + i), song.kchain_bars[i] = song.chain_bars[i] = 16, song.chain_slot[i] = 1 + i, song.kit_used[16 + i] = song.slot_used[i] = 1;
+        song.kchain_kit[i] = (uint8_t)(9 + i), song.kchain_bars[i] = song.chain_bars[i] = 16, song.chain_slot[i] = 1 + i, song.kit_used[8 + i] = song.slot_used[i] = 1;
     ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/kchain_full.ppm", out), write_ppm(path, fb);
     press(BTN_B);
     engine_set_playing(0);
@@ -2997,12 +3097,12 @@ static void test_own(const char *out, uint32_t *fb)
     ui_set_page(PAGE_SONG);
     memset(song.kit_used, 0, sizeof song.kit_used);
     sg_cur = 0;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < SLOT_ROW; i++)
         press(BTN_RIGHT);
     int rows = kit_at(0);
-    press(BTN_DOWN), rows &= kit_at(8), press(BTN_DOWN), press(BTN_DOWN), rows &= kit_at(24);
+    press(BTN_DOWN), rows &= kit_at(6), press(BTN_DOWN), press(BTN_DOWN), rows &= kit_at(18);
     press(BTN_LEFT), rows &= sg_cur == NSLOT - 1, press(BTN_DOWN), rows &= sg_cur == SG_CHAIN, press(BTN_UP), rows &= sg_cur == NSLOT - 1;
-    press(BTN_RIGHT), press(BTN_UP), rows &= kit_at(16);
+    press(BTN_RIGHT), press(BTN_UP), rows &= kit_at(12);
     song = was;
     ui_draw(fb), snprintf(path, sizeof path, "%s/song_more_kits.ppm", out), write_ppm(path, fb);
     press(BTN_UP), press(BTN_UP), press(BTN_UP), rows &= sg_cur == SG_CHAIN, press(BTN_DOWN), rows &= sg_cur == SG_KIT0;
@@ -3222,6 +3322,7 @@ static void test_undo(const char *out)
             else
                 press(b);
             engine_set_playing(0);
+            so_open = 0; /* (another song starts the undo again: test_songs) */
             ui_tick(1000); /* (so that no two presses are one change) */
             if (memcmp(&song, &was[n], sizeof song))
                 was[++n] = song;
@@ -3393,7 +3494,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX, the kit chain alone */
         static uint32_t scr[SCREEN_W * SCREEN_H];
-        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr);
+        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_songs(out, scr);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -3413,6 +3514,7 @@ int main(int argc, char **argv)
         test_tracks(out);
         return 0;
     }
+    ui_set_songs("build/test/songs"); /* (not the app's) */
     ui_synth_full(1); /* (the script and the checks below work through every setting) */
 
     const int total_ms = 28500, chunk_ms = 10, chunk = RATE * chunk_ms / 1000;
@@ -3971,11 +4073,11 @@ int main(int argc, char **argv)
             PROGRAM(0xc0, 0, 0xb0, 2, 127, 103, 0, 0xc0, 2); /* A, a CC to A's pattern, then C: in that order */
             int order = song.cell[V_HAT][ROW_HIT].hits == 7 && song.cell[V_HAT][ROW_HIT].steps != 1;
             slot_save(8), slot_load(0);
-            PROGRAM(0xc0, 40);
-            slot &= live.cur_slot == 8; /* 41: I */
+            PROGRAM(0xc0, 32);
+            slot &= live.cur_slot == 8; /* 33: I */
             slot_clear(8);
 #undef PROGRAM
-            printf("midi program: 3 loads slot C and 41 I %d, 10 kit 2 %d, empty or past 48 nothing %d, in order with the CCs %d: %d\n",
+            printf("midi program: 3 loads slot C and 33 I %d, 10 kit 2 %d, empty or past 48 nothing %d, in order with the CCs %d: %d\n",
                    slot, kit, none, order, slot && kit && none && order);
             song_default();
             midi_reset();
@@ -4565,5 +4667,6 @@ int main(int argc, char **argv)
     test_comp(out, fb);
     test_remix(out, fb);
     test_kchain(out, fb);
+    test_songs(out, fb);
     return 0;
 }

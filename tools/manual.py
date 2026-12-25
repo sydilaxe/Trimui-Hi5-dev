@@ -33,6 +33,7 @@ PAGES = [
     ("fx_repeat", "FX: the four punch-in slots"),
     ("song_chain", "SONG: patterns, kits, the chain playing, MIDI and sync"),
     ("kchain", "SONG: the chain's pop-up, patterns and kits"),
+    ("songs", "SONG: the songs kept by name"),
     ("play", "PLAY: the lotus"),
 ]
 # screens shown under a section (by its heading's anchor), each with its caption

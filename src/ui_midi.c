@@ -40,8 +40,8 @@ static int cc_last_slot = -1, cc_last_kit = -1;
 
 static int cc_scale(int v, int lo, int hi) { return lo + ((hi - lo) * v + 63) / 127; }
 
-/* a program change is A on a slot or a kit of the SONG page: 1-8 the pattern slots A-H, 9-40 the kits, 41-48 the slots
- * I-P (which came later). The rest are for something else on the cable. */
+/* a program change is A on a slot or a kit of the SONG page: 1-8 the pattern slots A-H, 9-32 the kits, 33-48 the slots
+ * I-X (which came later). The rest are for something else on the cable. */
 static int midi_program(int n)
 {
     if (n >= NSLOT + NKIT)
@@ -152,7 +152,7 @@ int ui_midi_cc(int ch, int cc, int v)
         break;
     }
     case CCK_KIT: {
-        int i = v * KIT_ROW / 128; /* the first eight, as before there were more: program changes reach them all */
+        int i = v * 8 / 128; /* the first eight, as before there were more: program changes reach them all */
         if (i != cc_last_kit && song.kit_used[i]) {
             kit_load(i);
             say("LOADED KIT %s", kit_label(i));
@@ -268,7 +268,7 @@ void ui_midi_chart(FILE *f)
                     m->b == 0 ? "0-63 off, 64-127 on" : m->b == 1 ? "1 to 16" : m->b == 2 ? "0 to its steps"
                                                                                        : "0 to its steps - 1");
             break;
-        case CCK_SLOT: fprintf(f, "| %d | %s | 0-15 A, 16-31 B ... 112-127 H (saved slots; I-P by program change) |\n", m->cc, names[m->kind]); break;
+        case CCK_SLOT: fprintf(f, "| %d | %s | 0-15 A, 16-31 B ... 112-127 H (saved slots; I-X by program change) |\n", m->cc, names[m->kind]); break;
         case CCK_KIT: fprintf(f, "| %d | %s | 0-15 1, 16-31 2 ... 112-127 8 (saved kits) |\n", m->cc, names[m->kind]); break;
         case CCK_IN_ROUTE:
             fprintf(f, "| %d | %s | 0-21 OFF, 22-42 ALL FM, 43-63 SUB, 64-85 KICK, 86-106 SNARE, 107-127 PERC |\n", m->cc,
