@@ -335,7 +335,7 @@ static void play_rolls(int ms)
     int drums = play_held(), at = (int)floor(play_now * 2.0), roll = roll_of(textures(), drums);
     for (int v = 0; v < NV; v++) {
         if (!(drums >> v & 1))
-            hold_ms[v] = 0;
+            hold_ms[v] = 0, live.pin_vel[v] = 0.f; /* (nor the roll's next hit, which would wait for START) */
         else
             hold_ms[v] += ms;
         float open = hold_open(v);
@@ -365,6 +365,8 @@ void play_tick(int ms)
             memset(live.journey, 0, sizeof live.journey);
             memset(live.worn, 0, sizeof live.worn);
             memset(live.link, 0, sizeof live.link);
+            for (int v = 0; v < NV; v++)
+                live.pin_vel[v] = 0.f;
             live.bond = live.bond_turn = 0;
             call_end();
             memset(play_note, 0, sizeof play_note);

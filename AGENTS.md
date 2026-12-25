@@ -79,9 +79,16 @@ Where the code comes from:
   into each other, `live.link`), `body_tick` (a secret pair's third sound: `bond_of`, `live.bond`; found by `form_bond`; `live.bond_turn`), the phrase of call and answer (`live.call_*`; `call_*` in `src/ui.c`) and `journey_tick` in `src/engine.c` are what is heard.
   The timbres, the secret pairs and the fusions have no names, on the screen or in the code: a symbol (`form_sign`, `form_fuse`),
   and the picture turning into its shape when one is found (`form_show`).
+  A timbre is heard only on hits by hand (`TRIG_HAND`) and on the drums held (`live.tex_drums`): the beat by itself keeps the song's own sounds.
+  PLAY lies on top of the song and never in its place: `timb_sound` fills in what the voice leaves off. Whatever PLAY sets in `live` is let go in
+  `play_tick` when the page is left, and nothing of it may wait there (`pin_vel`) or ring on for long (`body_tick`, `let_go`).
+  MICRO and FM.BY at 0 are off, and no modulator moves them from there (`move_hit`); the morph's kit does.
   They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) `--play-pairs` (drums held two at a time) or `--play-bonds` (the later secret pairs) or `--play-call` (call and answer) writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.
+- F1 / F2 (`ui_keep`) save the pattern and the sounds to the next open slot and kit. In `kit_keep` PLAY's sound on a drum becomes settings of a kit (`perf_sound` run on the drum's own), with two bytes beside them,
+  the timbre's wiring and depth (`Song.wear`, `deep`). `wear_of` has it heard only while MICRO is on, so what the SYNTH page shows can always take it
+  off: nothing may be heard that the page can't stop. A new way for a sound to come in clears them (`wear_off`).
 - `src/visual.c`: what the screen shows of the sound, after RadioScan's PLAY page. It reads the audio thread's
   `engine_tap_read` rings and nothing it does is heard.
 - The Wi-Fi sync and the audio clock are brickio's (`lib/brickio/sync.c`, `aclock.c`), as in the sibling apps: a

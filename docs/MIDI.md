@@ -26,7 +26,7 @@ sound as it is heard; its clock link carries both to and from other Bricks.
 | Clock | yes | yes | Out: 24 a quarter note while it plays and no clock comes in, timed to the sound as it is heard. In: the tempo follows it, and its phase is held by trimming the playback speed. The SONG page's MIDI setting picks the way (AUTO, SEND, FOLLOW, OFF). `HI5_MIDI_CLOCK=0` sends none; `HI5_MIDI_FOLLOW=0` ignores it. |
 | Start, Continue, Stop | yes | yes | Out with the sequencer. In: START from the top, CONTINUE from where it stopped, STOP; ignored with the SONG page's START set to IGNORE. |
 | Active sensing | none | no | |
-| All notes off, all sound off | none | no | |
+| All notes off, all sound off | none | yes | On the PLAY page, the drums held by notes are let go; so are they when the controller is unplugged |
 | Reset | none | no | |
 
 `HI5_MIDI=0` in `launch.sh` turns MIDI off.

@@ -173,6 +173,8 @@ jobs:
           grep -q "^kit chain: .*(want 1: 1)" $r
           grep -q "^kit names: .*(want 1: 1)" $r
           grep -q "^songs: .*(want 1: 1)" $r
+          grep -q "^grains: .*(want 1: 1)" $r
+          grep -q "^keep: .*(want 1: 1)" $r
           grep -q "^play: .*(want 1: 1)" $r
           grep -q "^play signs: .*(want 1: 1)" $r
           grep -q "^leds: driven 1, effects off 1, bright 1; rings point with the sticks 1, level bar 1, beat on the shoulders 1, the rest dark 1; given back (dark frame, effects on): 1" $r
