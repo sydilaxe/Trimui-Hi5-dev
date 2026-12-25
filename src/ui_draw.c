@@ -146,9 +146,12 @@ static void draw_footer(void)
                : sg_cur == SG_MIDI  ? "^v:MIDI CLOCK AUTO/SEND/FOLLOW/OFF  (USB)"
                : sg_cur == SG_START ? "^v:FOLLOW / IGNORE START AND STOP"
                : sg_cur == SG_PLAY  ? "A:PLAY THE CHAIN, OR THE PATTERN ALONE"
+               : sg_cur == SG_SONGS ? "A:SONGS TO SAVE AND LOAD  B:PLAY CHAIN"
                : sg_cur == SG_CHAIN ? "A:OPEN THE CHAINS  B:PLAY CHAIN"
                : sg_on_kit()     ? "A:LOAD X:SAVE Y:NAME R2+  A:ADD TO CHAIN B:CHAIN Y:CLEAR"
                                  : "A:LOAD X:SAVE B:PLAY R2+  A:ADD TO CHAIN B:CHAIN Y:CLEAR";
+    if (so_open)
+        hint = "A:OPEN X:SAVE Y:RENAME SELECT:SAVE A COPY R2+Y:DELETE B:CLOSE";
     if (ch_open)
         hint = "A:PASTE ^v:CHANGE X/Y:REPEATS L1/R1:RING R2+Y:REMOVE B:CLOSE";
     gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_PANEL);
@@ -760,14 +763,14 @@ static void draw_song(void)
     float lv = vis_level(VIS_MIX);
     gfx_text(14, BODY_Y + 2, "PATTERNS", C_DIM, FONT_SMALL);
     for (int i = 0; i < NSLOT; i++) {
-        float cx = 45 + (i % SLOT_ROW) * 62, cy = y0 + (i / SLOT_ROW) * rh;
+        float cx = 40 + (i % SLOT_ROW) * 50, cy = y0 + (i / SLOT_ROW) * rh;
         int used = song.slot_used[i], sel = sg_cur == i, cur = live.cur_slot == i;
         if (sel)
-            gfx_ring(cx, cy, 30, 2.5f, C_ACCENT);
+            gfx_ring(cx, cy, 27, 2.5f, C_ACCENT);
         if (cur && live.playing)
-            vis_ring(VIS_MIX, cx, cy, 19.f, 3.5f, gfx_mix(C_TEXT, C_ACCENT, lv), 2.5f);
+            vis_ring(VIS_MIX, cx, cy, 17.f, 3.f, gfx_mix(C_TEXT, C_ACCENT, lv), 2.5f);
         else
-            gfx_ring(cx, cy, 19, cur ? 2.5f : 1.5f, used ? (cur ? C_TEXT : C_DIM) : C_LINE);
+            gfx_ring(cx, cy, 17, cur ? 2.5f : 1.5f, used ? (cur ? C_TEXT : C_DIM) : C_LINE);
         char l[2] = {(char)('A' + i), 0};
         text_c((int)cx, (int)cy - gfx_font_h(FONT_LARGE) / 2, l, used ? C_TEXT : C_LINE, FONT_LARGE);
         if (!used)
@@ -777,23 +780,23 @@ static void draw_song(void)
                 float a = -1.5707963f + 6.2831853f * (v * NROW + r) / (NV * NROW);
                 int on = song.slot_cell[i][v][r].on && !song.slot_mute[i][v];
                 float d = on ? 2.2f + (cur && live.playing ? 1.8f * rflash[v][r] : 0.f) : 1.2f;
-                gfx_disc(cx + 24.5f * cosf(a), cy + 24.5f * sinf(a), d, on ? vcol[v] : C_DIM);
+                gfx_disc(cx + 22.f * cosf(a), cy + 22.f * sinf(a), d, on ? vcol[v] : C_DIM);
             }
     }
 
     /* kits: small rings, one dot per voice sized by its level; the name of the one chosen, or else of the one that plays */
-    gfx_text(276, BODY_Y + 2, "KITS", C_DIM, FONT_SMALL);
+    gfx_text(324, BODY_Y + 2, "KITS", C_DIM, FONT_SMALL);
     int named = sg_on_kit() ? sg_cur - SG_KIT0 : live.cur_kit;
     char kn[KIT_NAME] = "";
     if (named >= 0)
         memcpy(kn, song.kit_name[named], KIT_NAME);
-    gfx_text(328, BODY_Y + 2, kn, sg_on_kit() ? C_TEXT : C_DIM, FONT_SMALL);
+    gfx_text(376, BODY_Y + 2, kn, sg_on_kit() ? C_TEXT : C_DIM, FONT_SMALL);
     for (int i = 0; i < NKIT; i++) {
-        float cx = 297 + i % KIT_ROW * 44, cy = y0 + i / KIT_ROW * rh;
+        float cx = 350 + i % KIT_ROW * 50, cy = y0 + i / KIT_ROW * rh;
         int used = song.kit_used[i], sel = sg_cur == SG_KIT0 + i, cur = live.cur_kit == i;
         if (sel)
-            gfx_ring(cx, cy, 26, 2.5f, C_ACCENT);
-        gfx_ring(cx, cy, 15, cur ? 2.5f : 1.5f, used ? (cur ? C_TEXT : C_DIM) : C_LINE);
+            gfx_ring(cx, cy, 27, 2.5f, C_ACCENT);
+        gfx_ring(cx, cy, 17, cur ? 2.5f : 1.5f, used ? (cur ? C_TEXT : C_DIM) : C_LINE);
         char l[4];
         snprintf(l, sizeof l, "%d", (i + 1) % 100);
         text_c((int)cx, (int)cy - gfx_font_h(FONT_SMALL) / 2, l, used ? C_TEXT : C_LINE, FONT_SMALL);
@@ -803,31 +806,29 @@ static void draw_song(void)
             float a = -1.5707963f + 6.2831853f * v / NV, d = 1.5f + 1.7f * song.kit_vol[i][v] / 100.f;
             if (cur && live.playing)
                 d += 2.f * flash[v];
-            gfx_disc(cx + 20.f * cosf(a), cy + 20.f * sinf(a), d, song.kit_vol[i][v] ? vcol[v] : C_DIM);
+            gfx_disc(cx + 22.f * cosf(a), cy + 22.f * sinf(a), d, song.kit_vol[i][v] ? vcol[v] : C_DIM);
         }
     }
 
-    /* PLAY CHAIN, and the two chains: A there opens their pop-up */
+    /* PLAY CHAIN, the songs, and the two chains: A there opens their pop-up */
     const int py = BODY_Y + 280, ph = FOOTER_Y - 6 - py;
-    for (int k = 0; k < 2; k++) {
-        int x = k ? 184 : 14, w = k ? 214 : 164, sel = sg_cur == (k ? SG_CHAIN : SG_PLAY);
-        gfx_fill(x, py, w, ph, sel ? gfx_mix(C_PANEL2, C_ACCENT, 0.18f) : C_PANEL);
+    for (int k = 0; k < 3; k++) {
+        int x = k == 2 ? 184 : 14, w = k == 2 ? 214 : 164, h = k == 2 ? ph : (ph - 4) / 2, y = py + (k == 1 ? h + 4 : 0);
+        int sel = sg_cur == (k == 2 ? SG_CHAIN : k ? SG_SONGS : SG_PLAY);
+        gfx_fill(x, y, w, h, sel ? gfx_mix(C_PANEL2, C_ACCENT, 0.18f) : C_PANEL);
         if (sel)
-            gfx_rect(x, py, w, ph, 2, C_ACCENT);
-        if (k) {
-            draw_chain(0, x + 57.f, py + ph / 2.f, 43.f, 0);
-            draw_chain(1, x + 157.f, py + ph / 2.f, 43.f, 0);
+            gfx_rect(x, y, w, h, 2, C_ACCENT);
+        if (k == 2) {
+            draw_chain(0, x + 57.f, y + h / 2.f, 43.f, 0);
+            draw_chain(1, x + 157.f, y + h / 2.f, 43.f, 0);
             continue;
         }
-        gfx_text(x + 8, py + 6, "PLAY CHAIN", sel ? C_ACCENT + 0x303030 : C_DIM, FONT_SMALL);
-        gfx_text(x + 7, py + 34, song.song_mode ? "ON" : "OFF", song.song_mode ? C_PLAY : C_TEXT, FONT_LARGE);
-        int n = chain_len(), nk = kchain_len();
-        char s[40];
-        if (n || nk)
-            snprintf(s, sizeof s, "%d + %d STEPS", n, nk);
-        else
-            snprintf(s, sizeof s, "EMPTY");
-        gfx_text(x + 8, py + ph - 26, s, C_DIM, FONT_SMALL);
+        gfx_text(x + 8, y + 4, k ? "SONGS" : "PLAY CHAIN", sel ? C_ACCENT + 0x303030 : C_DIM, FONT_SMALL);
+        char s[SONG_NAME];
+        snprintf(s, sizeof s, "%s", !k ? (song.song_mode ? "ON" : "OFF") : song.name[0] ? song.name : "NO NAME YET");
+        for (int e = (int)strlen(s); e > 0 && gfx_text_w(s, FONT_SMALL) > w - 16;)
+            s[--e] = 0;
+        gfx_text(x + 8, y + h - 27, s, k ? (song.name[0] ? C_TEXT : C_DIM) : song.song_mode ? C_PLAY : C_TEXT, FONT_SMALL);
     }
 
     /* the MIDI clock over USB, over Wi-Fi sync: LINK while
@@ -1025,6 +1026,7 @@ void ui_draw(uint32_t *fb)
         draw_fx();
     draw_steppop();
     draw_chainpop();
+    draw_songs();
     draw_footer();
     draw_name();
     draw_update();

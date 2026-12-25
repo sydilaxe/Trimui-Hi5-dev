@@ -29,6 +29,10 @@ struct UpdateStatus;
 void ui_set_update(const struct UpdateStatus *status, void (*install)(void));
 
 void ui_init(void);
+/* the songs kept by name (ui_songs.c): their folder, "songs" unless it is set; and at the end, when hi5.sav is saved, the
+ * one there is into its file too */
+void ui_set_songs(const char *dir);
+void ui_songs_end(void);
 void ui_button(int btn, int down);
 void ui_tick(int ms);
 void ui_draw(uint32_t *fb);

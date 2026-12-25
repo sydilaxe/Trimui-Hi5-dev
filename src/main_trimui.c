@@ -1381,6 +1381,7 @@ int main(int argc, char **argv)
     asave_end(1); /* (the same .tmp) */
     if (!song_save(SAVE_PATH))
         perf_log("SAVE", "could not save %s (%s): the one from before is kept", SAVE_PATH, strerror(errno));
+    ui_songs_end(); /* and in its own file, when it has a name */
     level_save();
     ringleds_close();
 #ifndef HI5_BRICKPRO

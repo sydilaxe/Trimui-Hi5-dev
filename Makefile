@@ -23,7 +23,7 @@ TARGET := aarch64-linux-gnu.2.28
 CPU    := cortex_a53
 SDL_INC := third_party/SDL2-2.30.9-headers
 
-SRC    := src/engine.c src/motion.c src/ui.c src/ui_play.c src/ui_draw.c src/ui_midi.c src/visual.c src/form.c lib/brickio/gfx.c src/mcroute.c lib/brickio/sync.c lib/brickio/aclock.c lib/brickio/padnav.c lib/brickio/uaroute.c lib/brickio/wavrec.c lib/brickio/namepop.c lib/brickio/undo.c
+SRC    := src/engine.c src/motion.c src/ui.c src/ui_play.c src/ui_draw.c src/ui_songs.c src/ui_midi.c src/visual.c src/form.c lib/brickio/gfx.c src/mcroute.c lib/brickio/sync.c lib/brickio/aclock.c lib/brickio/padnav.c lib/brickio/uaroute.c lib/brickio/wavrec.c lib/brickio/namepop.c lib/brickio/undo.c
 HDR    := src/engine.h src/motion.h src/ui.h src/ui_int.h src/visual.h src/form.h lib/brickio/gfx.h lib/brickio/gfx_font.h src/mcroute.h lib/brickio/sync.h lib/brickio/aclock.h lib/brickio/safefile.h lib/brickio/wavrec.h lib/brickio/namepop.h lib/brickio/undo.h src/update.h
 NET    := lib/brickio/https.c lib/brickio/appupdate.c src/update.c # the self-updater, on the device and in build/hi5_update
 PLAT   := src/hi5midi.c lib/brickio/perflog.c src/ringleds.c src/main_trimui.c

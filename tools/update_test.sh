@@ -22,6 +22,7 @@ head -c 300000 /dev/urandom > "$R/samples/LOOP.wav"
 head -c 20000 /dev/urandom > "$R/samples/KIT/001.wav"
 echo theirs > "$R/hi5.sav"
 mkdir "$R/rec" && echo theirs > "$R/rec/HI5_001.wav"
+mkdir "$R/songs" && echo theirs > "$R/songs/A.sav"
 Z=HI5-mustardos-brick.muxapp
 (cd $T/rel && zip -qr $Z "HI5")
 
@@ -35,6 +36,7 @@ echo old > $A/launch.sh
 echo 0.1.0 > $A/VERSION
 echo mine > $A/hi5.sav
 mkdir $A/rec && echo mine > $A/rec/HI5_001.wav
+mkdir $A/songs && echo mine > $A/songs/A.sav
 head -c 1000 /dev/urandom > $A/samples/MINE.wav
 cp "$R/samples/LOOP.wav" $A/samples/
 touch -t 200101010000 $A/samples/LOOP.wav
@@ -83,6 +85,7 @@ test -x $A/mux_launch.sh || fail "mux_launch.sh isn't executable"
 test "$(cat $A/VERSION)" = 9.9.9 || fail "VERSION isn't 9.9.9"
 cmp -s $A/samples/KIT/001.wav "$R/samples/KIT/001.wav" || fail "a sample folder wasn't made"
 test "$(cat $A/hi5.sav)" = mine || fail "the user's song was overwritten"
+test "$(cat $A/songs/A.sav)" = mine || fail "a song kept by name was overwritten"
 test "$(cat $A/rec/HI5_001.wav)" = mine || fail "the user's recording was overwritten"
 test -f $A/samples/MINE.wav || fail "the user's sample is gone"
 test "$(date -r $A/samples/LOOP.wav +%Y)" = 2001 || fail "an unchanged sample was rewritten"

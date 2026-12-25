@@ -49,7 +49,7 @@ runs `wake_screen.sh`, which does what MustardOS does on waking: the framebuffer
 unblanked, and the saved brightness applied again. `HI5_SCREEN_WAKE=` (empty) in `mux_launch.sh`
 turns it off.
 
-The state autosaves to `hi5.sav` in the app folder. A song saved on the Miyoo loads as it is: copy its `hi5.sav` into the folder.
+The state autosaves to `hi5.sav` in the app folder; songs kept by name are in `songs/`, brought up to date when you save, open another or quit. A song saved on the Miyoo loads as it is: copy its `hi5.sav` into the folder.
 
 ### MustardOS's idle
 
@@ -84,7 +84,7 @@ HI5 keeps itself up to date. Five seconds after it starts, it asks GitHub for th
 release, retrying each minute (up to five times) while Wi-Fi comes up. When there's a newer one
 it asks **A: update and restart / B: not now**. A downloads the release's package for this
 device while the music keeps playing. It checks every file, swaps in the ones that changed and starts
-the new version. Your song and your own samples stay as they are. If anything goes wrong on the
+the new version. Your songs and your own samples stay as they are. If anything goes wrong on the
 way, nothing is changed. B asks again next time you open the app. `HI5_UPDATE=0` in `launch.sh`
 turns the check off. An update replaces `launch.sh`, so set any of its switches again
 afterwards.
@@ -174,7 +174,7 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
   X / B change the selected setting (held, they keep going) and Y rolls the dice on it.
-- **SONG** has sixteen pattern slots (A-P) and 32 kits (synth params + mix balance) side by side, PLAY CHAIN and the chain under
+- **SONG** has 24 pattern slots (A-X) and 24 kits (synth params + mix balance) side by side, PLAY CHAIN, SONGS and the chain under
   them, then the MIDI and START settings and the Wi-Fi sync panel.
   - The d-pad goes over the patterns and the kits as one grid, round at the sides. Down from the last row is what is under them.
   - On a pattern or a kit: **A** loads it, **X** saves what plays to it, **R2+Y** clears it and **R2+A adds it to the chain**, at
@@ -199,6 +199,21 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     | START | Plays or stops, as everywhere |
     | B | Closes it |
 
+  - **SONGS** opens the songs kept by name (one press up from A-C, then A). Each has its own patterns, kits, chain, mix and FX.
+    What belongs to the device stays as it is: the Wi-Fi sync, MIDI, START and the output.
+
+    | In the SONGS pop-up | |
+    |---|---|
+    | A | Opens the song, or starts a new one on NEW SONG. **The one you are on is saved first**; without a name it gets one (SONG-1 ...) |
+    | X | Saves the one you are on; the first time, it asks for a name |
+    | SELECT | Saves a copy under another name, and goes on with the copy |
+    | Y | Renames the song under the cursor |
+    | R2+Y, twice | Deletes it, for good |
+    | L1 / R1 | Nine songs up or down |
+    | B | Closes it |
+
+    The sound goes on while a song is opened. They are files in `songs/` in the app folder (`songs/NAME.sav`), to copy off the card or
+    to another Brick; an `hi5.sav` from a Miyoo or an older HI5, renamed and put there, opens too. Undo starts again with each song.
   - A pattern or kit comes in on the bar line. The same kit twice running plays on, with what you have changed since; another kit
     takes the place of changes you haven't saved to one.
   - On MIDI or START: up / down or A changes it (see [USB: MIDI clock and audio](#usb-midi-clock-and-audio)); left / right go on.
@@ -473,7 +488,7 @@ clock times the clock both ways and the link between Bricks.
   any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119, 3, 9 and 80-83 the FM voices' others), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
   the kit, 116-117 the pop-up's INPUT TO and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
-- **Program change:** 1-8 load the pattern slots A-H, 9-40 the kits 1-32 and 41-48 the pattern slots I-P, on any channel, so a sequencer or a foot
+- **Program change:** 1-8 load the pattern slots A-H, 9-32 the kits 1-24 and 33-48 the pattern slots I-X, on any channel, so a sequencer or a foot
   controller can switch them. (Some gear counts programs from 0: its 0 is 1 here.)
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40
   SNARE, 37 and 39 PERC, 42, 44 and 46 HAT, at their velocity. A pad controller or a sequencer's drum
@@ -723,6 +738,7 @@ in statically.
 | `src/ui.c` | The pages: their state and buttons, UNDO |
 | `src/ui_play.c` | The PLAY page |
 | `src/ui_draw.c` | The other pages' drawing |
+| `src/ui_songs.c` | The songs kept by name: their files and their pop-up |
 | `src/ui_midi.c` | MIDI control changes, notes and programs |
 | `src/visual.c` | The sound on the screen: the waveforms, the petals and the spectrum |
 | `lib/brickio/gfx.c`, `lib/brickio/gfx_font.h` | Framebuffer drawing and the font (brickio's) |
