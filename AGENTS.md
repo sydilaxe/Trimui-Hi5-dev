@@ -54,6 +54,8 @@ Where the code comes from:
   (`live.worn`: `timb_sound` sets one up, `weave_grain`, `weave_ctl` and `weave_hat` are how its FM core and its grains drive
   each other, `weave_fx` the effect with it; none of them moves the note by steps), `linked_tick` (two drums held play
   into each other, `live.link`), `body_tick` (a secret pair's third sound: `bond_of`, `live.bond`; found by `form_bond`; `live.bond_turn`), the phrase of call and answer (`live.call_*`; `call_*` in `src/ui.c`) and `journey_tick` in `src/engine.c` are what is heard.
+  The timbres, the secret pairs and the fusions have no names, on the screen or in the code: a symbol (`form_sign`, `form_fuse`),
+  and the picture turning into its shape when one is found (`form_show`).
   They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) `--play-pairs` (drums held two at a time) or `--play-bonds` (the later secret pairs) or `--play-call` (call and answer) writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.

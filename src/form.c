@@ -122,7 +122,7 @@ int form_play(int v, double now, float much)
 static const uint32_t water = 0x0d0d14;
 /* the dusky colours a section goes to while something is done to its drum */
 static const uint32_t dusky[NV] = {0x9a5cff, 0xe86c9a, 0x5cc8b8, 0x6c8cff, 0xc89aff};
-static float stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV], pool[NV];
+static float bold[NV], stand[NV], soft[NV], tear[NV], echo[NV], turn[NV], bloom[NV], fx[NV][NTEX], step_[NV], pool[NV];
 #define NSHAPE (1 + NTIMB + NBOND)
 static float kind[NV][NSHAPE]; /* how much of each shape: the plain one, then the timbres' own; adding up to 1 */
 static float spin_;
@@ -150,18 +150,18 @@ static float radius(int k, float a)
     if (k > NTIMB) /* a secret pair's: both its timbres' at once, whichever is further out */
         return fmaxf(radius(1 + bond_of[k - NTIMB - 1][0], a), radius(1 + bond_of[k - NTIMB - 1][1], a + PI * 0.125f)) * 1.04f;
     switch (k) {
-    case 1: s = fabsf(cosf(3.f * a)); return 0.80f + 0.40f * s * s * s;           /* GLIMM: a thin star */
-    case 2: return 1.22f * gon(4, a);                                              /* FERRIL: a plate on its corner */
-    case 3: return 0.96f + 0.16f * cosf(3.f * a);                                  /* NACREON: three soft lobes */
-    case 4: return cosf(8.f * a) > 0.f ? 1.12f : 0.88f;                            /* TIKKERN: teeth */
-    case 5: return 1.42f * gon(3, a);                                              /* THRUMA: a wedge */
-    case 6: s = acosf(cosf(5.f * a)) / PI; return 1.26f - 0.50f * s;               /* VOLTIC: five points */
-    case 7: return 1.02f + 0.05f * cosf(12.f * a);                                 /* SILTANE: round, all grains */
-    case 8: return 0.94f + 0.24f * cosf(2.f * a);                                  /* OXBOW: there and back */
-    case 9: return 1.14f * gon(6, a);                                              /* PRISMATE: six sides */
-    case 10: s = fabsf(cosf(2.f * a)); return s > 0.35f ? 1.12f : 0.84f;           /* LACUNE: four pieces */
-    case 11: return 1.f + 0.17f * hash((int)floorf(fabsf(a) * 3.5f + 0.5f), 5);    /* STATICLE: broken edges */
-    case 12: return 0.98f + 0.12f * cosf(5.f * a) + 0.07f * cosf(3.f * a + spin_); /* AURORAL: a slow curtain */
+    case 1: s = fabsf(cosf(3.f * a)); return 0.80f + 0.40f * s * s * s;           /* a thin star */
+    case 2: return 1.22f * gon(4, a);                                              /* a plate on its corner */
+    case 3: return 0.96f + 0.16f * cosf(3.f * a);                                  /* three soft lobes */
+    case 4: return cosf(8.f * a) > 0.f ? 1.12f : 0.88f;                            /* teeth */
+    case 5: return 1.42f * gon(3, a);                                              /* a wedge */
+    case 6: s = acosf(cosf(5.f * a)) / PI; return 1.26f - 0.50f * s;               /* five points */
+    case 7: return 1.02f + 0.05f * cosf(12.f * a);                                 /* round, all grains */
+    case 8: return 0.94f + 0.24f * cosf(2.f * a);                                  /* there and back */
+    case 9: return 1.14f * gon(6, a);                                              /* six sides */
+    case 10: s = fabsf(cosf(2.f * a)); return s > 0.35f ? 1.12f : 0.84f;           /* four pieces */
+    case 11: return 1.f + 0.17f * hash((int)floorf(fabsf(a) * 3.5f + 0.5f), 5);    /* broken edges */
+    case 12: return 0.98f + 0.12f * cosf(5.f * a) + 0.07f * cosf(3.f * a + spin_); /* a slow curtain */
     default: return 1.f;
     }
 }
@@ -254,7 +254,7 @@ static void petal(int v, int ring, int side, int above, float open, float t, flo
     float a = side * ring_[ring].off, sway = fx[v][TX_BEND] * 0.16f * sinf(t * PI / 8.f + ring), turnd = above ? -1.f : 1.f;
     a += tear[v] * 0.10f * hash(ring * 2 + side, (int)(t * 2.f));
     for (int i = 0; i < NP; i++) {
-        float r = 1.f + (ring ? 0.45f : 0.65f) * (shape_[v][i] - 1.f), q = 0.55f + (qalong[i] - 0.55f) * r, h = qside[i] * r;
+        float r = 1.f + ((ring ? 0.45f : 0.65f) + 0.55f * bold[v]) * (shape_[v][i] - 1.f), q = 0.55f + (qalong[i] - 0.55f) * r, h = qside[i] * r;
         h += (i < NP / 2 ? 1.f : -1.f) * 0.16f * (0.3f + 0.7f * (1.f - pool[v])) * soft[v] * vis_at(v, i / (float)NP * 0.5f + 0.1f * ring) * qalong[i];
         if (fx[v][TX_SPARK] > 0.05f)
             q += 0.06f * fx[v][TX_SPARK] * hash(i, (int)(t * 2.f) + ring);
@@ -303,6 +303,17 @@ static void arc(int v, int above, float r, uint32_t c, float light)
     }
 }
 
+/* a shape's edge: dotted where it is all grains, cut where it is in pieces */
+static void edge(const float *x, const float *y, int n, float grains, float gaps, float w, uint32_t c)
+{
+    for (int i = 0; i < n; i++) {
+        int m = (i + 1) % n;
+        if ((grains > 0.5f && i % 4 > 1) || (gaps > 0.5f && fabsf(cosf(4.f * PI * i / n)) < 0.35f))
+            continue;
+        gfx_line(x[i], y[i], x[m], y[m], w, c);
+    }
+}
+
 void form_key(int v, float cx, float cy, uint32_t c, int down)
 {
     enum { N = 72 };
@@ -313,14 +324,37 @@ void form_key(int v, float cx, float cy, uint32_t c, int down)
     }
     if (down)
         fill(x, y, N, c, 255);
-    float grains = kind[v][7], gaps = kind[v][10];
-    for (int i = 0; i < N; i++) {
-        int m = (i + 1) % N;
-        if ((grains > 0.5f && i % 4 > 1) || (gaps > 0.5f && fabsf(cosf(4.f * PI * i / N)) < 0.35f))
-            continue;
-        gfx_line(x[i], y[i], x[m], y[m], 2.f, c);
+    edge(x, y, N, kind[v][7], kind[v][10], 2.f, c);
+}
+
+void form_sign(int k, float cx, float cy, float size, int deep, uint32_t c)
+{
+    enum { N = 48 };
+    float x[N], y[N];
+    for (int z = 0; z < 2; z++) { /* its edge, and how deep it goes: a heart in it, then a larger one */
+        if (z && deep < 2)
+            break;
+        float in = z ? (deep > 2 ? 0.62f : 0.34f) : 1.f;
+        for (int i = 0; i < N; i++) {
+            float a = (i <= N / 2 ? i : i - N) * 2.f * PI / N, r = size * in * radius(k, a);
+            x[i] = cx + sinf(a) * r, y[i] = cy - cosf(a) * r;
+        }
+        if (z)
+            fill(x, y, N, c, 255);
+        else
+            edge(x, y, N, k == 7, k == 10, 1.4f, c);
     }
 }
+
+static const int tex_shape[NTEX] = {[TX_DUST] = 7, [TX_SPARK] = 6, [TX_BEND] = 8, [TX_HOLLOW] = 10};
+void form_fuse(int tex, float cx, float cy, float size, uint32_t c) /* the buttons' shapes, one in another */
+{
+    for (int i = 0; i < NTEX; i++)
+        if (tex >> i & 1)
+            form_sign(tex_shape[i], cx, cy, size, 1, c), size *= 0.62f;
+}
+
+void form_show(int k) { form.show = k, form.show_t = 0.f; }
 
 void form_draw(double now, const float flash[NV], const float rows[NV][NROW], const uint32_t col[NV], const int tex[NV], int held,
                const float open[NV])
@@ -328,12 +362,17 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
     static int was[NV], tears[NV], with[NV];
     static float mixed[NV], lock[NV], stir[NV], well[NV], hush[NV];
     static int tied[NV];
+    static float turned; /* how far the whole flower has turned into what was found */
     int shapes[NV];
     uint32_t glow[NV];
     float t = (float)fmod(now, 6400.0);
     uint32_t hue[NV];
     float wove[NV];
     spin_ = t * PI / 32.f;
+    if (form.show && (form.show_t += 1.f / 60.f) >= 1.f)
+        form.show = 0;
+    int show = form.show;
+    turned += ((show ? 1.f : 0.f) - turned) * 0.08f;
     for (int v = 0; v < NV; v++) {
         wove[v] = (form_worn(v) >> 8) / 3.f; /* how deep its timbre goes */
         int down = held >> v & 1, any = 0, id = (form_worn(v) & 255) - 1;
@@ -347,15 +386,20 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         if (was[v] != form.on[v]) /* a timbre taken on */
             was[v] = form.on[v], bloom[v] = form.on[v] ? 1.f : 0.f;
         bloom[v] *= 0.975f;
+        bold[v] += (fmaxf(turned, bloom[v]) - bold[v]) * 0.15f;
         well[v] += ((float)form.well[v] - well[v]) * 0.12f; /* (it comes slowly, as everything here) */
         if (well[v] > 0.9f)
             form.well[v] = 0;
         hush[v] += ((float)(form.hush && form.rip[v] < 0.f) - hush[v]) * 0.08f;
         /* its shape: the timbre's, and what the hands do draws it on into another */
-        int shape = id < 0 ? 0 : id + 1;
-        if (tex[v])
-            shape = tex[v] >> TX_HOLLOW & 1 ? 10 : tex[v] >> TX_BEND & 1 ? 8 : tex[v] >> TX_DUST & 1 ? 7 : 6;
-        shapes[v] = shape;
+        shapes[v] = id < 0 ? 0 : id + 1;
+        for (int i = 0, n = 0; i < NTEX; i++) { /* (two buttons or three: there and back between their shapes) */
+            static const int order[NTEX] = {TX_HOLLOW, TX_BEND, TX_DUST, TX_SPARK};
+            if (tex[v] >> order[i] & 1 && (int)(t / 4.f) % ++n == 0)
+                shapes[v] = tex_shape[order[i]];
+        }
+        if (form.show) /* something found: for a while the whole flower is its shape */
+            shapes[v] = form.show;
         float to = 0.16f + 0.26f * form.grow[v] + 0.22f * soft[v] + 0.42f * down + 0.10f * open[v] + 0.25f * bloom[v] + 0.35f * well[v];
         stand[v] += ((to > 1.f ? 1.f : to) - stand[v]) * (to > stand[v] ? 0.22f : 0.07f); /* up at once, down slowly */
         /* between pools of colour and its waveform: there and back in eight bars, each drum behind the last. Struck and
@@ -484,6 +528,21 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                 }
             }
         }
+
+    /* what was found goes out through the flower: rings in its shape, from the core to the rim */
+    for (int k = 0; k < 3 && show; k++) {
+        float z = form.show_t * 1.5f - 0.25f * k, lx = 0.f, ly = 0.f;
+        if (z <= 0.f || z >= 1.f)
+            continue;
+        for (int i = 0; i <= 96; i++) {
+            float a = (i <= 48 ? i : i - 96) * PI / 48.f, q = (0.08f + 0.92f * z) * radius(show, a) * 0.92f, x, y;
+            at_(q, PI - a, &x, &y);
+            int cut = (show == 7 && i % 4 > 1) || (show == 10 && fabsf(cosf(2.f * a)) < 0.35f);
+            if (i && !cut && y > TOP && y < LOW && ly > TOP && ly < LOW)
+                glow_line(lx, ly, x, y, pale, sinf(PI * z) * (0.95f - 0.25f * k));
+            lx = x, ly = y;
+        }
+    }
 
     /* light going through: a call's rings, and the slow ones where a timbre stirs at another */
     for (int v = 0; v < NV; v++)

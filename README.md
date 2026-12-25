@@ -182,26 +182,29 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
     shape and colour. With three or more, each plays into the next one round.
   - **Up** BEND, **right** DUST and **X** HOLLOW change what you are holding, and only that: a tone that warps while the
     note stays put, grains, a ring modulated shell. **With no drum held they turn the whole beat**: BEND also plays each bar's half backwards, DUST loops it
-    in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own: QUICKSILVER
-    (BEND + DUST, level 3), GLASS RAIN (DUST + HOLLOW, 2), UNDERTOW (BEND + HOLLOW, 5), GRAVITY WELL (all three, 7).
+    in uneven lengths, HOLLOW has the drums trade rhythms. Two or three together fuse into sounds of their own, shown by the
+    two shapes one in the other: DUST + HOLLOW from level 2, BEND + DUST from 3, BEND + HOLLOW from 5, all three from 7.
   - **Level up**: a drum played in time fills with light, and full, it opens and takes on one of twelve timbres. In each
     the FM core and its grains work on one another, and an effect goes with them; its section and its button take the
-    timbre's shape. Found again it goes deeper, three times at most. **SELECT** goes between your timbres and the plain drums.
+    timbre's shape. As it is found, rings in that
+    shape go out through the flower and all of it turns into the shape for a moment. Found again it goes deeper, three times at
+    most: its symbol gets a heart, then a larger one. The timbres have no names, only their symbols: those you have are at
+    the top right, in the colour of the drum that has one on, the secret pairs under them. **SELECT** goes between your timbres and the plain drums.
 
-    | Timbre | The core and the grains | With it | Shape |
-    |---|---|---|---|
-    | GLIMM | the modulator says when a glass bar is struck again | thin glass resonances | star |
-    | FERRIL | each grain feeds the core back into itself: a rasp that ends as a tone | folding | plate |
-    | NACREON | a grain for every cycle: they are the note, the core a vowel in them | slow phaser | three lobes |
-    | TIKKERN | the modulator hurries the keys, each key knocks the modulator on | close double echo | teeth |
-    | THRUMA | the growl opens as each grain dies away | a low-pass the grains push shut | wedge |
-    | VOLTIC | grains get shorter and hotter until the carrier arcs over | loose contact | five points |
-    | SILTANE | the core weighs every speck of a fine dust | smear | dotted ring |
-    | OXBOW | every other grain runs backwards, core and all | unsteady tape | long round |
-    | PRISMATE | three grains in turn, the modulator at another ratio in each | a comb that opens | six sides |
-    | LACUNE | the modulator cuts holes in the grains | ring modulation | four pieces |
-    | STATICLE | noise and the core share out how long and how rough a grain is | fewer bits as it ends | broken edge |
-    | AURORAL | each grain draws a resonance open | a dark glow behind | curtain |
+    | Symbol | The core and the grains | With it |
+    |---|---|---|
+    | star | the modulator says when a glass bar is struck again | thin glass resonances |
+    | plate | each grain feeds the core back into itself: a rasp that ends as a tone | folding |
+    | three lobes | a grain for every cycle: they are the note, the core a vowel in them | slow phaser |
+    | teeth | the modulator hurries the keys, each key knocks the modulator on | close double echo |
+    | wedge | the growl opens as each grain dies away | a low-pass the grains push shut |
+    | five points | grains get shorter and hotter until the carrier arcs over | loose contact |
+    | dotted ring | the core weighs every speck of a fine dust | smear |
+    | long round | every other grain runs backwards, core and all | unsteady tape |
+    | six sides | three grains in turn, the modulator at another ratio in each | a comb that opens |
+    | four pieces | the modulator cuts holes in the grains | ring modulation |
+    | broken edge | noise and the core share out how long and how rough a grain is | fewer bits as it ends |
+    | curtain | each grain draws a resonance open | a dark glow behind |
 
     On HAT the grain is the sample's loop, and an FM pair plays over it.
   - **Choose**: hold a drum and **L1 / R1** go through the timbres you have found, and none. With two held, L1 is the left

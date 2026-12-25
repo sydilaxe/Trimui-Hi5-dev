@@ -49,25 +49,19 @@ void perf_set(void)
     live.perf = on;
 }
 
-static void play_opened(int v)
+static void play_opened(void) /* what is found is seen, not named */
 {
-    static const char *const rank[] = {"", "", " II", " III"};
-    int id = clampi(form.got - 1, 0, NTIMB - 1);
     live.play_level = form.level;
     changed = 1;
-    for (int t = 1; t < 1 << NTEX; t++) /* a level opens a fusion now and then */
+    form_show(form.got);
+    for (int t = 1; t < 1 << NTEX; t++) /* a level opens a fusion now and then: which buttons, held together */
         if (tex_need(t) == form.level && !(t >> TX_SPARK & 1)) {
             char keys[24] = "";
             for (int i = 0; i < NBEND; i++)
                 if (t >> bender[i].tex & 1)
-                    snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s", keys[0] ? "+" : "", bender[i].name);
-            say("%s: %s%s   %s: %s", voice_names[v], timb_name(id), rank[form.rank[id] & 3], tex_name(t), keys);
-            return;
+                    snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s", keys[0] ? " + " : "", bender[i].name);
+            say("HOLD %s", keys);
         }
-    if (form.on[v] == form.got)
-        say("%s: %s%s", voice_names[v], timb_name(id), rank[form.rank[id] & 3]);
-    else /* (a drum set by hand keeps what it has) */
-        say("FOUND %s%s", timb_name(id), rank[form.rank[id] & 3]);
 }
 
 /* the drums the hands hold here: not MIDI's, as a note whose end is lost would keep L1 / R1 from the pages */
@@ -95,8 +89,7 @@ void play_choose(int b)
     live.worn[v] = form_worn(v);
     if (!live.playing)
         engine_trigger(v, 0.9f);
-    changed = 1;
-    say("%s: %s", voice_names[v], form.on[v] ? timb_name(form.on[v] - 1) : "PLAIN");
+    changed = 1; /* (its petals and its button turn into the shape) */
 }
 
 /* Call and answer (R2 + A on PLAY). The sheet plays a short phrase over a bar, the beat drawn back under it, and the next bar
@@ -249,7 +242,7 @@ void play_strike_by(int v, float vel, int struck) /* struck: a MIDI note's, alre
         engine_trigger(v, vel);
     call_tap(v);
     if (form_play(v, play_now, 1.f))
-        play_opened(v);
+        play_opened();
 }
 
 void ui_sticks_play(float lx, float ly, float rx, float ry)
@@ -307,7 +300,7 @@ static void play_rolls(int ms)
         else
             engine_trigger(v, vel);
         if (form_play(v, next * 0.5, 0.25f))
-            play_opened(v);
+            play_opened();
     }
 }
 
@@ -356,13 +349,13 @@ void play_tick(int ms)
     int bond = form_bond(drums, open, &live.bond_a, &live.bond_b);
     if (bond && !form.pair[bond - 1]) {
         form.pair[bond - 1] = 1, live.play_level = ++form.level, changed = 1;
-        say("SECRET PAIR %d/%d: %s", form_pairs(), NBOND, bond_name(bond - 1));
+        form_show(NTIMB + bond);
     }
     static int kept; /* two bars locked, and the pair turns over */
     kept = bond && bond == live.bond ? kept + ms : 0;
     int over = kept * song.bpm / 15000 >= 32;
     if (over && !live.bond_turn)
-        say("%s TURNS OVER", bond_name(bond - 1));
+        form_show(NTIMB + bond);
     live.bond = bond, live.bond_turn = over;
     call_tick();
 }
@@ -462,16 +455,25 @@ void draw_play(void)
     char s[48];
     snprintf(s, sizeof s, "LEVEL %d", form.level);
     gfx_text(10, 56, s, C_DIM, FONT_SMALL);
-    if (form_pairs())
-        snprintf(s, sizeof s, "TIMBRES %d/%d  PAIRS %d/%d", form_found(), NTIMB, form_pairs(), NBOND);
-    else
-        snprintf(s, sizeof s, "TIMBRES %d/%d", form_found(), NTIMB);
-    gfx_text(630 - gfx_text_w(s, FONT_SMALL), 56, s, C_DIM, FONT_SMALL);
+    /* what is found, by its symbol: the timbres, in the colour of a drum that has one on; under them the secret pairs */
+    for (int i = 0; i < NTIMB; i++) {
+        int x = 624 - (NTIMB - 1 - i) * 17;
+        uint32_t c = C_DIM;
+        for (int v = 0; v < NV; v++)
+            if (form_worn(v) && (form_worn(v) & 255) == i + 1)
+                c = vcol[v];
+        if (form.rank[i])
+            form_sign(i + 1, x, 65, 6.f, form.rank[i], form.show == i + 1 ? C_TEXT : c);
+        else
+            gfx_disc(x, 65, 1.2f, C_LINE);
+        if (i < NBOND && form.pair[i])
+            form_sign(NTIMB + 1 + i, x, 82, 5.f, 1, live.bond == i + 1 || form.show == NTIMB + 1 + i ? C_TEXT : C_DIM);
+    }
     double turn = heard() - live.call_at;
     if (live.call_on)
         text_c(320, 56, turn < 0.0 ? "A CALL IS COMING" : turn < 15.5 ? "LISTEN" : "YOUR TURN", turn < 15.5 ? C_DIM : C_TEXT, FONT_SMALL);
     else if (live.bond)
-        text_c(320, 56, bond_name(live.bond - 1), C_TEXT, FONT_SMALL);
+        form_sign(NTIMB + live.bond, 320, 64, 9.f, 1, C_TEXT);
     else if (fused && tex_need(tex) <= live.play_level)
-        text_c(320, 56, tex_name(tex), 0xa886ff, FONT_SMALL);
+        form_fuse(tex, 320, 64, 11.f, 0xa886ff);
 }
