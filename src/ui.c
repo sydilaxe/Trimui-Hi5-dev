@@ -28,9 +28,8 @@ const char *const page_names[PAGE_COUNT] = {"PATTERN", "MIX", "SYNTH", "FX", "SO
 
 int page;
 int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c;
-/* song page cursor: 0..NSLOT-1 are the pattern slots, then the chain nodes */
 int sg_cur;
-ChainClip clip, kclip;
+int ch_open, ch_q, ch_i[2], ch_hand[2];
 const char *const mix_row_names[2][NMIXROW_MASTER] = {{"LEVEL", "PAN", "DRIVE", "SEND", ""},
                                                       {"LEVEL", "DRIVE", "VERB", "TIME", "TONE"}};
 const char *const verb_names[NVERB] = {"DIGITAL", "SPRING"};
@@ -150,7 +149,7 @@ int ui_quit_requested(void) { return quit; }
 void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void)) { aud_toggle = toggle, aud_is_open = is_open; }
 void update_fx(void);
 int ui_page(void) { return page; }
-void ui_set_page(int p) { page = p, sp_open = 0; }
+void ui_set_page(int p) { page = p, sp_open = ch_open = 0; }
 void ui_synth_full(int on) { syn_view = on ? SYN_ALL : SYN_SIMPLE; }
 
 int ui_take_changed(void)
@@ -366,101 +365,163 @@ static void name_button(int b)
 }
 
 /* song page cursor stops: pattern slots, kit slots, chain nodes, sync panel */
-int sg_on_kit(void) { return sg_cur >= SG_KIT0 && sg_cur < SG_CHAIN0; }
-int sg_on_chain(void) { return sg_cur >= SG_CHAIN0 && sg_cur < SG_KCHAIN0; }
-int sg_on_kchain(void) { return sg_cur >= SG_KCHAIN0 && sg_cur < SG_SYNC; }
+int sg_on_kit(void) { return sg_cur >= SG_KIT0 && sg_cur < SG_PLAY; }
 
-int sg_kit_row(void) /* the eight kits on the screen */
+/* the chains' pop-up: two rings, the patterns' (q 0) and the kits' (1), with the same buttons */
+static uint8_t *ch_what(int q) { return q ? song.kchain_kit : song.chain_slot; }
+static uint8_t *ch_reps(int q) { return q ? song.kchain_bars : song.chain_bars; }
+int ch_len(int q) { return q ? kchain_len() : chain_len(); }
+static int ch_saved(int q, int k) { return q ? song.kit_used[k - 1] : song.slot_used[k - 1]; }
+static const char *ch_name(int q, int k)
 {
-    static int row;
-    if (sg_on_kit())
-        row = (sg_cur - SG_KIT0) / KIT_ROW;
-    return row;
+    static char s[KIT_NAME + 24];
+    if (q)
+        snprintf(s, sizeof s, "KIT %s", kit_label(k - 1));
+    else
+        snprintf(s, sizeof s, "%c", 'A' + k - 1);
+    return s;
 }
 
-/* the kit chain's entry i to the next kit with something in it (dir 1, or -1 the one before), past the last to none */
-static int kit_next(int k, int dir)
+/* the next one with something in it from k on, either way; 0 when none has */
+static int ch_next(int q, int k, int dir)
 {
-    for (int n = 0; n <= NKIT; n++) {
-        k = wrap(k + dir, NKIT + 1);
-        if (!k || song.kit_used[k - 1])
+    int n = q ? NKIT : NSLOT;
+    for (int i = 0; i <= n; i++) {
+        k = wrap(k + dir, n + 1);
+        if (k && ch_saved(q, k))
             return k;
     }
     return 0;
 }
 
-/* the kit chain, the ring inside the pattern chain: its buttons, as that one's */
-static void kchain_action(int b)
+/* k at step i, or at the end when i is past it: 0 when there is no room */
+static int ch_put(int q, int i, int k)
 {
-    int i = sg_cur - SG_KCHAIN0, k = song.kchain_kit[i];
-    switch (b) {
-    case BTN_B:
-        kchain_set(!song.kchain_on);
-        say("%s", !song.kchain_on ? "KIT CHAIN OFF: THE SOUNDS STAY" : kchain_len() ? "KIT CHAIN ON: THE KITS GO ROUND" : "KIT CHAIN ON: NO KITS IN IT YET");
-        break;
-    case BTN_UP:
-    case BTN_DOWN: {
-        int to = kit_next(k, b == BTN_UP ? 1 : -1);
-        song.kchain_kit[i] = (uint8_t)to;
-        if (to)
-            say("KIT STEP %d: %s", i + 1, kit_label(to - 1));
-        else
-            say(k ? "KIT STEP %d: NONE" : "NO KITS SAVED YET: X ON A KIT", i + 1);
-        break;
-    }
-    case BTN_A:
-        if (held[BTN_R2]) {
-            if (i < kchain_len()) {
-                kchain_play_from(i);
-                say("KITS FROM STEP %d", i + 1);
-            }
-            else
-                say("KIT CHAIN ENDS AT STEP %d", kchain_len());
-        }
-        else {
-            int bars = song.kchain_bars[i];
-            song.kchain_bars[i] = bars >= 8 ? 1 : bars * 2;
-        }
-        break;
-    case BTN_X:
-        if (kclip.has) {
-            song.kchain_kit[i] = (uint8_t)kclip.slot;
-            song.kchain_bars[i] = (uint8_t)kclip.bars;
-            say("PASTED KIT %d x%d AT STEP %d", kclip.slot, kclip.bars, i + 1);
-        }
-        else
-            say("NOTHING COPIED YET");
-        break;
-    case BTN_Y:
-        if (held[BTN_R2]) {
-            song.kchain_kit[i] = 0;
-            say("KIT STEP %d CLEARED", i + 1);
-        }
-        else if (k) {
-            kclip.has = 1;
-            kclip.slot = k;
-            kclip.bars = song.kchain_bars[i];
-            say("COPIED KIT %d x%d", k, kclip.bars);
-        }
-        break;
+    int n = ch_len(q);
+    if (i >= n)
+        i = n;
+    if (i < 0 || i >= NCHAIN)
+        return 0;
+    if (i == n)
+        ch_reps(q)[i] = 1;
+    ch_what(q)[i] = (uint8_t)k;
+    return i + 1;
+}
+
+static void chain_open(void)
+{
+    ch_open = 1;
+    if (sg_cur < NSLOT && song.slot_used[sg_cur])
+        ch_q = 0, ch_hand[0] = sg_cur + 1;
+    else if (sg_on_kit() && song.kit_used[sg_cur - SG_KIT0])
+        ch_q = 1, ch_hand[1] = sg_cur - SG_KIT0 + 1;
+    for (int q = 0; q < 2; q++) {
+        int cur = q ? live.cur_kit : live.cur_slot;
+        if (!ch_hand[q] || !ch_saved(q, ch_hand[q]))
+            ch_hand[q] = cur >= 0 ? cur + 1 : ch_next(q, 0, 1);
+        ch_i[q] = ch_len(q) < NCHAIN ? ch_len(q) : 0; /* where the next one goes */
     }
 }
 
-static void song_action(int b)
+static void chain_button(int b)
 {
-    sg_kit_row(); /* (kept for the way back down) */
-    if (held[BTN_R2] && b == BTN_B) {
-        /* shortcut: hop from the pattern slots to the chain, to the kit chain, and back */
-        if (sg_on_chain())
-            sg_cur = SG_KCHAIN0 + (song.kchain_on && live.kchain_pos < kchain_len() ? live.kchain_pos : 0);
-        else if (sg_on_kchain())
-            sg_cur = live.cur_slot >= 0 ? live.cur_slot : 0;
+    int q = ch_q, n = ch_len(q), i = ch_i[q] = clampi(ch_i[q], 0, n < NCHAIN ? n : NCHAIN - 1);
+    uint8_t *what = ch_what(q), *reps = ch_reps(q);
+    switch (b) {
+    case BTN_L1:
+    case BTN_R1: ch_q = !q; return;
+    case BTN_LEFT:
+    case BTN_RIGHT: ch_i[q] = wrap(i + (b == BTN_RIGHT ? 1 : -1), n < NCHAIN ? n + 1 : NCHAIN); return;
+    case BTN_START: engine_set_playing(!live.playing); return;
+    case BTN_B:
+    case BTN_MENU: ch_open = 0; return;
+    case BTN_UP:
+    case BTN_DOWN: { /* another at this step, and the one A pastes from now on */
+        int k = ch_next(q, i < n ? what[i] : 0, b == BTN_UP ? 1 : -1);
+        if (k)
+            ch_put(q, i, k), ch_hand[q] = k, changed = 1;
         else
-            sg_cur = SG_CHAIN0 + (song.song_mode && live.chain_pos < chain_len() ? live.chain_pos : 0);
+            say(q ? "NO KITS SAVED YET: X ON A KIT" : "NO PATTERNS SAVED YET: X ON A SLOT");
         return;
     }
+    case BTN_A:
+        if (held[BTN_R2]) {
+            if (i < n)
+                q ? kchain_play_from(i) : chain_play_from(i), say("%s FROM STEP %d", q ? "KITS" : "PATTERNS", i + 1), changed = 1;
+            return;
+        }
+        if (!ch_hand[q] || !ch_saved(q, ch_hand[q]))
+            say(q ? "NO KITS SAVED YET: X ON A KIT" : "NO PATTERNS SAVED YET: X ON A SLOT");
+        else
+            ch_put(q, i, ch_hand[q]), ch_i[q] = i + 1 < NCHAIN ? i + 1 : i, changed = 1;
+        return;
+    case BTN_X:
+    case BTN_Y:
+        if (i >= n)
+            return;
+        changed = 1;
+        if (held[BTN_R2]) { /* (R2 + Y: X with it is the tempo) the ones after it move up */
+            say("REMOVED %s", ch_name(q, what[i]));
+            memmove(what + i, what + i + 1, (size_t)(NCHAIN - 1 - i));
+            memmove(reps + i, reps + i + 1, (size_t)(NCHAIN - 1 - i));
+            what[NCHAIN - 1] = 0, reps[NCHAIN - 1] = 1;
+        }
+        else
+            reps[i] = (uint8_t)(1 + wrap(reps[i] - 1 + (b == BTN_X ? 1 : -1), CHAIN_REP));
+        return;
+    }
+}
+
+static void play_chain(void)
+{
+    song_mode_set(!song.song_mode);
+    say("%s", !song.song_mode ? "CHAIN OFF: THE PATTERN REPEATS" : chain_len() || kchain_len() ? "THE CHAIN PLAYS" : "THE CHAIN IS EMPTY: R2+A ON A PATTERN ADDS IT");
+}
+
+/* the d-pad over SONG: the slots and the kits are one grid, four rows of twelve; what is under them, a row */
+static void song_move(int b)
+{
+    static int col;
+    const int w = SLOT_ROW + KIT_ROW, side = b == BTN_RIGHT ? 1 : -1;
+    int row = -1;
+    if (sg_cur < SG_PLAY) {
+        int k = sg_cur - SG_KIT0;
+        row = k < 0 ? sg_cur / SLOT_ROW : k / KIT_ROW;
+        col = k < 0 ? sg_cur % SLOT_ROW : SLOT_ROW + k % KIT_ROW;
+    }
     if (b == BTN_LEFT || b == BTN_RIGHT) {
-        sg_cur = wrap(sg_cur + (b == BTN_RIGHT ? 1 : -1), SG_START + 1);
+        if (row < 0) {
+            sg_cur = SG_PLAY + wrap(sg_cur - SG_PLAY + side, SG_SYNC - SG_PLAY + 1);
+            return;
+        }
+        col = wrap(col + side, w);
+    }
+    else if (row < 0)
+        row = b == BTN_UP ? NSLOT / SLOT_ROW - 1 : 0;
+    else {
+        row += b == BTN_UP ? -1 : 1;
+        if (row < 0 || row >= NSLOT / SLOT_ROW) {
+            sg_cur = col < SLOT_ROW - 1 ? SG_PLAY : col < SLOT_ROW + 4 ? SG_CHAIN : SG_MIDI;
+            return;
+        }
+    }
+    sg_cur = col < SLOT_ROW ? row * SLOT_ROW + col : SG_KIT0 + row * KIT_ROW + col - SLOT_ROW;
+}
+_Static_assert(NSLOT / SLOT_ROW == NKIT / KIT_ROW, "the slots and the kits are rows side by side");
+
+static void song_action(int b)
+{
+    if (held[BTN_R2] && b == BTN_B) {
+        chain_open();
+        return;
+    }
+    int own = sg_cur == SG_MIDI || sg_cur == SG_START || sg_cur == SG_SYNC; /* up / down change it */
+    if (b == BTN_LEFT || b == BTN_RIGHT || (!own && is_dpad(b))) {
+        song_move(b);
+        return;
+    }
+    if (b == BTN_B) {
+        play_chain();
         return;
     }
     if (sg_cur == SG_MIDI) {
@@ -487,20 +548,27 @@ static void song_action(int b)
         }
         return;
     }
-    if (sg_on_kchain()) {
-        kchain_action(b);
+    if (sg_cur == SG_PLAY) {
+        if (b == BTN_A)
+            play_chain();
         return;
     }
-    if (b == BTN_B) {
-        song_mode_set(!song.song_mode);
-        say("%s", song.song_mode ? "SONG MODE: CHAIN PLAYS" : "LOOP MODE: PATTERN REPEATS");
+    if (sg_cur == SG_CHAIN) {
+        if (b == BTN_A)
+            chain_open();
+        return;
+    }
+    if (held[BTN_R2] && b == BTN_A) { /* at the chain's end, without its pop-up */
+        int q = sg_on_kit(), k = 1 + sg_cur - (q ? SG_KIT0 : 0), at = ch_saved(q, k) ? ch_put(q, NCHAIN, k) : 0;
+        if (at)
+            ch_hand[q] = k, say("%s ADDED: STEP %d OF THE CHAIN", ch_name(q, k), at);
+        else
+            say(ch_saved(q, k) ? "THE CHAIN IS FULL: %d STEPS" : "NOTHING SAVED THERE YET", NCHAIN);
         return;
     }
     if (sg_on_kit()) {
         int i = sg_cur - SG_KIT0;
         switch (b) {
-        case BTN_UP: sg_cur = i >= KIT_ROW ? sg_cur - KIT_ROW : 4 + i / 2; break; /* the eight before, or the slots */
-        case BTN_DOWN: sg_cur = i + KIT_ROW < NKIT ? sg_cur + KIT_ROW : sg_cur; break;
         case BTN_A:
             if (song.kit_used[i]) {
                 kit_load(i);
@@ -526,75 +594,24 @@ static void song_action(int b)
         }
         return;
     }
-    if (sg_cur < NSLOT) {
-        int i = sg_cur;
-        switch (b) {
-        case BTN_UP: sg_cur = i < 4 ? i + 4 : i - 4; break;
-        case BTN_DOWN: sg_cur = i < 4 ? i + 4 : SG_KIT0 + sg_kit_row() * KIT_ROW + (i - 4) * 2; break; /* second row drops to the kits */
-        case BTN_A:
-            if (song.slot_used[i]) {
-                slot_load(i);
-                say("LOADED %c", 'A' + i);
-            }
-            else
-                say("SLOT %c IS EMPTY", 'A' + i);
-            break;
-        case BTN_X:
-            slot_save(i);
-            say("SAVED PATTERN TO %c", 'A' + i);
-            break;
-        case BTN_Y:
-            if (held[BTN_R2]) {
-                slot_clear(i);
-                say("CLEARED %c", 'A' + i);
-            }
-            else if (song.slot_used[i]) {
-                clip.has = 1;
-                clip.slot = i + 1;
-                clip.bars = 1;
-                say("COPIED %c", 'A' + i);
-            }
-            break;
-        }
-        return;
-    }
-    int i = sg_cur - SG_CHAIN0, s = song.chain_slot[i];
+    int i = sg_cur;
     switch (b) {
-    case BTN_UP: song.chain_slot[i] = wrap(s + 1, NSLOT + 1); break;
-    case BTN_DOWN: song.chain_slot[i] = wrap(s - 1, NSLOT + 1); break;
     case BTN_A:
-        if (held[BTN_R2]) {
-            if (i < chain_len()) {
-                chain_play_from(i);
-                say("SONG FROM STEP %d", i + 1);
-            }
-            else
-                say("CHAIN ENDS AT STEP %d", chain_len());
-        }
-        else {
-            int bars = song.chain_bars[i];
-            song.chain_bars[i] = bars >= 8 ? 1 : bars * 2;
-        }
-        break;
-    case BTN_X:
-        if (clip.has) {
-            song.chain_slot[i] = clip.slot;
-            song.chain_bars[i] = clip.bars;
-            say("PASTED %c x%d AT STEP %d", 'A' + clip.slot - 1, clip.bars, i + 1);
+        if (song.slot_used[i]) {
+            slot_load(i);
+            say("LOADED %c", 'A' + i);
         }
         else
-            say("NOTHING COPIED YET");
+            say("SLOT %c IS EMPTY", 'A' + i);
+        break;
+    case BTN_X:
+        slot_save(i);
+        say("SAVED PATTERN TO %c", 'A' + i);
         break;
     case BTN_Y:
         if (held[BTN_R2]) {
-            song.chain_slot[i] = 0;
-            say("STEP %d CLEARED", i + 1);
-        }
-        else if (s) {
-            clip.has = 1;
-            clip.slot = s;
-            clip.bars = song.chain_bars[i];
-            say("COPIED %c x%d", 'A' + s - 1, clip.bars);
+            slot_clear(i);
+            say("CLEARED %c", 'A' + i);
         }
         break;
     }
@@ -1011,6 +1028,10 @@ static void action(int b, int repeats)
         steppop_button(b);
         return;
     }
+    if (ch_open) {
+        chain_button(b);
+        return;
+    }
     if (b == BTN_START && held[BTN_B] && page == PAGE_PATTERN) { /* B + START: the lane's sequencer */
         if (b_was.ok) {
             memcpy(song.cell[b_was.v], b_was.cell, sizeof b_was.cell);
@@ -1384,6 +1405,8 @@ static int repeatable(int b)
         return !held[BTN_R2];
     if (b == BTN_X && held[BTN_R2])
         return 0; /* tap tempo never auto-repeats */
+    if (ch_open)
+        return !held[BTN_R2] && (b == BTN_X || b == BTN_Y);
     if (sp_open)
         return !held[BTN_R2] && SP_ON_ROW && (b == BTN_X || b == BTN_Y);
     return (page == PAGE_SYNTH || page == PAGE_FX) && (b == BTN_X || b == BTN_B);

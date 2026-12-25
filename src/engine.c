@@ -27,7 +27,8 @@
 #define SONG_MAGIC_V15 0x4849350fu /* seven FM extras a voice */
 #define SONG_MAGIC_V16 0x48493510u /* no kit names */
 #define SONG_MAGIC_V17 0x48493511u /* no lane rates, eight kits, no sounds of one's own */
-#define SONG_MAGIC 0x48493512u
+#define SONG_MAGIC_V18 0x48493512u /* test builds only: eight pattern slots, the kit chain with a switch of its own */
+#define SONG_MAGIC 0x48493513u
 _Static_assert(SONG_V17_SIZE % 4 == 0, "an older save ends where the rates begin");
 #define TWO_PI 6.28318531f
 
@@ -2230,48 +2231,6 @@ static void chain_load(int pos)
     live.chain_bar = chain_bar;
 }
 
-/* start (or restart) song mode at chain entry pos: the slot loads now and
- * its bar count starts at the next bar line */
-void chain_play_from(int pos)
-{
-    song.song_mode = 1;
-    chain_pos = pos;
-    chain_bar = 0;
-    chain_fresh = 1;
-    chain_load(pos);
-}
-
-void song_mode_set(int on)
-{
-    if (on) {
-        int n = chain_len();
-        if (n)
-            chain_play_from(chain_pos < n ? chain_pos : 0);
-        else
-            song.song_mode = 1;
-    }
-    else
-        song.song_mode = 0;
-}
-
-/* one bar (16 steps) has elapsed while playing */
-static void chain_bar_line(void)
-{
-    int n = chain_len();
-    if (!song.song_mode || !n)
-        return;
-    if (chain_fresh) {
-        chain_fresh = 0;
-        chain_bar = 0;
-    }
-    else if (++chain_bar >= song.chain_bars[chain_pos] || chain_pos >= n) {
-        chain_bar = 0;
-        chain_pos = chain_pos + 1 < n ? chain_pos + 1 : 0;
-        chain_load(chain_pos);
-    }
-    live.chain_bar = chain_bar;
-}
-
 /* the kit chain: its own place and bars, the pattern chain's or not. kc_kit: the kit it put in last */
 static int kc_pos, kc_bar, kc_fresh, kc_kit;
 
@@ -2294,29 +2253,69 @@ static void kchain_load(int pos)
     live.kchain_bar = kc_bar;
 }
 
-/* the kit chain on, from entry pos: its kit now, its bars counted from the next bar line */
-void kchain_play_from(int pos)
+/* each chain at entry pos: it loads now and its bar count starts at the next bar line */
+static void chain_at(int pos)
 {
-    song.kchain_on = 1;
+    chain_pos = pos;
+    chain_bar = 0;
+    chain_fresh = 1;
+    chain_load(pos);
+}
+static void kchain_at(int pos)
+{
     kc_pos = pos;
     kc_bar = 0;
     kc_fresh = 1;
     kchain_load(pos);
 }
 
-void kchain_set(int on)
+/* song mode is both chains, each going round by itself; one with nothing in it leaves its part as it is */
+void song_mode_set(int on)
 {
-    int n = kchain_len();
+    int n = chain_len(), k = kchain_len();
+    song.song_mode = !!on;
     if (on && n)
-        kchain_play_from(kc_pos < n ? kc_pos : 0);
-    else
-        song.kchain_on = (uint8_t)!!on;
+        chain_at(chain_pos < n ? chain_pos : 0);
+    if (on && k)
+        kchain_at(kc_pos < k ? kc_pos : 0);
+}
+
+/* start (or restart) one chain at entry pos; the other comes on with it, or plays on */
+void chain_play_from(int pos)
+{
+    if (!song.song_mode)
+        song_mode_set(1);
+    chain_at(pos);
+}
+void kchain_play_from(int pos)
+{
+    if (!song.song_mode)
+        song_mode_set(1);
+    kchain_at(pos);
+}
+
+/* one bar (16 steps) has elapsed while playing */
+static void chain_bar_line(void)
+{
+    int n = chain_len();
+    if (!song.song_mode || !n)
+        return;
+    if (chain_fresh) {
+        chain_fresh = 0;
+        chain_bar = 0;
+    }
+    else if (++chain_bar >= song.chain_bars[chain_pos] || chain_pos >= n) {
+        chain_bar = 0;
+        chain_pos = chain_pos + 1 < n ? chain_pos + 1 : 0;
+        chain_load(chain_pos);
+    }
+    live.chain_bar = chain_bar;
 }
 
 static void kchain_bar_line(void)
 {
     int n = kchain_len();
-    if (!song.kchain_on || !n)
+    if (!song.song_mode || !n)
         return;
     if (kc_fresh) {
         kc_fresh = 0;
@@ -3944,20 +3943,24 @@ static void fill_defaults(Song *s, size_t from)
     s->magic = SONG_MAGIC;
 }
 
-/* a save from before the 32 kits, spread out into today's layout: eight kits, and row FM extras a voice (n of them kept).
- * What follows the save's end is as it was. The size it has now, or 0: not a save's */
+/* an older save, spread out into today's layout: eight pattern slots, so many kits, and row FM extras a voice (n of them
+ * kept). What follows the save's end is as it was. The size it has now, or 0: not a save's */
+#define OLD_NSLOT 8
 #define OLD_NKIT 8
-static size_t widen(Song *s, size_t got, int row, int n)
+static size_t widen(Song *s, size_t got, int row, int n, int kits)
 {
     static Song old; /* (the UI thread's only) */
     old = *s;
-#define KITS(f) {offsetof(Song, f), NKIT, OLD_NKIT, sizeof s->f[0], sizeof s->f[0], sizeof s->f[0]}
+#define KITS(f) {offsetof(Song, f), NKIT, (size_t)kits, sizeof s->f[0], sizeof s->f[0], sizeof s->f[0]}
+#define SLOTS(f) {offsetof(Song, f), NSLOT, OLD_NSLOT, sizeof s->f[0], sizeof s->f[0], sizeof s->f[0]}
     const size_t ex = NFMX * sizeof(int), o = (size_t)row * sizeof(int), k = (size_t)n * sizeof(int);
     const struct { size_t at, now, was, each, each_was, keep; } f[] = {
+        SLOTS(slot_cell), SLOTS(slot_mute), SLOTS(slot_used),
         KITS(kit_param), KITS(kit_hat_x), KITS(kit_vol), KITS(kit_pan), KITS(kit_drive), KITS(kit_master_drive), KITS(kit_used),
-        KITS(kit_send), {offsetof(Song, fm_x), NFM, NFM, ex, o, k}, {offsetof(Song, kit_fm_x), NKIT * NFM, OLD_NKIT * NFM, ex, o, k},
-        KITS(kit_mv), KITS(kit_name)};
+        KITS(kit_send), {offsetof(Song, fm_x), NFM, NFM, ex, o, k}, {offsetof(Song, kit_fm_x), NKIT * NFM, (size_t)kits * NFM, ex, o, k},
+        SLOTS(slot_st), KITS(kit_mv), KITS(kit_name), SLOTS(slot_rate), SLOTS(slot_comp), SLOTS(slot_comp_with)};
 #undef KITS
+#undef SLOTS
     const char *from = (const char *)&old;
     char *to = (char *)s;
     size_t at = 0;
@@ -3976,7 +3979,10 @@ static size_t widen(Song *s, size_t got, int row, int n)
             memcpy(to + at + j * f[i].each, from + j * f[i].each_was, f[i].keep);
         from += len, got -= len, at += f[i].now * f[i].each;
     }
-    return got ? 0 : at;
+    if (got > sizeof *s - at)
+        return 0;
+    memcpy(to + at, from, got);
+    return at + got;
 }
 
 int song_load(const char *path)
@@ -3987,9 +3993,9 @@ int song_load(const char *path)
     Song s = song;
     size_t got = fread(&s, 1, sizeof s, f);
     fclose(f);
-    if (s.magic >= SONG_MAGIC_V1 && s.magic <= SONG_MAGIC_V17) { /* (a test build's six FM extras: its sixth, ATTACK, is gone) */
+    if (s.magic >= SONG_MAGIC_V1 && s.magic <= SONG_MAGIC_V18) { /* (a test build's six FM extras: its sixth, ATTACK, is gone) */
         int row = s.magic == SONG_MAGIC_V13 ? 6 : s.magic <= SONG_MAGIC_V15 ? 7 : NFMX;
-        got = widen(&s, got, row, row == 6 ? FX_MICRO : row);
+        got = widen(&s, got, row, row == 6 ? FX_MICRO : row, s.magic == SONG_MAGIC_V18 ? NKIT : OLD_NKIT);
     }
     if (got == SONG_V1_SIZE && s.magic == SONG_MAGIC_V1)
         fill_defaults(&s, SONG_V1_SIZE);
@@ -4023,8 +4029,11 @@ int song_load(const char *path)
         fill_defaults(&s, SONG_V16_SIZE);
     else if (got == SONG_V17_SIZE && s.magic == SONG_MAGIC_V17)
         fill_defaults(&s, SONG_V17_SIZE);
-    else if (got == SONG_V18A_SIZE && s.magic == SONG_MAGIC)
-        fill_defaults(&s, SONG_V18A_SIZE);
+    else if ((got == SONG_V18A_SIZE || got == sizeof s) && s.magic == SONG_MAGIC_V18) {
+        if (got == sizeof s && s.kchain_pad[0]) /* (the kit chain's own switch) */
+            s.song_mode = 1;
+        fill_defaults(&s, got);
+    }
     else if (got != sizeof s || s.magic != SONG_MAGIC)
         return 0;
     for (int v = 0; v < NV; v++) {
@@ -4068,12 +4077,12 @@ int song_load(const char *path)
     }
     for (int i = 0; i < NCHAIN; i++) {
         s.chain_slot[i] = clampi(s.chain_slot[i], 0, NSLOT);
-        s.chain_bars[i] = clampi(s.chain_bars[i], 1, 8);
+        s.chain_bars[i] = clampi(s.chain_bars[i], 1, CHAIN_REP);
         s.kchain_kit[i] = clampi(s.kchain_kit[i], 0, NKIT);
-        s.kchain_bars[i] = clampi(s.kchain_bars[i], 1, 8);
+        s.kchain_bars[i] = clampi(s.kchain_bars[i], 1, CHAIN_REP);
     }
     s.song_mode = !!s.song_mode;
-    s.kchain_on = !!s.kchain_on;
+    memset(s.kchain_pad, 0, sizeof s.kchain_pad);
     s.sync_mode = clampi(s.sync_mode, 0, NSYNCMODE - 1);
     for (int k = 0; k < NKIT; k++) {
         s.kit_used[k] = !!s.kit_used[k];

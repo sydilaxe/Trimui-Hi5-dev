@@ -22,8 +22,9 @@
 #define NSWEEP 4
 #define NFXSLOT 4 /* R2 + up / down / left / right */
 #define NPPQN 7
-#define NSLOT 8   /* pattern memory slots A..H */
+#define NSLOT 16  /* pattern memory slots A..P */
 #define NCHAIN 16 /* song chain entries */
+#define CHAIN_REP 16 /* an entry's most repeats */
 #define KIT_NAME 28 /* a kit's name with its end: a multiple of 4 */
 #define NKIT 32   /* kit memory slots: synth params + mix balance, shown eight at a time. A multiple of 4 */
 #define KIT_ROW 8
@@ -139,7 +140,7 @@ typedef struct {
     uint8_t slot_mute[NSLOT][NV];
     uint8_t slot_used[NSLOT];
     uint8_t chain_slot[NCHAIN]; /* 0 = end of chain, 1..NSLOT = slot */
-    uint8_t chain_bars[NCHAIN];
+    uint8_t chain_bars[NCHAIN]; /* how many times it plays: bars, 1..CHAIN_REP */
     int song_mode;
     /* v0.0.7 */
     int sync_mode;
@@ -186,9 +187,9 @@ typedef struct {
     uint8_t comp[NV], comp_with[NV], slot_comp[NSLOT][NV], slot_comp_with[NSLOT][NV];
     /* TrimUI: each voice's own sounds, saved by name: the first ones with a name are used */
     MySound my[NV][NMY];
-    /* TrimUI, the kit chain: a ring of kits (0 the end, 1 to NKIT) and the bars each plays for, going round by itself
-     * beside the pattern chain, whatever its length; kchain_on: it plays, in song mode and in loop mode */
-    uint8_t kchain_kit[NCHAIN], kchain_bars[NCHAIN], kchain_on, kchain_pad[3];
+    /* TrimUI, the kit chain: a ring of kits (0 the end, 1 to NKIT) and how many times each plays, going round by itself
+     * beside the pattern chain, whatever its length. Both play while song_mode is on */
+    uint8_t kchain_kit[NCHAIN], kchain_bars[NCHAIN], kchain_pad[4];
 } Song;
 /* COMP, after Jaffedrone's: a drum listens to another's HIT row, as it is set (not its COMP, CHANCE or COND; muted or off
  * it isn't heard). What it would play together with a hit of that row it leaves out (AVOID), or a HIT moves to the nearest
@@ -241,7 +242,7 @@ enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 #define SONG_V14_SIZE offsetof(Song, mv)
 #define SONG_V16_SIZE offsetof(Song, kit_name)
 #define SONG_V17_SIZE offsetof(Song, rate)
-#define SONG_V18A_SIZE offsetof(Song, kchain_kit) /* test builds only: today's, before the kit chain */
+#define SONG_V18A_SIZE offsetof(Song, kchain_kit) /* test builds only: before the kit chain */
 
 #define BY_INPUT (NV + 1) /* FM.BY's last choice, after the drums: the audio input */
 
@@ -364,7 +365,6 @@ int chain_len(void);
 void chain_play_from(int pos);
 int kchain_len(void);          /* the kit chain, the same way */
 void kchain_play_from(int pos);
-void kchain_set(int on);
 void song_mode_set(int on);
 
 void engine_init(int sample_rate);

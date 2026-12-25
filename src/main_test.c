@@ -97,19 +97,17 @@ static const Ev script[] = {
     PRESS(24000, BTN_DOWN), PRESS(24100, BTN_DOWN), PRESS(24200, BTN_DOWN), PRESS(24300, BTN_X),
     PRESS(24400, BTN_RIGHT), PRESS(24500, BTN_RIGHT),
     SHOT(25000, "fx_clock"),
-    /* song page: save the pattern to A and B, chain A x2 then B, copy B to
-     * step 3, start the song from step 1 */
+    /* song page: save the pattern to A and B and the sounds to kit 1 (two rows down is still the slots, four along the
+     * kits); in the chains' pop-up A x2, B, and B pasted; the song from step 1 */
     PRESS(25100, BTN_R1), PRESS(25200, BTN_X), PRESS(25300, BTN_RIGHT), PRESS(25400, BTN_X),
-    /* seven rights: B -> H -> kit 1, save the kit, eight more to chain node 1 */
-    PRESS(25500, BTN_RIGHT), PRESS(25570, BTN_RIGHT), PRESS(25640, BTN_RIGHT), PRESS(25710, BTN_RIGHT),
-    PRESS(25780, BTN_RIGHT), PRESS(25850, BTN_RIGHT), PRESS(25920, BTN_RIGHT), PRESS(25990, BTN_X),
-    PRESS(26060, BTN_RIGHT), PRESS(26130, BTN_RIGHT), PRESS(26200, BTN_RIGHT), PRESS(26270, BTN_RIGHT),
-    PRESS(26340, BTN_RIGHT), PRESS(26410, BTN_RIGHT), PRESS(26480, BTN_RIGHT), PRESS(26550, BTN_RIGHT),
-    PRESS(26620, BTN_UP), PRESS(26690, BTN_A), PRESS(26760, BTN_RIGHT), PRESS(26830, BTN_UP),
-    PRESS(26900, BTN_UP), PRESS(26970, BTN_Y), PRESS(27040, BTN_RIGHT), PRESS(27110, BTN_X),
-    PRESS(27180, BTN_LEFT), PRESS(27250, BTN_LEFT), {27320, BTN_R2, 1, NULL}, PRESS(27370, BTN_A),
+    PRESS(25570, BTN_RIGHT), PRESS(25640, BTN_RIGHT), PRESS(25710, BTN_RIGHT), PRESS(25990, BTN_X),
+    PRESS(26060, BTN_LEFT), PRESS(26130, BTN_LEFT), PRESS(26200, BTN_LEFT),
+    {26270, BTN_R2, 1, NULL}, PRESS(26300, BTN_B), {26400, BTN_R2, 0, NULL},
+    PRESS(26480, BTN_UP), PRESS(26690, BTN_X), PRESS(26760, BTN_RIGHT), PRESS(26830, BTN_UP),
+    PRESS(26900, BTN_UP), PRESS(27040, BTN_RIGHT), PRESS(27110, BTN_A),
+    PRESS(27160, BTN_RIGHT), {27320, BTN_R2, 1, NULL}, PRESS(27370, BTN_A),
     {27450, BTN_R2, 0, NULL},
-    SHOT(28200, "song"),
+    SHOT(28200, "chain"), PRESS(28210, BTN_B), SHOT(28400, "song"),
 };
 
 static void put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
@@ -134,15 +132,20 @@ static void write_wav(const char *path, const int16_t *pcm, int frames)
     fclose(f);
 }
 
-/* the song as a version before the 32 kits wrote it: eight kits, n FM extras a voice, up to `to` (a place in today's Song) */
-static void write_old_song(FILE *f, int n, size_t to)
+/* the song as an older version wrote it: eight pattern slots, so many kits, n FM extras a voice, up to `to` (a place in
+ * today's Song) */
+static void write_older_song(FILE *f, int n, size_t to, int kits)
 {
     const struct { size_t at, now, was, each, keep; } p[] = {
-#define KITS(m) {offsetof(Song, m), NKIT, 8, sizeof song.m[0], sizeof song.m[0]}
+#define KITS(m) {offsetof(Song, m), NKIT, (size_t)kits, sizeof song.m[0], sizeof song.m[0]}
+#define SLOTS(m) {offsetof(Song, m), NSLOT, 8, sizeof song.m[0], sizeof song.m[0]}
+        SLOTS(slot_cell), SLOTS(slot_mute), SLOTS(slot_used),
         KITS(kit_param), KITS(kit_hat_x), KITS(kit_vol), KITS(kit_pan), KITS(kit_drive), KITS(kit_master_drive), KITS(kit_used),
         KITS(kit_send), {offsetof(Song, fm_x), NFM, NFM, NFMX * sizeof(int), (size_t)n * sizeof(int)},
-        {offsetof(Song, kit_fm_x), NKIT * NFM, 8 * NFM, NFMX * sizeof(int), (size_t)n * sizeof(int)}, KITS(kit_mv), KITS(kit_name)};
+        {offsetof(Song, kit_fm_x), NKIT * NFM, (size_t)kits * NFM, NFMX * sizeof(int), (size_t)n * sizeof(int)}, SLOTS(slot_st), KITS(kit_mv),
+        KITS(kit_name), SLOTS(slot_rate), SLOTS(slot_comp), SLOTS(slot_comp_with)};
 #undef KITS
+#undef SLOTS
     const char *b = (const char *)&song;
     size_t at = 0;
     for (size_t i = 0; i < sizeof p / sizeof *p && at < to; i++) {
@@ -151,7 +154,10 @@ static void write_old_song(FILE *f, int n, size_t to)
             fwrite(b + p[i].at + k * p[i].each, 1, p[i].keep, f);
         at = p[i].at + p[i].now * p[i].each;
     }
+    if (at < to)
+        fwrite(b + at, 1, to - at, f);
 }
+static void write_old_song(FILE *f, int n, size_t to) { write_older_song(f, n, to, 8); }
 
 static void write_ppm(const char *path, const uint32_t *fb)
 {
@@ -2440,6 +2446,7 @@ static void test_names(const char *out)
     char path[512];
     song_default(), undo_reset(), engine_set_playing(0);
     ui_set_page(PAGE_SONG);
+    sg_cur = 0;
     for (int i = 0; i < 40 && !kit_at(0); i++)
         press(BTN_RIGHT);
     press(BTN_Y);
@@ -2783,9 +2790,10 @@ static void test_kchain(const char *out, uint32_t *fb)
     song_mode_set(0), slot_load(0), kit_load(3);
     ring_bars(9, k, p);
     int off = !strcmp(k, "444444444") && !strcmp(p, "AAAAAAAAA");
+    song.chain_slot[0] = 0; /* no patterns in the chain: the one there is goes on */
     kchain_play_from(0), ring_bars(9, k, p);
     int loop = !strcmp(k, "133213321") && !strcmp(p, "AAAAAAAAA");
-    song.kchain_bars[1] = 1, chain_play_from(0), kchain_play_from(1), ring_bars(9, k, p);
+    song.chain_slot[0] = 1, song.kchain_bars[1] = 1, chain_play_from(0), kchain_play_from(1), ring_bars(9, k, p);
     song.chain_bars[1] = 1;
     int both = !strcmp(k, "321321321") && !strcmp(p, "ABBABBABB");
     if (!off || !loop || !both)
@@ -2804,44 +2812,62 @@ static void test_kchain(const char *out, uint32_t *fb)
     song.kchain_kit[3] = 200;
     int kept = song_save(path);
     song_default();
-    kept &= song_load(path) && song.kchain_on && song.kchain_kit[2] == 4 && song.kchain_bars[1] == 1 && song.kchain_kit[3] == NKIT;
-    FILE *f = fopen(path, "wb");
-    kept &= fwrite(&song, SONG_V18A_SIZE, 1, f) == 1, fclose(f);
-    song_default();
-    kept &= song_load(path) && !song.kchain_on && !kchain_len() && song.kchain_bars[5] == 1 && song.kit_used[3] && song.chain_slot[1] == 2;
-    /* the page: R2 + B from the slots to the chain, to the kits; up / down go round the kits there are */
-    song_default(), undo_reset();
+    kept &= song_load(path) && song.song_mode && song.kchain_kit[2] == 4 && song.kchain_bars[1] == 1 && song.kchain_kit[3] == NKIT;
+    for (int part = 0; part < 2; part++) { /* the test builds' saves: eight slots; and before that no kit chain */
+        slot_save(6), kit_save(30), song.kchain_kit[3] = 31, song.my[V_KICK][0].name[0] = 'K', song.slot_comp_with[6][1] = 2;
+        song.magic = 0x48493512u;
+        FILE *f = fopen(path, "wb");
+        write_older_song(f, NFMX, part ? SONG_V18A_SIZE : sizeof song, NKIT), fclose(f);
+        song_default();
+        kept &= song_load(path) && song.kit_used[30] && song.slot_used[6] && !song.slot_used[8] && song.slot_cell[6][V_KICK][ROW_HIT].hits
+                && song.slot_comp_with[6][1] == 2 && song.my[V_KICK][0].name[0] == 'K' && kchain_len() == (part ? 0 : 4) && song.kchain_bars[5] == 1;
+    }
+    song_default(), song_save(path);
+    /* the page: R2 + A adds what the cursor is on; R2 + B opens the pop-up with it in hand */
+    undo_reset();
     song.bpm = 120.f;
-    kit_save(0), kit_save(4), kit_save(11), slot_save(0), slot_save(1);
+    kit_save(0), kit_save(4), kit_save(11), slot_save(0), slot_save(1), slot_save(12);
     ui_set_page(PAGE_SONG);
-    while (!sg_on_kchain())
-        chord(BTN_B);
-    int page = sg_cur == SG_KCHAIN0;
-    press(BTN_UP), page &= song.kchain_kit[0] == 1;
-    press(BTN_UP), page &= song.kchain_kit[0] == 5;
-    press(BTN_DOWN), press(BTN_DOWN), page &= !song.kchain_kit[0];
-    press(BTN_DOWN), page &= song.kchain_kit[0] == 12;
-    press(BTN_A), press(BTN_A), page &= song.kchain_bars[0] == 4;
-    press(BTN_Y), press(BTN_RIGHT), press(BTN_X), page &= song.kchain_kit[1] == 12 && song.kchain_bars[1] == 4;
-    press(BTN_DOWN), press(BTN_A), press(BTN_A), page &= song.kchain_kit[1] == 5 && song.kchain_bars[1] == 1;
-    press(BTN_RIGHT), press(BTN_UP), press(BTN_A);
-    press(BTN_B), page &= song.kchain_on && !song.song_mode && live.cur_kit == 11;
-    press(BTN_LEFT), chord(BTN_A), page &= live.kchain_pos == 1 && live.cur_kit == 4; /* R2 + A: from this one */
-    chord(BTN_Y), page &= !song.kchain_kit[1], chord(BTN_L1); /* undone */
-    page &= song.kchain_kit[1] == 5;
-    for (int i = 0; i < 6; i++)
-        song.chain_slot[i] = (uint8_t)(1 + (i & 1)), song.chain_bars[i] = (uint8_t)(1 << i % 4);
-    song_mode_set(1);
+    sg_cur = 12, chord(BTN_A), chord(BTN_A);
+    int page = chain_len() == 2 && song.chain_slot[1] == 13 && song.chain_bars[1] == 1;
+    sg_cur = 5, chord(BTN_A), page &= chain_len() == 2; /* (an empty one isn't) */
+    sg_cur = SG_KIT0 + 4, chord(BTN_A), page &= kchain_len() == 1 && song.kchain_kit[0] == 5;
+    chord(BTN_L1), page &= !kchain_len(), chord(BTN_R1), page &= kchain_len() == 1;
+    chord(BTN_B), page &= ch_open && ch_q == 1 && ch_hand[1] == 5 && ch_i[1] == 1;
+    press(BTN_A), page &= song.kchain_kit[1] == 5 && ch_i[1] == 2;            /* pasted, and on to the next */
+    press(BTN_UP), page &= song.kchain_kit[2] == 1;                           /* the first there is; then up and down them */
+    press(BTN_UP), page &= song.kchain_kit[2] == 5, press(BTN_UP), page &= song.kchain_kit[2] == 12;
+    press(BTN_UP), page &= song.kchain_kit[2] == 1, press(BTN_DOWN), page &= song.kchain_kit[2] == 12;
+    press(BTN_X), press(BTN_X), page &= song.kchain_bars[2] == 3;             /* its repeats, 1 to 16 and round */
+    press(BTN_Y), press(BTN_Y), press(BTN_Y), page &= song.kchain_bars[2] == CHAIN_REP;
+    press(BTN_LEFT), chord(BTN_Y), page &= kchain_len() == 2 && song.kchain_kit[1] == 12 && song.kchain_bars[1] == CHAIN_REP; /* removed */
+    chord(BTN_L1), page &= kchain_len() == 3;
+    press(BTN_L1), page &= ch_q == 0, press(BTN_A), page &= chain_len() == 3 && song.chain_slot[2] == 13;
+    press(BTN_LEFT), chord(BTN_A), page &= song.song_mode && live.chain_pos == 2 && live.cur_slot == 12;
+    for (int i = 0; i < 20; i++)
+        press(BTN_RIGHT), press(BTN_A);
+    page &= chain_len() <= NCHAIN;
+    press(BTN_B), page &= !ch_open, press(BTN_B), page &= !song.song_mode;
+    sg_cur = SG_PLAY, press(BTN_A), page &= song.song_mode && live.cur_kit == 4;
+    sg_cur = SG_CHAIN, press(BTN_A), page &= ch_open;
+    for (int i = 0; i < 16; i++) {
+        song.chain_slot[i] = (uint8_t)(i < 6 ? 1 + (i & 1) : 0), song.chain_bars[i] = (uint8_t)(1 << i % 4);
+        song.kchain_kit[i] = (uint8_t)(i < 3 ? "\1\5\14"[i] : 0), song.kchain_bars[i] = (uint8_t)(1 + i);
+    }
+    chain_play_from(0), kchain_play_from(1);
+    ch_q = 0, ch_i[0] = 2, ch_hand[0] = 2;
     engine_set_playing(1);
     static float o[2 * RATE / 30];
     for (int i = 0; i < 90; i++)
         engine_render_io(NULL, o, RATE / 30), ui_tick(33), ui_draw(fb);
     snprintf(path, sizeof path, "%s/kchain.ppm", out), write_ppm(path, fb);
+    press(BTN_R1), ui_draw(fb), snprintf(path, sizeof path, "%s/kchain_kits.ppm", out), write_ppm(path, fb);
+    press(BTN_B), sg_cur = 1, ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/song_chain.ppm", out), write_ppm(path, fb);
+    sg_cur = SG_CHAIN, press(BTN_A);
     for (int i = 0; i < 16; i++) /* full */
-        song.kchain_kit[i] = (uint8_t)(17 + i), song.kchain_bars[i] = 8, song.chain_slot[i] = 1, song.chain_bars[i] = 8, song.kit_used[16 + i] = 1;
-    press(BTN_Y);
+        song.kchain_kit[i] = (uint8_t)(17 + i), song.kchain_bars[i] = song.chain_bars[i] = 16, song.chain_slot[i] = 1 + i, song.kit_used[16 + i] = song.slot_used[i] = 1;
     ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/kchain_full.ppm", out), write_ppm(path, fb);
-    press(BTN_B), page &= !song.kchain_on;
+    press(BTN_B);
     engine_set_playing(0);
     printf("kit chain: off nothing %d; round by itself over one pattern %d, beside the chain %d; changes kept, empty ones passed %d; "
            "saved, none in older ones %d; the page %d (want 1: %d)\n", off, loop, both, edits, kept, page,
@@ -2967,18 +2993,20 @@ static void test_own(const char *out, uint32_t *fb)
     song_default(), kept &= song_load(path) && !memcmp(was.my, song.my, sizeof was.my) && song.kit_used[20] && !strcmp(song.kit_name[20], "FAR");
     memset(song.my, 0xff, sizeof song.my), song_save(path), song_default(), kept &= song_load(path) && !my_count(V_SUB);
     song = was;
-    /* the SONG page's rows of kits */
+    /* the SONG page: the slots and the kits one grid, twelve across and four down */
     ui_set_page(PAGE_SONG);
     memset(song.kit_used, 0, sizeof song.kit_used);
-    for (int i = 0; i < 80 && !kit_at(0); i++)
+    sg_cur = 0;
+    for (int i = 0; i < 4; i++)
         press(BTN_RIGHT);
     int rows = kit_at(0);
-    press(BTN_DOWN), rows &= kit_at(8), press(BTN_DOWN), press(BTN_DOWN), rows &= kit_at(24), press(BTN_DOWN), rows &= kit_at(24);
-    press(BTN_UP), rows &= kit_at(16);
+    press(BTN_DOWN), rows &= kit_at(8), press(BTN_DOWN), press(BTN_DOWN), rows &= kit_at(24);
+    press(BTN_LEFT), rows &= sg_cur == NSLOT - 1, press(BTN_DOWN), rows &= sg_cur == SG_CHAIN, press(BTN_UP), rows &= sg_cur == NSLOT - 1;
+    press(BTN_RIGHT), press(BTN_UP), rows &= kit_at(16);
     song = was;
     ui_draw(fb), snprintf(path, sizeof path, "%s/song_more_kits.ppm", out), write_ppm(path, fb);
-    press(BTN_UP), press(BTN_UP), press(BTN_UP), press(BTN_DOWN), rows &= sg_kit_row() == 0;
-    printf("own sounds: kept by name %d, gone round, over, deleted, undone %d, in the save %d; %d kits, a row at a time %d (want 1: %d)\n",
+    press(BTN_UP), press(BTN_UP), press(BTN_UP), rows &= sg_cur == SG_CHAIN, press(BTN_DOWN), rows &= sg_cur == SG_KIT0;
+    printf("own sounds: kept by name %d, gone round, over, deleted, undone %d, in the save %d; %d kits, on one grid with the slots %d (want 1: %d)\n",
            keep, all, kept, NKIT, rows, keep && all && kept && rows);
     song_default(), undo_reset(), ui_set_page(PAGE_PATTERN), ui_synth_full(1);
 }
@@ -3701,7 +3729,7 @@ int main(int argc, char **argv)
     song.sync_mode = SYNC_LEAD;
     snprintf(path, sizeof path, "%s/v7.sav", out);
     sf = fopen(path, "wb");
-    fwrite(&song, SONG_V6_SIZE, 1, sf);
+    write_old_song(sf, NFMX, SONG_V6_SIZE);
     fclose(sf);
     ok = song_load(path);
     int kits = 0;
@@ -3938,12 +3966,16 @@ int main(int argc, char **argv)
             PROGRAM(0xc0, 9);
             int kit = song.param[V_KICK][0] == 9 && live.cur_slot == 2;
             Song was = song;
-            PROGRAM(0xc0, 4, 12, 40, 127); /* running status: an empty slot, an empty kit, not ours */
+            PROGRAM(0xc0, 4, 12, 41, 48, 127); /* running status: an empty slot, an empty kit, an empty slot past H, not ours */
             int none = !memcmp(&was, &song, sizeof song) && live.cur_slot == 2;
             PROGRAM(0xc0, 0, 0xb0, 2, 127, 103, 0, 0xc0, 2); /* A, a CC to A's pattern, then C: in that order */
             int order = song.cell[V_HAT][ROW_HIT].hits == 7 && song.cell[V_HAT][ROW_HIT].steps != 1;
+            slot_save(8), slot_load(0);
+            PROGRAM(0xc0, 40);
+            slot &= live.cur_slot == 8; /* 41: I */
+            slot_clear(8);
 #undef PROGRAM
-            printf("midi program: 3 loads slot C %d, 10 kit 2 %d, empty or past 40 nothing %d, in order with the CCs %d: %d\n",
+            printf("midi program: 3 loads slot C and 41 I %d, 10 kit 2 %d, empty or past 48 nothing %d, in order with the CCs %d: %d\n",
                    slot, kit, none, order, slot && kit && none && order);
             song_default();
             midi_reset();
@@ -4015,15 +4047,11 @@ int main(int argc, char **argv)
             ok &= got[m][0] == want[m][0] && got[m][1] == want[m][1];
         }
         midi_reset();
-        /* on the page: R2+B, LEFT, R2+B lands on the chain's first step from
-         * anywhere; past the chain, the kit chain and WIFI SYNC is MIDI, where A steps it on */
+        /* on the page: down from the last kit is MIDI, where A steps it on */
         song_default();
         ui_set_page(PAGE_SONG);
-        ui_button(BTN_R2, 1), ui_button(BTN_B, 1), ui_button(BTN_B, 0), ui_button(BTN_R2, 0);
-        ui_button(BTN_LEFT, 1), ui_button(BTN_LEFT, 0);
-        ui_button(BTN_R2, 1), ui_button(BTN_B, 1), ui_button(BTN_B, 0), ui_button(BTN_R2, 0);
-        for (int k = 0; k < 2 * NCHAIN + 1; k++)
-            ui_button(BTN_RIGHT, 1), ui_button(BTN_RIGHT, 0);
+        sg_cur = SG_KIT0 + NKIT - 1;
+        ui_button(BTN_DOWN, 1), ui_button(BTN_DOWN, 0);
         ui_button(BTN_A, 1), ui_button(BTN_A, 0);
         int page = song.midi_mode == MIDI_SEND;
         ui_button(BTN_RIGHT, 1), ui_button(BTN_RIGHT, 0);

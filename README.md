@@ -174,24 +174,34 @@ The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN).
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
   X / B change the selected setting (held, they keep going) and Y rolls the dice on it.
-- **SONG** has eight pattern slots (A-H), 32 kits (synth params + mix balance), eight on the screen, a 16-step
-  chain with a kit chain inside it, the MIDI and START settings and the Wi-Fi sync panel.
-  - On MIDI or START (left / right past the two chains, or left from slot A): up / down or A changes it (see
-    [USB: MIDI clock and audio](#usb-midi-clock-and-audio)).
-  - On a pattern slot or kit: A loads, X saves, Y copies a pattern slot and R2+Y clears.
-  - **Up / down on the kits** go to the eight before or after; the four dots by KITS say which eight are shown and which have
-    something in them.
+- **SONG** has sixteen pattern slots (A-P) and 32 kits (synth params + mix balance) side by side, PLAY CHAIN and the chain under
+  them, then the MIDI and START settings and the Wi-Fi sync panel.
+  - The d-pad goes over the patterns and the kits as one grid, round at the sides. Down from the last row is what is under them.
+  - On a pattern or a kit: **A** loads it, **X** saves what plays to it, **R2+Y** clears it and **R2+A adds it to the chain**, at
+    the end. The pattern loaded wears the sound as its ring, and the drums' dots jump as they hit.
   - **Y on a kit names it**: A on NAME opens the keyboard, START is done, and START again saves. The name shows beside KITS and
     on MOTION's MORPH TO, and is kept with the song.
-  - On a chain node: up / down picks the slot, A cycles the bars (1/2/4/8), X pastes,
-    Y copies, R2+Y clears and R2+A plays the song from that node.
-  - **The kit chain** is the ring inside: up to 16 kits in turn, each for its bars, round and round **by itself**, whatever the
-    length of the pattern chain, so three bars of kits over four bars of patterns meet differently each time. The buttons are the
-    pattern chain's: up / down picks the kit (of those saved), A its bars (1/2/4/8), X pastes, Y copies, R2+Y clears and R2+A
-    plays the kits from that node. **B turns it on and off**, apart from song mode, so it also goes round over one pattern in
-    loop mode. A kit comes in on the bar line, as A on it does. The same kit twice running plays on, with what you have
-    changed since; another kit takes the place of changes you haven't saved to one.
-  - B toggles song mode and loop mode. R2+B hops from the slots to the chain, to the kit chain and back.
+  - **PLAY CHAIN** (A on it, or **B** anywhere among the patterns and kits) plays the chain, or goes back to repeating the pattern that is on.
+  - **The chain** is two rings of up to 16 steps: patterns, and kits. Each goes round **by itself**, so three bars of kits over
+    four bars of patterns meet differently each time. With no patterns in it the kits go round over the pattern that is on, and
+    with no kits the sounds stay. The two small rings under the kits show both going round.
+  - **R2+B opens the chain's pop-up** (or A on the small rings), with the pattern or kit the cursor was on ready to paste:
+
+    | In the pop-up | |
+    |---|---|
+    | L1 / R1 | The patterns' ring or the kits' |
+    | Left / right | The step; the **+** is the next free one |
+    | A | Pastes what the line under the ring says, and goes on to the next step |
+    | Up / down | Another of those saved at this step (and the one A pastes from then on) |
+    | X / Y | How many times it plays, a bar each: 1 to 16. Held, they keep going |
+    | R2+Y | Removes the step; those after it move up |
+    | R2+A | Plays from this step |
+    | START | Plays or stops, as everywhere |
+    | B | Closes it |
+
+  - A pattern or kit comes in on the bar line. The same kit twice running plays on, with what you have changed since; another kit
+    takes the place of changes you haven't saved to one.
+  - On MIDI or START: up / down or A changes it (see [USB: MIDI clock and audio](#usb-midi-clock-and-audio)); left / right go on.
 - **PLAY** is for your hands. A lotus lies on its water, four rings of petals round a core, and each drum has the petals
   over its own button, in the order of your thumbs: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT.
   Struck, they open. They go between pools of colour running into each other and the drum's own waveforms, slowly by
@@ -463,7 +473,7 @@ clock times the clock both ways and the link between Bricks.
   any channel: CC 1 morphs into MOTION's kit, CC 2 chooses the voice, 14-24 its params (31, 118, 119, 3, 9 and 80-83 the FM voices' others), 25-30 its level, pan, drive, send, mute and
   solo, 85-90 the tempo and bus, 102-113 its HIT, STUT and GLITCH cells, 114-115 the pattern slot and
   the kit, 116-117 the pop-up's INPUT TO and DEPTH. [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
-- **Program change:** 1-8 load the pattern slots A-H and 9-40 the kits 1-32, on any channel, so a sequencer or a foot
+- **Program change:** 1-8 load the pattern slots A-H, 9-40 the kits 1-32 and 41-48 the pattern slots I-P, on any channel, so a sequencer or a foot
   controller can switch them. (Some gear counts programs from 0: its 0 is 1 here.)
 - **Notes play the voices**, on any channel, by the General MIDI drum map: 35 SUB, 36 KICK, 38 and 40
   SNARE, 37 and 39 PERC, 42, 44 and 46 HAT, at their velocity. A pad controller or a sequencer's drum
