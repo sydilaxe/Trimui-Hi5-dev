@@ -129,6 +129,7 @@ static float spin_;
 static float footx[NV], footy[NV];
 
 void form_foot(int v, float *x, float *y) { *x = footx[v], *y = footy[v]; }
+void form_foot_at(int v, float x, float y) { footx[v] = x, footy[v] = y; }
 
 /* the turns of the beat, on the flower: how much each is on (pw[PF_* - PF_THIN]), and what comes of them */
 #define NTURNS (NPERF - PF_THIN)

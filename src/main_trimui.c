@@ -41,6 +41,7 @@
 #include "hi5midi.h"
 #include "https.h"
 #include "perflog.h"
+#include "sketch.h"
 #include "ringleds.h"
 #include "safefile.h"
 #include "shown.h"
@@ -1038,6 +1039,8 @@ static void *load_samples(void *arg)
     Loader *ld = arg;
     engine_init(rate);
     ld->extra = samples_load_dir(SAMPLE_DIR);
+    if (!sketch_load("sketch.art"))
+        fprintf(stderr, "no sketch.art: PLAY keeps its lotus\n");
     __sync_synchronize();
     ld->done = 1;
     return NULL;
@@ -1064,6 +1067,18 @@ static void update_watch(Uint32 now, Uint32 *next_check, int *tries)
         *next_check = now + 60000;
         update_check_start();
     }
+}
+
+/* what PLAY's sketched flower takes to draw, every ten seconds it is up (beside STAT, which has the whole frame) */
+static void ui_flower_log(void)
+{
+    static uint64_t next;
+    float ms, most;
+    if (now_us() < next)
+        return;
+    next = now_us() + 10000000;
+    if (ui_flower_cost(&ms, &most))
+        perf_log("PLAY", "flower %.1f ms a frame, the most so far %.1f", ms, most);
 }
 
 static void level_save(void)
@@ -1363,6 +1378,7 @@ int main(int argc, char **argv)
         present();
         perf_frame(now_us() - f0);
         perf_tick();
+        ui_flower_log();
         leds_update();
 #ifndef HI5_BRICKPRO
         static int sw_frame;

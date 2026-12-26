@@ -31,6 +31,7 @@
 #include "ui.h"
 #include "ui_int.h"
 #include "form.h"
+#include "sketch.h"
 #include "update.h"
 #include "visual.h"
 
@@ -650,7 +651,7 @@ static int test_multichannel(const char *out)
     const UapRow *ir = ui_input_rows(&nr);
     char v[80];
     ir[4].value(v, sizeof v, ir[4].ud);
-    int rows = nr == 6 && !strcmp(ir[4].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
+    int rows = nr == 7 && !strcmp(ir[4].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
     ir[4].adjust(+1, ir[4].ud);
     ir = ui_input_rows(&nr);
     rows &= uar_page_which(&mcr_page) == MCR_P_STEMS && nr == 7 && !strcmp(ir[0].label, "SUB") && !strcmp(ir[3].label, "PERC") &&
@@ -697,7 +698,7 @@ static int test_multichannel(const char *out)
     rows &= !uar_page_is_open(&mcr_page);
     ir[5].adjust(-1, ir[5].ud);
     ir = ui_input_rows(&nr);
-    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 6 && !strcmp(ir[0].label, "INPUT TO");
+    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 7 && !strcmp(ir[0].label, "INPUT TO");
     ui_set_channels(2, 2);
     song_default();
     printf("multichannel saved: kept %d, a v0.0.12 save loads with them off %d; routing rows %d\n", kept, old, rows);
@@ -820,7 +821,7 @@ static void test_audio_input(const char *out, uint32_t *fb)
     ir[0].adjust(+1, ir[0].ud); /* INPUT TO: OFF -> ALL FM */
     ir[1].adjust(+1, ir[1].ud); /* MODULATES: CARRIER -> MODULATOR */
     ir[2].adjust(+1, ir[2].ud), ir[2].adjust(+1, ir[2].ud); /* DEPTH 40 -> 50 */
-    int routed = nr == 6 && !strcmp(ir[4].label, "ROUTING") && song.in_route == IN_ALL &&
+    int routed = nr == 7 && !strcmp(ir[4].label, "ROUTING") && song.in_route == IN_ALL &&
                  song.in_target == INT_MODULATOR && song.in_depth == 50;
     ir[0].press(ir[0].ud);
     int off = song.in_route == IN_OFF;
@@ -842,6 +843,36 @@ static void test_audio_input(const char *out, uint32_t *fb)
     song_default();
     all_ok &= test_multichannel(out);
     printf("audio input, all: %d\n", all_ok);
+}
+
+/* ---- PLAY's sketched flower: its file whole or not taken, both flowers on the page, the choice kept */
+static void test_flower(const char *out, const char *samples)
+{
+    static uint32_t fb[2][SCREEN_W * SCREEN_H];
+    char path[512], line[160], v[64];
+    int nr, ok, same = 1, kept, off = !sketch_ready() && !sketch_load("/none");
+    snprintf(path, sizeof path, "%s/../sketch.art", samples);
+    if (!sketch_load(path)) {
+        printf("sketch flower: no sketch.art here, the lotus stays %d (want 1: 1)\n", off);
+        return;
+    }
+    const UapRow *row = ui_input_rows(&nr) + nr - 2;
+    song_default(), ui_play_load("4"), ui_set_page(PAGE_PLAY), engine_set_playing(1);
+    static int16_t a[2 * (RATE / 60)];
+    for (int q = 0; q < 2; q++) {
+        for (int i = 0; i < 300; i++)
+            engine_render(a, RATE / 60), ui_tick(16), ui_draw(fb[q]);
+        snprintf(path, sizeof path, "%s/play_%s.ppm", out, q ? "lotus" : "sketch"), write_ppm(path, fb[q]);
+        if (!q)
+            row->value(v, sizeof v, row->ud), ok = !strncmp(v, "SKETCH  ", 8), row->press(row->ud), row->press(row->ud);
+    }
+    for (int i = 60 * SCREEN_W; i < 340 * SCREEN_W && same; i++)
+        same = fb[0][i] == fb[1][i];
+    ui_play_save(line, sizeof line), ui_play_load("4"), row->value(v, sizeof v, row->ud), ok &= !strncmp(v, "SKETCH  ", 8);
+    ui_play_load(line), row->value(v, sizeof v, row->ud), kept = !strcmp(v, "LOTUS") && !strcmp(row->label, "FLOWER");
+    engine_set_playing(0), ui_play_load("4");
+    printf("sketch flower: without its file the lotus %d, with it the sketch %d and the lotus still 1 row away %d, kept %d (want 1: %d)\n", off, ok,
+           !same, kept, off && ok && !same && kept);
 }
 
 /* ---- the FM extras: ALGO, RATIO2, the waveforms, M.DEC, MICRO, CLICK; the ready-made sounds */
@@ -4972,5 +5003,6 @@ int main(int argc, char **argv)
     test_grains();
     test_keep(out, fb);
     test_songs(out, fb);
+    test_flower(out, argc > 2 ? argv[2] : ".");
     return 0;
 }

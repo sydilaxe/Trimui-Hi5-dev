@@ -5,9 +5,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "gfx.h"
 #include "form.h"
+#include "sketch.h"
 
 /* the thumbs' order: the low drums under the left one, the high ones under the right; and three buttons that
  * change the drums being held, or with none held the whole beat (with a mutator each) */
@@ -475,6 +477,8 @@ void play_tick(int ms)
         twice = 0;
 }
 
+int flower; /* PLAY's picture, the device's: FLOWER_* */
+float flower_ms, flower_worst; /* what it takes to draw: about, and the most since it was last set */
 void ui_play_save(char *line, int size)
 {
     int n = snprintf(line, size, "%d", ui_play_level(0));
@@ -482,7 +486,7 @@ void ui_play_save(char *line, int size)
         n += snprintf(line + n, size - n, " %d", i < NTIMB ? form.rank[i] : form.on[i - NTIMB]);
     for (int i = 0; i < NV + NBOND; i++)
         n += snprintf(line + n, size - n, " %d", i < NV ? form.set[i] : form.pair[i - NV]);
-    snprintf(line + n, size - n, " %d", rec_tracks);
+    snprintf(line + n, size - n, " %d %d", rec_tracks, flower);
 }
 
 void ui_play_load(const char *line)
@@ -502,6 +506,7 @@ void ui_play_load(const char *line)
     for (int i = 0; i < NV + NBOND; i++)
         *(i < NV ? &form.set[i] : &form.pair[i - NV]) = strtol(end, &end, 10) > 0;
     rec_tracks = strtol(end, &end, 10) > 0;
+    flower = clampi((int)strtol(end, &end, 10), 0, NFLOWER - 1);
 }
 
 int ui_play_level(int set)
@@ -540,6 +545,28 @@ static void draw_key(int cx, int cy, int btn, uint32_t c, int down, int v)
     }
 }
 
+/* PLAY's picture out of a sketchbook (sketch.c), in the lotus's place: 0 when the lotus is chosen or sketch.art isn't there. All
+ * that draw_play knows of it is this */
+static int draw_sketch(int drums)
+{
+    struct timespec t0, t1;
+    if (flower == FLOWER_LOTUS || !sketch_ready())
+        return 0;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t0);
+    gfx_fill(0, 52, SCREEN_W, 404, C_BG);
+    sketch_draw(page_fb, play_now, flash, vcol, drums, flower == FLOWER_SKETCH);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t1);
+    float ms = (float)(t1.tv_sec - t0.tv_sec) * 1e3f + (float)(t1.tv_nsec - t0.tv_nsec) * 1e-6f;
+    flower_ms += (ms - flower_ms) * 0.05f, flower_worst = fmaxf(ms, flower_worst);
+    for (int v = 0; v < NV; v++) { /* a held drum's line goes to these petals */
+        float x, y;
+        sketch_tip(v, &x, &y), form_foot_at(v, x, y);
+    }
+    if (form.show && (form.show_t += 1.f / 60.f) >= 1.f) /* (form_draw counts it otherwise) */
+        form.show = 0;
+    return 1;
+}
+
 /* the world, and as few words as will do */
 void draw_play(void)
 {
@@ -553,7 +580,8 @@ void draw_play(void)
     form.roll = roll_of(tex, drums);
     form.tail = live.tail;
     int pad = pad_held();
-    form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
+    if (!draw_sketch(drums))
+        form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
     for (int v = 0; v < NV; v++) {
         int id = (live.worn[v] & 255) - 1, left = v == V_SUB || v == V_SNARE, fh = gfx_font_h(FONT_SMALL) / 2;
         draw_key(bx[v], by[v], drum_btn[v], vcol[v], drums >> v & 1, v);
@@ -614,4 +642,10 @@ void draw_play(void)
         form_fuse(tex, 320, 64, 11.f, 0xa886ff), form_fuse(tex, 320, 64, 5.f, 0xa886ff);
     else if (fused && tex_need(tex) <= live.play_level)
         form_fuse(tex, 320, 64, 11.f, 0xa886ff);
+}
+
+int ui_flower_cost(float *ms, float *most)
+{
+    *ms = flower_ms, *most = flower_worst;
+    return page == PAGE_PLAY && flower_ms > 0.f;
 }

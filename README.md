@@ -226,6 +226,10 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
   of its own place, left to right. The buttons are **left** SUB, **B** KICK, **Y** SNARE, **X** PERC, **A** HAT.
   Struck, they open. They go between pools of colour running into each other and the drum's own waveforms, slowly by
   themselves; play or hold a drum and its waveform comes out, let it ring and the colour runs back.
+  - **The flower has two pictures.** With `sketch.art` beside the app it is drawn the way a sketchbook is: what a drum's petals look like
+    follows its sound and its beat, a plain beat has a few plain petals, a busy one brings drawings, paper and paint into some of them, and
+    when you stop it dissolves. **FLOWER** on the audio pop-up (hold MENU) goes between that, the same without its blue line, and the lotus.
+    Without the file there is only the lotus.
   - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
     to a 12 bit memory's steps the longer you hold.
   - **Hold two** and they play into each other: each one's sound bends the other's FM, each one's grains open and shut the
@@ -553,6 +557,7 @@ the settings made once and left, with the path, the hardware's format and the un
 | DEPTH | With every voice in the main mix: how much, 0-100, in steps of 5 |
 | INPUT GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
 | ROUTING | brickio's routing page, the same page as in TrimFX and RadioScan. Left / right step its presets; A opens the page (see [Routing](#routing)). Kept in `routing.txt` (your setup, not the song) |
+| FLOWER | PLAY's picture: SKETCH, SKETCH without its blue line, or LOTUS; beside it, what a frame of it takes to draw. Not shown while a drum has an output of its own |
 | RECORD | What **R2 + START** records: MIX, or MIX + EACH DRUM (see [Recording](#recording)) |
 | MORE | A opens the page with the rows below; B goes back |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |

@@ -91,6 +91,12 @@ Where the code comes from:
   They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) `--play-pairs` (drums held two at a time) or `--play-bonds` (the later secret pairs) or `--play-call` (call and answer) writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.
+- PLAY's other picture is `src/sketch.c`, on when its file is there (`flower`, the device's, in `hi5.sav.play`): each petal is an outline filled with
+  a drawing that bends with it (`filled`), and which ones follows the sound, the beat and the bar (`grow`, `listen`, `conduct`). What it
+  draws with is `dist/HI5/sketch.art`, made outside this repo (`src/sketch_art.h` says what is in it); without the file PLAY has `form.c`'s
+  lotus. One or two drums at a time carry a drawing (`drawn`), the others colour and a few strokes: busier is bolder, not fuller. What sets
+  off the weave and the tearing is in `weaves` and `tears` alone. It has `log.txt` lines (PLAY) and its cost on the pop-up's FLOWER row.
+  It hangs on `draw_sketch` in `src/ui_play.c`, the FLOWER row in `src/ui.c` and the loading in `src/main_trimui.c`, and nothing else needs it.
 - F1 / F2 (`ui_keep`) save the pattern and the sounds to the next open slot and kit. In `kit_keep` PLAY's sound on a drum becomes settings of a kit (`perf_sound` run on the drum's own), with two bytes beside them,
   the timbre's wiring and depth (`Song.wear`, `deep`). `wear_of` has it heard only while MICRO is on, so what the SYNTH page shows can always take it
   off: nothing may be heard that the page can't stop. A new way for a sound to come in clears them (`wear_off`).

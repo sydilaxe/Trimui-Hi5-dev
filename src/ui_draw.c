@@ -1025,8 +1025,10 @@ static void draw_update(void)
     text_c(SCREEN_W / 2, y + h - 40, "A:UPDATE AND RESTART  B:NOT NOW", C_TEXT, FONT_SMALL);
 }
 
+uint32_t *page_fb;
 void ui_draw(uint32_t *fb)
 {
+    page_fb = fb;
     gfx_target(fb);
     gfx_clear(C_BG);
     vis_update();

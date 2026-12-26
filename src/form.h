@@ -56,5 +56,6 @@ void form_sign(int k, float cx, float cy, float size, int deep, uint32_t c);
 void form_fuse(int tex, float cx, float cy, float size, uint32_t c); /* the buttons held together (TX_* bits) */
 void form_show(int k); /* found: the picture turns into it */
 void form_foot(int v, float *x, float *y); /* where a current from it goes in: the edge of its section */
+void form_foot_at(int v, float x, float y); /* another picture's, drawn in its place */
 /* a current from one place to another, drawn with a drum's sound: a button into what it changes */
 void form_wire(float x0, float y0, float x1, float y1, int v, uint32_t c, float light);

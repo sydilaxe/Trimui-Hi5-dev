@@ -85,6 +85,7 @@ void ui_set_audio_popup(void (*toggle)(void), int (*is_open)(void));
  * each FM voice; then INPUT GAIN, ROUTING (brickio's routing page, mcroute.h) and RECORD. Which rows they are
  * follows mcr_per_voice (mcroute.h): hand them over again when it changes */
 const UapRow *ui_input_rows(int *n);
+int ui_flower_cost(float *ms, float *most); /* the sketched flower's, drawn by this thread; 0: it is not up */
 /* the interface's channels each way (0: no input), for the rows' "NOT ON THIS INTERFACE" */
 void ui_set_channels(int in_ch, int out_ch);
 int ui_held(int b); /* a button is down, as the UI has it */
