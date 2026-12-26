@@ -24,7 +24,7 @@ void (*ui_unlock)(void) = nop;
 
 const uint32_t vcol[NV] = {0xff465a, 0xffa028, 0xfae63c, 0x3cdca0, 0x50aaff};
 const char *const row_names[NROW] = {"HIT", "STUT", "GLCH"};
-const char *const page_names[PAGE_COUNT] = {"PATTERN", "MIX", "SYNTH", "FX", "SONG", "PLAY"};
+const char *const page_names[PAGE_COUNT] = {"PLAY", "PATTERN", "MIX", "SYNTH", "FX", "SONG"};
 
 int page;
 int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c;
@@ -284,13 +284,11 @@ void ui_keep(int kit)
     ui_lock();
     hand_begin();
     int i = kit ? kit_keep() : 0;
-    if (!kit) {
-        while (i < NSLOT && song.slot_used[i])
-            i++;
-        if (i < NSLOT)
-            slot_save(i);
-        else
-            i = -1;
+    int turned = 0;
+    if (!kit) { /* (on PLAY the beat as it is turned and rolled) */
+        uint32_t rolls[NV];
+        play_roll_bits(rolls);
+        i = pattern_keep(rolls, &turned);
     }
     changed |= i >= 0;
     hand_end(0, PAGE_SONG, now_ms);
@@ -300,7 +298,7 @@ void ui_keep(int kit)
     else if (kit)
         say("SOUNDS SAVED TO KIT %d", i + 1);
     else
-        say("PATTERN SAVED TO %c", 'A' + i);
+        say(turned ? "THE BEAT AS YOU HEAR IT SAVED TO PATTERN %c" : "PATTERN SAVED TO %c", 'A' + i);
 }
 
 static void adjust_param(int v, int p, int dir, int repeats)
@@ -1116,7 +1114,7 @@ static void action(int b, int repeats)
         int on = song.wear[syn_v] || song.deep[syn_v];
         wear_off(syn_v), changed = 1;
         engine_audition(syn_v);
-        say(on ? "%s: PLAY'S TIMBRE IS OFF   R2+L1:UNDO" : "%s HAS NO TIMBRE FROM PLAY", voice_names[syn_v]);
+        say(on ? "%s: PLAY'S SOUND IS OFF   R2+L1:UNDO" : "%s HAS NOTHING FROM PLAY", voice_names[syn_v]);
         return;
     }
     if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2] && b == BTN_Y) { /* the whole drum at random */

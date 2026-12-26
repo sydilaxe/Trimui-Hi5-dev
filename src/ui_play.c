@@ -21,6 +21,26 @@ static const struct { int tex, twice, pf; } turns[] = {
     {1 << TX_BEND | 1 << TX_HOLLOW, 0, PF_GAPS}, {1 << TX_BEND, 1, PF_HALF},
     {1 << TX_BEND | 1 << TX_DUST | 1 << TX_HOLLOW, 0, PF_GATHER}, {1 << TX_HOLLOW, 1, PF_TOLL}};
 #define NTURN ((int)(sizeof turns / sizeof *turns))
+/* The three buttons in sets, SELECT goes through them: one held does one thing, with no other button to it. The first set is
+ * bender's. An effect is on the drums held, or with none on all of them; a turn is always the whole beat's */
+enum { PAD_TEX, PAD_TAIL, PAD_TURN };
+#define NSET 6
+static const struct { const char *name; signed char kind, id; } pads[NSET][NBEND] = {
+    {{"BEND", PAD_TEX, TX_BEND}, {"DUST", PAD_TEX, TX_DUST}, {"HOLLOW", PAD_TEX, TX_HOLLOW}},
+    {{"ECHO", PAD_TAIL, TAIL_ECHO}, {"CLOUD", PAD_TAIL, TAIL_CLOUD}, {"BACK", PAD_TAIL, TAIL_BACK}},
+    {{"APART", PAD_TURN, PF_APART}, {"RUSH", PAD_TURN, PF_RUSH}, {"ANSWER", PAD_TURN, PF_ANSWER}},
+    {{"BARE", PAD_TURN, PF_THIN}, {"FALL", PAD_TURN, PF_FALL}, {"PAIRS", PAD_TURN, PF_PAIRS}},
+    {{"GAPS", PAD_TURN, PF_GAPS}, {"HALF", PAD_TURN, PF_HALF}, {"CLOSE", PAD_TURN, PF_GATHER}},
+    {{"TOLL", PAD_TURN, PF_TOLL}, {"ALONE", PAD_TURN, PF_ALONE}, {"SPILL", PAD_TURN, PF_SPILL}}};
+static int pad_set, stick_pad = -1; /* the set; the one the right stick points at */
+static uint32_t set_at;             /* when SELECT went down: held, it is the plain drums instead */
+static int set_was;
+static int pad_need(int set, int i)
+{
+    int id = pads[set][i].id;
+    return pads[set][i].kind == PAD_TAIL ? tail_need(id) : pads[set][i].kind == PAD_TURN ? perf_need(id) : 1;
+}
+static int set_open(int set) { return live.play_level >= pad_need(set, 0) || live.play_level >= pad_need(set, 1) || live.play_level >= pad_need(set, 2); }
 /* ... and to one drum's roll, held with it: BEND a ball let fall, DUST in threes, HOLLOW between the beats */
 enum { ROLL_PLAIN, ROLL_FALL, ROLL_THREES, ROLL_BETWEEN };
 static const struct { int tex, roll, need; } rolls[] = {
@@ -44,10 +64,19 @@ int play_held(void) /* a bit for each drum held */
     return on;
 }
 
+static int pad_held(void) /* the one of the set that is on, the last one pressed: 0 to 2, or -1; BEND's set is textures() */
+{
+    int is = play_on() && pad_set ? stick_pad : -1;
+    for (int i = 0; i < NBEND && play_on() && pad_set && !held[BTN_R2]; i++)
+        if (held[bender[i].btn] && live.play_level >= pad_need(pad_set, i) && (is < 0 || !held[bender[is].btn] || bend_at[i] >= bend_at[is]))
+            is = i;
+    return is >= 0 && live.play_level >= pad_need(pad_set, is) ? is : -1;
+}
+
 int textures(void)
 {
-    int on = play_on() ? stick_tex : 0;
-    for (int i = 0; i < NBEND && play_on() && !held[BTN_R2]; i++)
+    int on = play_on() && !pad_set ? stick_tex : 0;
+    for (int i = 0; i < NBEND && !pad_set && play_on() && !held[BTN_R2]; i++)
         on |= held[bender[i].btn] << bender[i].tex;
     return on;
 }
@@ -76,6 +105,11 @@ void perf_set(void)
         on |= 1 << turn;
     for (int i = 0; i < NBEND && !drums && turn < 0; i++)
         on |= (tex >> bender[i].tex & 1) << bender[i].mut;
+    int pad = pad_held();
+    live.pad = pad_set;
+    live.tail = pad >= 0 && pads[pad_set][pad].kind == PAD_TAIL ? pads[pad_set][pad].id : 0;
+    if (pad >= 0 && pads[pad_set][pad].kind == PAD_TURN)
+        on |= 1 << pads[pad_set][pad].id;
     live.tex_drums = drums;
     live.perf = on;
 }
@@ -85,20 +119,17 @@ static void play_opened(int shape) /* what is found is seen, not named */
     live.play_level = form.level;
     changed = 1;
     form_show(shape);
-    for (int i = 0; i < NTURN; i++) /* a level opens a turn of the beat now and then: which buttons, held together or twice */
-        if (perf_need(turns[i].pf) == form.level) {
-            char keys[24] = "";
-            for (int k = 0; k < NBEND; k++)
-                if (turns[i].tex >> bender[k].tex & 1)
-                    snprintf(keys + strlen(keys), sizeof keys - strlen(keys), "%s%s", keys[0] ? " + " : "", bender[k].name);
-            say(turns[i].twice ? "NEW: PRESS %s TWICE AND HOLD" : "NEW: HOLD %s", keys);
-        }
+    char s[80] = ""; /* a level opens a pad or two now and then, or another roll */
+    for (int k = 1; k < NSET; k++)
+        for (int i = 0; i < NBEND; i++)
+            if (pad_need(k, i) == form.level)
+                snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? ", " : "NEW ON SELECT: ", pads[k][i].name);
     for (int i = 0; i < 3; i++)
         for (int k = 0; k < NBEND; k++)
             if (rolls[i].need == form.level && rolls[i].tex == 1 << bender[k].tex)
-                say("NEW: HOLD A DRUM + %s", bender[k].name);
-    if (form.level == perf_need(PF_ALONE))
-        say("NEW: HOLD TWO DRUMS + HOLLOW");
+                snprintf(s + strlen(s), sizeof s - strlen(s), "%sHOLD A DRUM + %s", s[0] ? "   " : "NEW: ", bender[k].name);
+    if (s[0])
+        say("%s", s);
 }
 
 /* the drums the hands hold here: not MIDI's, as a note whose end is lost would keep L1 / R1 from the pages */
@@ -295,6 +326,7 @@ void ui_sticks_play(float lx, float ly, float rx, float ry)
         play_strike(to, 1.f);
     float d = sqrtf(rx * rx + ry * ry), c = 0.38f * d; /* each reaches 67 degrees either side: 45 of them shared */
     stick_tex = d < 0.5f ? 0 : (rx < -c) << TX_HOLLOW | (rx > c) << TX_DUST | (ry < -c) << TX_BEND | (ry > c) << TX_SPARK;
+    stick_pad = d < 0.5f ? -1 : fabsf(rx) > fabsf(ry) ? (rx > 0.f ? 1 : 2) : ry < 0.f ? 0 : -1;
     perf_set();
     ui_unlock();
 }
@@ -312,9 +344,16 @@ void play_button(int b, int repeats)
         if (b == bender[i].btn) { /* twice within 400 ms */
             twice = bend_at[i] && now_ms + 1 - bend_at[i] < 400 ? 1 << bender[i].tex : 0;
             bend_at[i] = now_ms + 1;
+            if (live.play_level < pad_need(pad_set, i))
+                say("%s OPENS AT LEVEL %d", pads[pad_set][i].name, pad_need(pad_set, i));
         }
-    if (b == BTN_SELECT && form_found())
-        form.plain ^= 1, say(form.plain ? "THE PLAIN DRUMS" : "YOUR TIMBRES");
+    if (b == BTN_SELECT) { /* the next set that has anything open */
+        set_was = pad_set, set_at = now_ms + 1;
+        do
+            pad_set = (pad_set + 1) % NSET;
+        while (!set_open(pad_set));
+        twice = 0;
+    }
 }
 
 /* held: after a moment it rolls, sixteenths and from the second beat 32nds, and the longer the further it goes from a
@@ -328,6 +367,16 @@ static int roll_hits(int roll, int next, int early) /* whether it strikes on thi
     case ROLL_THREES: return next % 3 == 0;
     case ROLL_BETWEEN: return next % 4 == 2;
     default: return !early || next % 2 == 0;
+    }
+}
+/* the rolls the hands hold, as they fall in this bar: a bit for each 32nd (F1: pattern_keep) */
+void play_roll_bits(uint32_t bits[NV])
+{
+    int drums = play_held(), bar = live.step & ~15, roll = roll_of(textures(), drums);
+    for (int v = 0; v < NV; v++) {
+        bits[v] = 0;
+        for (int q = 0; q < 32 && drums >> v & 1 && hold_open(v) > 0.f; q++)
+            bits[v] |= (uint32_t)roll_hits(roll, bar * 2 + q, hold_ms[v] < 1200) << q;
     }
 }
 static void play_rolls(int ms)
@@ -370,7 +419,7 @@ void play_tick(int ms)
             live.bond = live.bond_turn = 0;
             call_end();
             memset(play_note, 0, sizeof play_note);
-            stick_drum = -1, stick_tex = 0;
+            stick_drum = -1, stick_tex = 0, stick_pad = -1, set_at = 0;
             perf_set();
         }
         play_was_on = 0;
@@ -379,6 +428,13 @@ void play_tick(int ms)
     if (!play_was_on)
         memset(play_note, 0, sizeof play_note); /* a note whose end never came */
     play_was_on = 1;
+    if (!held[BTN_SELECT])
+        set_at = 0;
+    else if (set_at && now_ms + 1 - set_at > 600) { /* SELECT held */
+        set_at = 0, pad_set = set_was;
+        if (form_found())
+            form.plain ^= 1, say(form.plain ? "THE PLAIN DRUMS" : "YOUR TIMBRES");
+    }
     play_now += ms * song.bpm / 15000.0;
     if (live.playing) { /* drawn towards the step that sounds */
         double d = live.step + 0.5 - play_now;
@@ -432,7 +488,7 @@ void ui_play_load(const char *line)
     int level = (int)strtol(line, &end, 10);
     if (end == line)
         return;
-    form_new(clampi(level, 1, 99)), live.play_level = form.level;
+    form_new(clampi(level, 1, 99)), live.play_level = form.level, pad_set = 0;
     for (int i = 0; i < NTIMB + NV; i++) {
         int x = (int)strtol(end, &end, 10); /* 0 past the end of the line */
         if (i < NTIMB)
@@ -492,6 +548,8 @@ void draw_play(void)
     for (int i = PF_THIN; i < NPERF; i++)
         form.turn = live.perf >> i & 1 ? i : form.turn;
     form.roll = roll_of(tex, drums);
+    form.tail = live.tail;
+    int pad = pad_held();
     form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
     for (int v = 0; v < NV; v++) {
         int x = FORM_X(v), id = (live.worn[v] & 255) - 1;
@@ -505,13 +563,21 @@ void draw_play(void)
         text_c(x, 383, voice_names[v], id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
     }
     for (int i = 0; i < NBEND; i++) {
-        int x = 182 + i * 150, down = tex >> bender[i].tex & 1;
+        int x = 182 + i * 150, down = pad_set ? pad == i : tex >> bender[i].tex & 1, open_ = form.level >= pad_need(pad_set, i);
         for (int v = 0; v < NV && down; v++) /* into the drums it changes */
-            if (!drums || drums >> v & 1)
+            if (!drums || drums >> v & 1 || pads[pad_set][i].kind == PAD_TURN)
                 form_wire(x - 32, 417, FORM_X(v), 402, v, gfx_mix(0xa886ff, vcol[v], 0.4f), drums ? 1.f : 0.6f);
-        draw_key(x - 32, 432, bender[i].btn, down ? C_ACCENT : gfx_mix(C_DIM, C_ACCENT, 0.45f), down, -1);
-        gfx_text(x - 10, 432 - gfx_font_h(FONT_SMALL) / 2, bender[i].name, down ? C_TEXT : C_DIM, FONT_SMALL);
+        draw_key(x - 32, 432, bender[i].btn, down ? C_ACCENT : open_ ? gfx_mix(C_DIM, C_ACCENT, 0.45f) : C_LINE, down, -1);
+        char name[16];
+        if (open_)
+            snprintf(name, sizeof name, "%s", pads[pad_set][i].name);
+        else
+            snprintf(name, sizeof name, "LEVEL %d", pad_need(pad_set, i));
+        gfx_text(x - 10, 432 - gfx_font_h(FONT_SMALL) / 2, name, down ? C_TEXT : open_ ? C_DIM : C_LINE, FONT_SMALL);
     }
+    text_c(592, 420, "SELECT", C_DIM, FONT_SMALL);
+    for (int i = 0; i < NSET; i++) /* the sets, the one that is on */
+        gfx_disc(567 + i * 10, 446, i == pad_set ? 3.5f : 2.f, i == pad_set ? C_ACCENT : set_open(i) ? C_DIM : C_LINE);
     char s[48];
     snprintf(s, sizeof s, "LEVEL %d", form.level);
     gfx_text(10, 56, s, C_DIM, FONT_SMALL);

@@ -27,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # the pages, shown together after the introduction
 PAGES = [
+    ("play", "PLAY: the lotus"),
     ("pattern", "PATTERN: the HIT, STUT and GLCH cells of the five voices"),
     ("mix", "MIX: levels, pans, drive and reverb"),
     ("synth_simple", "SYNTH: the eight settings of a voice"),
@@ -34,15 +35,14 @@ PAGES = [
     ("song_chain", "SONG: patterns, kits, the chain playing, MIDI and sync"),
     ("kchain", "SONG: the chain's pop-up, patterns and kits"),
     ("songs", "SONG: the songs kept by name"),
-    ("play", "PLAY: the lotus"),
 ]
 # screens shown under a section (by its heading's anchor), each with its caption
 SECTION_SHOTS = {
     "controls": [("steps", "The SEQUENCER pop-up (B + START): a voice as steps"),
                  ("rate", "Its RATE row: how fast the drum goes"),
                  ("comp", "Its COMP row: SNARE's hits moved out of KICK's way"),
-                 ("play_fall", "PLAY, BEND + DUST: a rhythm falling from drum to drum"),
-                 ("play_two", "PLAY, DUST twice: two drums at a time"),
+                 ("pad_echo", "PLAY, ECHO held: the second set of pads"),
+                 ("pad_rush", "PLAY, RUSH: the bar hurries to its end"),
                  ("filter", "The filter sweep, L2 held")],
     "the-fm-voices": [("synth", "SYNTH with every setting (R2 + Y)"),
                       ("synth_more", "Further down: waveforms, grains, SNAP, FM.BY and SCAN")],

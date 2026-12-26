@@ -122,6 +122,7 @@ int play_on(void);
 int play_held(void);  /* a bit for each drum held */
 int play_hands(void); /* those the hands hold */
 int textures(void);
+void play_roll_bits(uint32_t bits[NV]);
 void perf_set(void);
 void play_choose(int b);
 void play_button(int b, int repeats);

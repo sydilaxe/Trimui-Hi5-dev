@@ -1891,9 +1891,9 @@ static void test_play(const char *out)
     ui_sticks_play(0.f, -1.f, 0.f, 0.f), ui_midi_note(0, 36, 0), ui_midi_note(0, 42, 0);
     tex &= live.tex_drums == 1 << V_SNARE && !live.perf;
     ui_sticks_play(0.f, 0.f, 0.f, 0.f);
-    press(BTN_SELECT), ui_tick(16);
+    ui_button(BTN_SELECT, 1), ui_tick(16), ui_tick(700), ui_button(BTN_SELECT, 0), ui_tick(16);
     int keep = !live.worn[V_HAT];
-    press(BTN_SELECT), ui_tick(16);
+    ui_button(BTN_SELECT, 1), ui_tick(16), ui_tick(700), ui_button(BTN_SELECT, 0), ui_tick(16);
     keep &= live.worn[V_HAT] != 0;
     press(BTN_R1), ui_tick(16);
     keep &= !live.perf && !live.worn[V_HAT] && !live.journey[V_HAT];
@@ -3366,6 +3366,134 @@ static void test_turns(const char *out, uint32_t *fb)
            does && locked && gone && sane);
 }
 
+/* PLAY's pads in sets (SELECT): each does its own thing with one button, from its level; let go, the song, its settings and
+ * the sound are as they were; F1 keeps the beat as it was heard and F2 the effect, and only then is it there */
+static void pad_hits(uint32_t on[NV], int bars, float *left, uint32_t *fb) /* the 32nds a bar's hits fall on, the last bar's */
+{
+    static float o[2 * 64];
+    uint32_t was[NV];
+    float top = 0.f;
+    int from = (live.step & ~15) + 16, to = from + bars * 16;
+    for (int v = 0; v < NV; v++)
+        was[v] = live.trig_count[v];
+    for (int f = 0; live.step < to; f++) {
+        if (!(live.step & 15) && live.step >= from)
+            for (int v = 0; v < NV && engine_position() - live.step < 0.02; v++)
+                on[v] = 0;
+        engine_render_io(NULL, o, 64);
+        for (int k = 0; k < 128; k++)
+            top = fmaxf(top, fabsf(o[k]));
+        for (int v = 0; v < NV; v++) {
+            if (live.trig_count[v] != was[v] && live.step >= from && live.step < to)
+                on[v] |= 1u << ((int)floor(engine_position() * 2.0 + 0.4) & 31);
+            was[v] = live.trig_count[v], form.grow[v] = 0.f;
+        }
+        if (f % 11 == 0)
+            ui_tick(16);
+        if (fb && f % 45 == 0)
+            ui_draw(fb);
+    }
+    *left = top;
+}
+static void pad_song(int set, int level)
+{
+    char line[8];
+    engine_set_playing(0), song_default(), song.bpm = 120.f, undo_reset(), snprintf(line, sizeof line, "%d", level);
+    for (int v = 0; v < NV; v++) /* (a stutter is hits of its own) */
+        song.cell[v][ROW_STUT].on = song.cell[v][ROW_GLITCH].on = 0;
+    ui_play_load(line), ui_set_page(PAGE_PLAY), ui_tick(16);
+    for (int i = 0; i < set; i++)
+        press(BTN_SELECT), ui_tick(16);
+}
+static void test_pads(const char *out, uint32_t *fb)
+{
+    static const int btn[3] = {BTN_UP, BTN_RIGHT, BTN_X};
+    static const struct { signed char set, i, level, tail, pf; const char *shot; } T[] = {
+        {1, 0, 1, TAIL_ECHO, -1, "pad_echo"}, {1, 1, 3, TAIL_CLOUD, -1, "pad_cloud"}, {1, 2, 6, TAIL_BACK, -1, "pad_back"},
+        {2, 0, 4, 0, PF_APART, "pad_apart"}, {2, 1, 8, 0, PF_RUSH, "pad_rush"}, {2, 2, 10, 0, PF_ANSWER, "pad_answer"},
+        {3, 0, 2, 0, PF_THIN, NULL}, {3, 1, 3, 0, PF_FALL, NULL}, {3, 2, 4, 0, PF_PAIRS, NULL}, {4, 0, 5, 0, PF_GAPS, NULL},
+        {4, 1, 6, 0, PF_HALF, NULL}, {4, 2, 7, 0, PF_GATHER, NULL}, {5, 0, 9, 0, PF_TOLL, NULL}, {5, 2, 13, 0, PF_SPILL, NULL}};
+    static Song was, all;
+    static float a[2 * RATE], b[2 * RATE];
+    char p[512];
+    int one = 1, early = 1, back = 1, print = 1, kits = 1, loud = 1, quiet = 1;
+    float left;
+    for (unsigned n = 0; n < sizeof T / sizeof *T; n++) {
+        uint32_t plain[NV], on[NV], kept[NV];
+        /* sets with nothing open are passed over, so the one it is in is asked for by going round at the top level */
+        if (T[n].level > 1) {
+            pad_song(T[n].set, 20), live.play_level = form.level = T[n].level - 1;
+            ui_button(btn[T[n].i], 1), ui_tick(16);
+            early &= !live.tail && !live.perf, ui_button(btn[T[n].i], 0), ui_tick(16);
+        }
+        pad_song(T[n].set, 20), live.play_level = form.level = T[n].level, was = song;
+        engine_set_playing(1), engine_set_position(0.5), pad_hits(plain, T[n].pf == PF_SPILL ? 2 : 1, &left, NULL), engine_set_position(0.5);
+        ui_button(btn[T[n].i], 1), ui_tick(16);
+        one &= live.tail == T[n].tail && live.perf == (T[n].pf < 0 ? 0 : 1 << T[n].pf);
+        pad_hits(on, T[n].pf == PF_SPILL ? 2 : 1, &left, T[n].shot ? fb : NULL), loud &= left > 0.05f && left < 1.01f;
+        if (T[n].shot)
+            snprintf(p, sizeof p, "%s/%s.ppm", out, T[n].shot), write_ppm(p, fb);
+        one &= T[n].tail ? !memcmp(plain, on, sizeof on) : memcmp(plain, on, sizeof on) != 0;
+        back &= !memcmp(&was, &song, sizeof song);
+        if (T[n].pf >= 0) { /* printed in the bar it is in, then loaded a page away: the same bar */
+            pad_hits(on, 1, &left, NULL);
+            engine_set_position(live.step - 1 + 0.5); /* (still in the bar just heard) */
+            ui_keep(0);
+            print &= song.slot_used[0] && !strncmp(toast, "THE BEAT AS", 11);
+            all = song, memcpy(&all.slot_cell, &was.slot_cell, sizeof was.slot_cell), memcpy(all.slot_used, was.slot_used, sizeof was.slot_used);
+            memcpy(all.slot_st, was.slot_st, sizeof was.slot_st), memcpy(all.slot_rate, was.slot_rate, sizeof was.slot_rate);
+            print &= !memcmp(all.cell, was.cell, sizeof was.cell) && !memcmp(&all.st, &was.st, sizeof was.st) && !memcmp(all.rate, was.rate, sizeof was.rate);
+            int bar = live.step & ~15;
+            ui_button(btn[T[n].i], 0), ui_tick(16), ui_set_page(PAGE_PATTERN), ui_tick(16);
+            slot_load(0), engine_set_position(bar - 32);
+            pad_hits(kept, 2, &left, NULL); /* (the second of the two is the bar that was heard) */
+            int same = 1;
+            for (int v = 0; v < NV; v++) /* RUSH falls between the 32nds: the nearest */
+                same &= kept[v] == on[v] || (T[n].pf == PF_RUSH && __builtin_popcount(kept[v]) == __builtin_popcount(on[v]));
+            if (!same) {
+                printf("  printed, pad %u:", n);
+                for (int v = 0; v < NV; v++)
+                    printf(" %08x/%08x", kept[v], on[v]);
+                printf("\n");
+            }
+            print &= same;
+        }
+        else {
+            ui_keep(1);
+            kits &= song.kit_used[0] && song.kit_deep[0][V_KICK] == T[n].tail << 4 && !song.deep[V_KICK] && !memcmp(was.param, song.param, sizeof was.param);
+            ui_button(btn[T[n].i], 0), ui_tick(16);
+            back &= !live.tail && !live.perf;
+            /* let go: two seconds on it is the sound of a drum that never had it */
+            engine_set_playing(0), engine_render_io(NULL, b, RATE), engine_render_io(NULL, b, RATE), engine_render_io(NULL, b, RATE);
+            for (int k = 0; k < 2 * RATE; k++)
+                quiet &= fabsf(b[k]) < 1e-3f;
+            engine_trigger(V_SNARE, 1.f), engine_render_io(NULL, a, RATE);
+            /* the kit has it, on any page, SYNTH says so, and A + X takes it off */
+            ui_set_page(PAGE_SYNTH), kit_load(0), engine_render_io(NULL, b, RATE), engine_trigger(V_SNARE, 1.f), engine_render_io(NULL, b, RATE);
+            kits &= tail_now(V_SNARE) == T[n].tail && rms_diff(a, b, RATE) > 1e-3;
+            snprintf(p, sizeof p, "%s/pads.sav", out);
+            kits &= song_save(p), song.kit_deep[0][V_KICK] = 0, kits &= song_load(p) && song.kit_deep[0][V_KICK] == T[n].tail << 4, remove(p);
+            ui_draw(fb);
+            if (n == 0)
+                ui_tick(4000), ui_draw(fb), snprintf(p, sizeof p, "%s/synth_echo.ppm", out), write_ppm(p, fb);
+            while (syn_v != V_SNARE)
+                press(BTN_RIGHT);
+            hold(BTN_A, BTN_X), kits &= !tail_now(V_SNARE);
+        }
+    }
+    /* on the drum held alone; that drum's roll goes into the pattern */
+    pad_song(1, 6), engine_set_playing(1), ui_button(BTN_Y, 1), ui_button(BTN_UP, 1);
+    uint32_t on[NV];
+    pad_hits(on, 1, &left, NULL), ui_keep(1), ui_keep(0);
+    kits &= song.kit_deep[0][V_SNARE] >> 4 == TAIL_ECHO && !(song.kit_deep[0][V_KICK] >> 4);
+    print &= __builtin_popcount(song.slot_st[0].mask[V_SNARE][ROW_HIT]) >= 16 && __builtin_popcount(song.slot_st[0].mask[V_KICK][ROW_HIT]) < 16;
+    ui_button(BTN_Y, 0), ui_button(BTN_UP, 0), ui_tick(16), engine_set_playing(0);
+    ui_play_load("1"), song_default(), undo_reset(), ui_set_page(PAGE_PATTERN);
+    printf("play pads: one button each %d, not before its level %d, heard and in range %d; nothing left in the song %d or ringing %d; "
+           "F1 keeps the beat as heard %d, F2 the effect, taken off again %d (want 1: %d)\n",
+           one, early, loud, back, quiet, print, kits, one && early && loud && back && quiet && print && kits);
+}
+
 /* RECORD on MIX + EACH DRUM: the sound is the one without the lanes, to the bit (made beside it in a process of its own),
  * and the six files are the lanes, each a mono file from the mix's first frame to its last; the row, and that it is kept */
 static void test_tracks(const char *out)
@@ -3483,7 +3611,7 @@ static void test_undo(const char *out)
     static const int keys[] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y, BTN_SELECT, BTN_L1, BTN_R1};
     for (int run = 0; run < 60; run++) {
         song_default(), undo_reset();
-        ui_set_page(run % PAGE_PLAY), ui_synth_full(run & 1);
+        ui_set_page(PAGE_PATTERN + run % 5), ui_synth_full(run & 1);
         int n = 0;
         was[0] = song;
         for (int i = 0; i < 400 && n < 32; i++) {
@@ -3647,6 +3775,8 @@ int main(int argc, char **argv)
     if (argc > 2)
         samples_load_dir(argv[2]);
     ui_init();
+    printf("first page: PLAY %d (want 1)\n", ui_page() == PAGE_PLAY);
+    ui_set_page(PAGE_PATTERN); /* (where the session starts) */
     if (argc > 3 && !strcmp(argv[3], "--play-demo")) {
         play_demo(out);
         return 0;
@@ -3665,7 +3795,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX, the kit chain alone */
         static uint32_t scr[SCREEN_W * SCREEN_H];
-        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_grains(), test_keep(out, scr), test_songs(out, scr);
+        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_pads(out, scr), test_grains(), test_keep(out, scr), test_songs(out, scr);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -4838,6 +4968,7 @@ int main(int argc, char **argv)
     test_comp(out, fb);
     test_remix(out, fb);
     test_kchain(out, fb);
+    test_pads(out, fb);
     test_grains();
     test_keep(out, fb);
     test_songs(out, fb);
