@@ -27,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # the pages, shown together after the introduction
 PAGES = [
+    ("play", "PLAY: the lotus"),
     ("pattern", "PATTERN: the HIT, STUT and GLCH cells of the five voices"),
     ("mix", "MIX: levels, pans, drive and reverb"),
     ("synth_simple", "SYNTH: the eight settings of a voice"),
@@ -34,7 +35,6 @@ PAGES = [
     ("song_chain", "SONG: patterns, kits, the chain playing, MIDI and sync"),
     ("kchain", "SONG: the chain's pop-up, patterns and kits"),
     ("songs", "SONG: the songs kept by name"),
-    ("play", "PLAY: the lotus"),
 ]
 # screens shown under a section (by its heading's anchor), each with its caption
 SECTION_SHOTS = {

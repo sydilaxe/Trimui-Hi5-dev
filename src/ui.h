@@ -12,7 +12,7 @@ enum {
     BTN_COUNT
 };
 
-enum { PAGE_PATTERN, PAGE_MIX, PAGE_SYNTH, PAGE_FX, PAGE_SONG, PAGE_PLAY, PAGE_COUNT };
+enum { PAGE_PLAY, PAGE_PATTERN, PAGE_MIX, PAGE_SYNTH, PAGE_FX, PAGE_SONG, PAGE_COUNT }; /* the first is the one it opens on */
 int ui_play_level(int set); /* the PLAY page's level, for the platform to keep; set (over 0) puts it back */
 /* the level and the timbres found, a line of numbers for the platform to keep; a line with the level alone loads too */
 void ui_play_save(char *line, int size);

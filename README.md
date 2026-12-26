@@ -120,7 +120,7 @@ These work on every page:
 When a new version is out, a prompt covers the page: A updates and restarts, B (or MENU) says
 not now. The sequencer keeps playing, and the rest of the buttons wait until it closes.
 
-The pages are PATTERN, MIX, SYNTH, FX, SONG and PLAY (one L1 back from PATTERN). The footer of each page shows its own keys.
+The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R1 go round them. The footer of each page shows its own keys.
 
 - **PATTERN** shows a 5 × 3 grid of cells. Each voice has a HIT, STUT and GLCH cell.
   Use the d-pad to select a cell, A to toggle it, B for fewer hits, Y to re-permute the

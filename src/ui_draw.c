@@ -114,6 +114,7 @@ static void draw_header(void)
 static void draw_footer(void)
 {
     static const char *const hints[PAGE_COUNT] = {
+        "TAP A DRUM  HOLD:ROLL +L1/R1:TIMBRE  F1/F2:SAVE THE BEAT/SOUNDS",
         "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP B+START:STEPS",
         "<>:VOICE ^v:ADJUST A:NEXT ROW Y:MUTE X:SOLO",
 #ifdef HI5_BRICKPRO
@@ -123,7 +124,6 @@ static void draw_footer(void)
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
-        "TAP A DRUM  HOLD:ROLL +L1/R1:TIMBRE  F1/F2:SAVE THE BEAT/SOUNDS",
     };
     const char *hint = hints[page];
     if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2])

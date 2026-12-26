@@ -24,7 +24,7 @@ void (*ui_unlock)(void) = nop;
 
 const uint32_t vcol[NV] = {0xff465a, 0xffa028, 0xfae63c, 0x3cdca0, 0x50aaff};
 const char *const row_names[NROW] = {"HIT", "STUT", "GLCH"};
-const char *const page_names[PAGE_COUNT] = {"PATTERN", "MIX", "SYNTH", "FX", "SONG", "PLAY"};
+const char *const page_names[PAGE_COUNT] = {"PLAY", "PATTERN", "MIX", "SYNTH", "FX", "SONG"};
 
 int page;
 int pat_v, pat_r, mix_v, mix_p, syn_v, syn_p, fx_r, fx_c;

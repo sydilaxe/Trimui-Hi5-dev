@@ -3611,7 +3611,7 @@ static void test_undo(const char *out)
     static const int keys[] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT, BTN_A, BTN_B, BTN_X, BTN_Y, BTN_SELECT, BTN_L1, BTN_R1};
     for (int run = 0; run < 60; run++) {
         song_default(), undo_reset();
-        ui_set_page(run % PAGE_PLAY), ui_synth_full(run & 1);
+        ui_set_page(PAGE_PATTERN + run % 5), ui_synth_full(run & 1);
         int n = 0;
         was[0] = song;
         for (int i = 0; i < 400 && n < 32; i++) {
@@ -3775,6 +3775,8 @@ int main(int argc, char **argv)
     if (argc > 2)
         samples_load_dir(argv[2]);
     ui_init();
+    printf("first page: PLAY %d (want 1)\n", ui_page() == PAGE_PLAY);
+    ui_set_page(PAGE_PATTERN); /* (where the session starts) */
     if (argc > 3 && !strcmp(argv[3], "--play-demo")) {
         play_demo(out);
         return 0;
