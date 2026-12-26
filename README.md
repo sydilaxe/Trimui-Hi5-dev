@@ -223,7 +223,7 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
     takes the place of changes you haven't saved to one.
   - On MIDI or START: up / down or A changes it (see [USB: MIDI clock and audio](#usb-midi-clock-and-audio)); left / right go on.
 - **PLAY** is for your hands. A lotus lies on its water, four rings of petals round a core, and each drum has the petals
-  over its own button, in the order of your thumbs: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT.
+  of its own place, left to right. The buttons are **left** SUB, **B** KICK, **Y** SNARE, **X** PERC, **A** HAT.
   Struck, they open. They go between pools of colour running into each other and the drum's own waveforms, slowly by
   themselves; play or hold a drum and its waveform comes out, let it ring and the colour runs back.
   - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
@@ -231,10 +231,10 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
   - **Hold two** and they play into each other: each one's sound bends the other's FM, each one's grains open and shut the
     other's and set off its own, deeper the longer you hold. A current runs between them, and they take on each other's
     shape and colour. With three or more, each plays into the next one round.
-  - **Up, right and X are three pads. Hold one, and that is all it takes.** **SELECT** goes on to the next three; the names are on
+  - **Up, right and down are three pads. Hold one, and that is all it takes.** **SELECT** goes on to the next three; the names are on
     the screen, and a pad not open yet says at which level it will be. The dots under SELECT are the sets.
 
-    | Pads | Up | Right | X |
+    | Pads | Up | Right | Down |
     |---|---|---|---|
     | Tone | **BEND** a tone that warps while the note stays put | **DUST** grains | **HOLLOW** a ring modulated shell |
     | Effects | **ECHO** again a dotted 8th apart, darker and more folded each time | **CLOUD** (level 3) grains of what was just played, scattered after it | **BACK** (6) each beat backwards in the next one, swelling into it |

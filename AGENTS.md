@@ -49,7 +49,7 @@ Where the code comes from:
   not `cell_hit`, which is the row as set (what the other drum hears). It is worked out each time and never written to the pattern.
 - REMIX (`engine_remix`, `remix_time`, `remix_step`; L3, L2 + START, CC 68) is played as it goes, like FILL, and has numbers of its own
   (`remix_seed`), so off the sound is what it was. Its ways have plain names, no genre's.
-- PLAY's pads (`pads`, `pad_held` in `src/ui_play.c`): Up, Right and X in sets, SELECT the next one. One button held does one thing: a new
+- PLAY's pads (`pads`, `pad_held` in `src/ui_play.c`): Up, Right and Down in sets, SELECT the next one. One button held does one thing: a new
   effect or turn gets a pad, never a combination of buttons. The effects (`TAIL_*`, `tail_tick`) are each drum's own, cost nothing while off, use
   numbers of their own (`tail_rand`) and die away once let go. They are in the song only in the upper half of `Song.deep`, put there by `kit_keep`.
   F1 (`pattern_keep`) works a turned beat out with the same `lane_plays` that plays it and sets it out as steps: a new turn has to come out of
