@@ -135,6 +135,7 @@ void form_foot(int v, float *x, float *y) { *x = footx[v], *y = footy[v]; }
 #define PW(k) pw[(k) - PF_THIN]
 static float pw[NTURNS], thin, tight = 1.f, rest[NV], rolling[4], bell[NV];
 static int hands; /* the drums held */
+static float tl[NV][NTAIL], bar_; /* PLAY's effects on each; how far the bar is, 0..1 */
 
 static float hash(int a, int b)
 {
@@ -268,6 +269,7 @@ static void petal(int v, int ring, int side, int above, float open, float t, flo
     w *= (1.f + 0.55f * PW(PF_HALF) + 0.45f * PW(PF_ALONE) * (1.f - rest[v])) * (1.f - 0.55f * rest[v]) * (0.35f + 0.65f * bare);
     len *= 1.f - 0.40f * rest[v];
     float a = side * ring_[ring].off, sway = fx[v][TX_BEND] * 0.16f * sinf(t * PI / 8.f + ring), turnd = above ? -1.f : 1.f;
+    a += 0.45f * PW(PF_APART) * sinf(2.f * PI * t / apart_len[v] + ring * 1.3f); /* each turning in a time of its own */
     a += tear[v] * 0.10f * hash(ring * 2 + side, (int)(t * 2.f));
     for (int i = 0; i < NP; i++) {
         float r = 1.f + ((ring ? 0.45f : 0.65f) + 0.55f * bold[v]) * (shape_[v][i] - 1.f), q = 0.55f + (qalong[i] - 0.55f) * r, h = qside[i] * r;
@@ -285,7 +287,9 @@ static void petal(int v, int ring, int side, int above, float open, float t, flo
         at += (sqrtf(fmaxf(0.f, at)) - at) * 0.75f * PW(PF_HALF); /* opened out into a wide bowl */
         at *= tight;
         /* falling from drum to drum: all of it one whirl */
-        at_(fmaxf(0.02f, at), facing(v, above) + turnd * (a + w * h + sway * q) + 1.25f * PW(PF_FALL) * at * at, &x[i], &y[i]);
+        float wind = 1.25f * PW(PF_FALL) * at * at + 1.9f * PW(PF_RUSH) * bar_ * bar_ * at; /* RUSH: wound up as the bar runs out */
+        wind -= 1.1f * tl[v][TAIL_BACK] * (1.f - at) * at; /* BACK: curled in, against the others */
+        at_(fmaxf(0.02f, at), facing(v, above) + turnd * (a + w * h + sway * q) + wind, &x[i], &y[i]);
     }
 }
 
@@ -391,7 +395,7 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
     float t = (float)fmod(now, 6400.0);
     uint32_t hue[NV];
     float wove[NV];
-    spin_ = t * PI / 32.f;
+    spin_ = t * PI / 32.f, bar_ = fmodf(t, 16.f) / 16.f;
     if (form.show && (form.show_t += 1.f / 60.f) >= 1.f)
         form.show = 0;
     int show = form.show;
@@ -421,6 +425,10 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
         tear[v] = rows[v][ROW_GLITCH], echo[v] = rows[v][ROW_STUT];
         for (int i = 0; i < NTEX; i++)
             fx[v][i] += ((tex[v] >> i & 1) - fx[v][i]) * 0.14f, any |= tex[v] >> i & 1;
+        for (int i = 1; i < NTAIL; i++) {
+            int is = form.tail == i && (!held || down);
+            tl[v][i] += ((float)is - tl[v][i]) * 0.08f, any |= is;
+        }
         turn[v] += ((float)any - turn[v]) * 0.07f;
         if (was[v] != form.on[v]) /* a timbre taken on */
             was[v] = form.on[v], bloom[v] = form.on[v] ? 1.f : 0.f;
@@ -561,9 +569,24 @@ void form_draw(double now, const float flash[NV], const float rows[NV][NROW], co
                     int m = (i + 1) % NP;
                     if (ring && i > NP / 3 && i < NP - NP / 3 - 1) /* its root is under the next ring */
                         continue;
-                    if (fx[v][TX_DUST] > 0.3f && ((i + (int)(t * 2.f)) & 3) < 2) /* DUST: in grains, moving along */
+                    if (fmaxf(fx[v][TX_DUST], tl[v][TAIL_CLOUD]) > 0.3f && ((i + (int)(t * 2.f)) & 3) < 2) /* DUST: in grains, moving along */
                         continue;
                     glow_line(x[i], y[i], x[m], y[m], gfx_mix(c, heart, 0.20f + 0.5f * s), 0.16f + 0.48f * light);
+                }
+                for (int e = 0; !ring && e < 3 && tl[v][TAIL_ECHO] > 0.05f; e++) { /* ECHO: the petal again and again, going out from it */
+                    float z = fmodf(t / 12.f + e / 3.f, 1.f);
+                    in_by(x, y, 0.55f - 0.95f * z, ix, iy);
+                    for (int i = 0; i < NP; i++) {
+                        int m = (i + 1) % NP;
+                        if (iy[i] > TOP && iy[m] > TOP && iy[i] < LOW && iy[m] < LOW)
+                            glow_line(ix[i], iy[i], ix[m], iy[m], gfx_mix(c, heart, 0.5f), 0.75f * tl[v][TAIL_ECHO] * dim * sinf(PI * z));
+                    }
+                }
+                for (int e = 0; !ring && e < 26 && tl[v][TAIL_CLOUD] > 0.05f; e++) { /* CLOUD: specks of it drift off over the water */
+                    float z = fmodf(t / 20.f + 0.5f + 0.5f * hash(e, v), 1.f), sx, sy;
+                    at_(0.25f + 0.85f * z, facing(v, above) + 0.42f * hash(e + 40, v) * (0.6f + z), &sx, &sy);
+                    if (sy > TOP + 3.f && sy < LOW - 3.f)
+                        gfx_disc((int)sx, (int)sy, (1.2f + 1.4f * s) * sinf(PI * z) * tl[v][TAIL_CLOUD] + 0.4f, gfx_mix(c, heart, 0.7f));
                 }
                 for (int e = 1; !ring && e <= 2 && down && rolling[3] > 0.1f; e++) { /* between the beats: the same petal, beside itself */
                     float off = (e & 1 ? 1.f : -1.f) * 26.f * rolling[3] * (0.5f + 0.5f * s);

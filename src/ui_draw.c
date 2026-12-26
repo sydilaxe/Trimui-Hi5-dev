@@ -114,6 +114,7 @@ static void draw_header(void)
 static void draw_footer(void)
 {
     static const char *const hints[PAGE_COUNT] = {
+        "TAP A DRUM  HOLD:ROLL +L1/R1:TIMBRE  F1/F2:SAVE THE BEAT/SOUNDS",
         "A:ON/OFF B:FEWER Y:EUCLID X:ROTATE R2+X:TAP B+START:STEPS",
         "<>:VOICE ^v:ADJUST A:NEXT ROW Y:MUTE X:SOLO",
 #ifdef HI5_BRICKPRO
@@ -123,13 +124,20 @@ static void draw_footer(void)
 #endif
         "DPAD:SELECT B:- X:+ Y:DICE R2+DPAD:PLAY HOLD MENU:AUDIO",
         "", /* song page: depends on the cursor */
-        "TAP A DRUM  HOLD:ROLL +L1/R1:TIMBRE  F2:SAVE AS A KIT",
     };
     const char *hint = hints[page];
     if (page == PAGE_SYNTH && held[BTN_A] && !held[BTN_R2])
-        hint = "A+  Y:ROLL IT ALL  X:PLAY'S TIMBRE OFF  START:SAVE  SELECT:DEL";
+        hint = "A+  Y:ROLL IT ALL  X:PLAY'S SOUND OFF  START:SAVE  SELECT:DEL";
+    if (page == PAGE_SYNTH && !held[BTN_A] && !held[BTN_R2] && syn_view != SYN_MOTION && (tail_now(syn_v) || wear_now(syn_v))) {
+        static char s[72]; /* what no setting shows says how it is taken off */
+        if (tail_now(syn_v))
+            snprintf(s, sizeof s, "%s HAS PLAY'S %s   HOLD A + X:TAKE IT OFF", voice_names[syn_v], tail_names[tail_now(syn_v)]);
+        else
+            snprintf(s, sizeof s, "%s HAS A TIMBRE FROM PLAY   HOLD A + X:TAKE IT OFF", voice_names[syn_v]);
+        hint = s;
+    }
     if (page == PAGE_PLAY && held[BTN_R2])
-        hint = "R2+  A:CALL AND ANSWER    WITHOUT R2  SELECT:THE PLAIN DRUMS";
+        hint = "R2+  A:CALL AND ANSWER    WITHOUT R2  HOLD SELECT:THE PLAIN DRUMS";
     if (page == PAGE_PLAY && live.call_on)
         hint = "LISTEN, THEN PLAY IT BACK   R2+A:BACK TO THE BEAT";
     if (page == PAGE_PATTERN && song.st.seq[pat_v])
@@ -641,6 +649,9 @@ static void draw_synth(void)
     for (int v = 0; v < NV; v++)
         if (wear_now(v))
             form_sign(wear_now(v) & 15, v * 128 + 112.f, BODY_Y + 11.f, 6.f, wear_now(v) >> 8, vcol[v]);
+    for (int v = 0; v < NV; v++) /* an effect of PLAY's kept with it: as many rings as its number */
+        for (int i = 0; i < tail_now(v); i++)
+            gfx_ring(v * 128 + 15, BODY_Y + 11, 3.f + 2.5f * i, 1.2f, vcol[v]);
     if (syn_view != SYN_ALL) {
         if (syn_view == SYN_MOTION)
             draw_motion();

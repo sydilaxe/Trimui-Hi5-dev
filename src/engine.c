@@ -1216,6 +1216,12 @@ static void perf_sound(int v, int worn, int *P, int *X)
             X[FX_MDEC] += 35, P[P_FEEDBK] += 10;
         if (on & 1 << PF_PAIRS)
             X[FX_CLICK] += 50;
+        if (on & 1 << PF_APART) /* each on its own way: another ratio in the core each bar */
+            P[P_RATIO] += (pf_age[PF_APART] / 16 + v) % 4;
+        if (on & 1 << PF_ANSWER)
+            X[FX_CLICK] += 35, P[P_INDEX] += v > V_KICK ? 18 : 0;
+        if (on & 1 << PF_RUSH) /* tighter and brighter as it hurries */
+            P[P_INDEX] += 2 * (live.step & 15);
     }
     int thin = pf_age[PF_THIN] < 48 ? pf_age[PF_THIN] : 48;
     if (on & 1 << PF_THIN) /* the fewer they are, the longer they ring */
@@ -1224,6 +1230,8 @@ static void perf_sound(int v, int worn, int *P, int *X)
         P[P_DECAY] = P[P_DECAY] * 3 / 4;
     if (on & 1 << PF_HALF)
         P[P_DECAY] += 18;
+    if (on & 1 << PF_RUSH)
+        P[P_DECAY] -= live.step & 15;
     if (on & 1 << PF_GATHER) { /* tighter as it closes */
         int tight = 16 / gather_len(pf_age[PF_GATHER] > 0 ? pf_age[PF_GATHER] - 1 : 0); /* 1, 2, 4, 8 */
         P[P_DECAY] -= 3 * tight;
@@ -1455,7 +1463,7 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     if (!worn)
         worn = wear_of(v, there ? song.kit_wear[song.morph_to - 1][v] : song.wear[v], P, X);
     if (!o->journey)
-        o->journey = there ? song.kit_deep[song.morph_to - 1][v] : song.deep[v];
+        o->journey = (there ? song.kit_deep[song.morph_to - 1][v] : song.deep[v]) & 15;
     int weave = worn & 255;
     if (weave != o->weave)
         memset(weave_buf[v], 0, sizeof weave_buf[v]), o->weave = weave;
@@ -2097,6 +2105,105 @@ static float body_tick(void)
     return softclip(y) * body.env * body.gate * t[id].level;
 }
 
+/* PLAY's effects (TAIL_*), each drum's own: nothing at all while it is off, and gone within a second and a half once let go */
+const char *const tail_names[NTAIL] = {"OFF", "ECHO", "CLOUD", "BACK"};
+int tail_need(int tail)
+{
+    static const unsigned char need[NTAIL] = {0, 1, 3, 6};
+    return need[tail];
+}
+int tail_now(int v) { return song.deep[v] >> 4; }
+#define TAIL_N (1 << 17)
+#define NCLOUD 6
+static float tail_buf[NV][TAIL_N];
+static uint32_t beat_n, tail_rnd = 0x1b56c4e9u; /* (numbers of its own, so the drums' stay as they were) */
+static struct {
+    int id, want, seen, cd;
+    uint32_t w, n, from, k; /* written up to; how many since it came on; BACK: the beat's start, and how far in */
+    float wet, lp;
+    struct { float at, step, z, dz; } g[NCLOUD];
+} tails[NV];
+static float tail_rand(void)
+{
+    tail_rnd ^= tail_rnd << 13, tail_rnd ^= tail_rnd >> 17, tail_rnd ^= tail_rnd << 5;
+    return (tail_rnd >> 8) * (1.f / 16777216.f);
+}
+static inline float tail_read(int v, uint32_t back) /* nothing from before it came on */
+{
+    return back > tails[v].n || back >= TAIL_N ? 0.f : tail_buf[v][(tails[v].w - back) & (TAIL_N - 1)];
+}
+static float tail_tick(int v, float y)
+{
+    static const float much[NV] = {0.45f, 0.6f, 1.f, 1.f, 1.f}; /* the low end keeps its room */
+    if (!tails[v].id) {
+        if (!tails[v].want)
+            return y;
+        tails[v].id = tails[v].want, tails[v].seen = (int)beat_n - 1, tails[v].cd = 0, tails[v].n = tails[v].k = 0, tails[v].wet = tails[v].lp = 0.f;
+        memset(tails[v].g, 0, sizeof tails[v].g);
+    }
+    int id = tails[v].id, on = tails[v].want == id;
+    float *b = tail_buf[v], out = y;
+    tails[v].wet += ((float)on - tails[v].wet) * ((on || tails[v].want) ? 0.002f : id == TAIL_ECHO ? 0.0001f : 0.0004f);
+    if (!on && tails[v].wet < 1e-3f) {
+        tails[v].id = 0;
+        return y;
+    }
+    float wet = tails[v].wet * much[v], in = on ? y : 0.f;
+    tails[v].w++, tails[v].n += tails[v].n < TAIL_N;
+    if (id == TAIL_ECHO) {
+        float r = tail_read(v, (uint32_t)fminf(3.f * sps, TAIL_N - 2.f));
+        tails[v].lp += (r - tails[v].lp) * 0.4f;
+        r = sinf(3.6f * tails[v].lp) * (0.66f / 3.6f);
+        b[tails[v].w & (TAIL_N - 1)] = in + r;
+        out = y + wet * r;
+    }
+    else if (id == TAIL_CLOUD) {
+        b[tails[v].w & (TAIL_N - 1)] = in;
+        if (--tails[v].cd <= 0) {
+            tails[v].cd = (int)(sps * (0.12f + 0.3f * tail_rand()));
+            for (int i = 0; i < NCLOUD; i++)
+                if (tails[v].g[i].dz <= 0.f) {
+                    static const float speed[4] = {1.f, 0.5f, 1.f, 2.f};
+                    float len = sr * (0.025f + 0.065f * tail_rand());
+                    tails[v].g[i].step = speed[(int)(tail_rand() * 3.999f)];
+                    tails[v].g[i].at = 2.f * len + 8.f + fminf(3.5f * sps, 0.8f * TAIL_N) * tail_rand();
+                    tails[v].g[i].z = 0.f, tails[v].g[i].dz = 1.f / len;
+                    break;
+                }
+        }
+        float sum = 0.f;
+        for (int i = 0; i < NCLOUD; i++) {
+            if (tails[v].g[i].dz <= 0.f)
+                continue;
+            float z = tails[v].g[i].z, e = 4.f * z * (1.f - z);
+            sum += e * e * tail_read(v, (uint32_t)tails[v].g[i].at);
+            tails[v].g[i].at += 1.f - tails[v].g[i].step;
+            if ((tails[v].g[i].z += tails[v].g[i].dz) >= 1.f)
+                tails[v].g[i].dz = 0.f;
+        }
+        out = y * (1.f - 0.3f * wet) + 1.1f * wet * sum;
+    }
+    else {
+        uint32_t beat = (uint32_t)fminf(4.f * sps, TAIL_N / 2 - 2.f), ramp = (uint32_t)(0.004f * sr);
+        b[tails[v].w & (TAIL_N - 1)] = in;
+        if (tails[v].seen != (int)beat_n || tails[v].k >= beat + beat / 8)
+            tails[v].seen = (int)beat_n, tails[v].k = 0;
+        uint32_t k = tails[v].k++;
+        float e = k >= beat ? 0.f : fminf(1.f, (float)(k < beat - k ? k : beat - k) / ramp);
+        out = y * (1.f - 0.65f * wet) + 1.1f * wet * e * tail_read(v, 2 * k + 1);
+    }
+    return out;
+}
+/* which each drum is to have: the hands', or the one kept with its sound (past half way of MORPH, the kit's) */
+static void tail_look(void)
+{
+    for (int v = 0; v < NV; v++) {
+        int there = mv_morph[v] >= 0.5f && kit_there();
+        int kept = (there ? song.kit_deep[song.morph_to - 1][v] : song.deep[v]) >> 4;
+        tails[v].want = live.tail && (!live.tex_drums || live.tex_drums >> v & 1) ? live.tail : kept < NTAIL ? kept : 0;
+    }
+}
+
 /* a drum on the way in: a valve driven a little off its centre, then a 12 bit memory read at 24 and at 12 kHz */
 static inline float journey_tick(Voice *o, float y)
 {
@@ -2253,7 +2360,9 @@ int kit_keep(void)
         if (w)
             song.wear[v] = (uint8_t)((w & 15) | clampi(w >> 8, 1, 3) << 4);
         if (live.journey[v])
-            song.deep[v] = (uint8_t)live.journey[v];
+            song.deep[v] = (uint8_t)((song.deep[v] & 0xf0) | live.journey[v]);
+        if (live.tail)
+            song.deep[v] = (uint8_t)((song.deep[v] & 15) | live.tail << 4);
     }
     memset(song.kit_name[i], 0, sizeof song.kit_name[i]);
     kit_save(i);
@@ -2430,6 +2539,8 @@ static void perf_ages(void)
     for (int i = 0; i < NPERF + NTEX; i++)
         pf_age[i] = live.perf >> i & 1 ? pf_age[i] + 1 : 0;
 }
+const unsigned char apart_len[NV] = {16, 16, 12, 10, 7};
+static int rush_at(int t) { return t * (67 + t * 125 / 192) / 192; } /* a twelfth of the bar, 0..192, to the place in it: a third as fast at first, then hurrying */
 static int perf_step(int s, int j)
 {
     static const int limp[] = {3, 5, 2, 7}; /* 17 steps: it never sits still against the bar */
@@ -2451,6 +2562,11 @@ static int perf_step(int s, int j)
         int t = (s & 31) * 12 + j;
         return t & 1 ? -1 : (s & ~31) * 12 + t / 2;
     }
+    if (pf_age[PF_RUSH]) { /* the 16th it has come to since the last look (sub_at), if any */
+        static const signed char before[12] = {-3, 0, 0, 0, 3, 0, 4, 0, 6, 8, 0, 0};
+        int t = (s & 15) * 12 + j, was = rush_at(t ? t + (j ? before[j] - j : -3) : 0) / 12, is = rush_at(t) / 12;
+        return !t || is > was ? (s & ~15) * 12 + is * 12 : -1;
+    }
     return at * 12 + j;
 }
 
@@ -2470,7 +2586,8 @@ static int perf_lane(int v, int s)
 int perf_need(int pf)
 {
     static const unsigned char need[NPERF] = {[PF_THIN] = 2, [PF_FALL] = 3, [PF_PAIRS] = 4, [PF_GAPS] = 5,
-                                              [PF_HALF] = 6, [PF_GATHER] = 7, [PF_TOLL] = 9, [PF_ALONE] = 11};
+                                              [PF_HALF] = 6, [PF_GATHER] = 7, [PF_TOLL] = 9, [PF_ALONE] = 11,
+                                              [PF_APART] = 4, [PF_RUSH] = 8, [PF_ANSWER] = 10, [PF_SPILL] = 13};
     return need[pf];
 }
 
@@ -2478,7 +2595,9 @@ int perf_rests(int pf, int s)
 {
     static const unsigned char two[] = {1 << V_KICK | 1 << V_HAT, 1 << V_SUB | 1 << V_SNARE, 1 << V_KICK | 1 << V_PERC,
                                         1 << V_SNARE | 1 << V_HAT, 1 << V_SUB | 1 << V_PERC};
-    int all = (1 << NV) - 1;
+    int all = (1 << NV) - 1, low = 1 << V_SUB | 1 << V_KICK;
+    if (pf == PF_ANSWER)
+        return s & 8 ? low : all & ~low;
     return pf == PF_PAIRS ? all & ~two[s / 16 % 5] : pf == PF_ALONE && live.tex_drums ? all & ~live.tex_drums : 0;
 }
 
@@ -2496,8 +2615,11 @@ static int first_since(int u, int t, int from)
 /* what strips the beat back: the drum's flags as they are left */
 static int perf_strip(int v, int u, int s, int j, int t, int flags)
 {
-    if ((perf_rests(PF_PAIRS, s) >> v & 1 && pf_age[PF_PAIRS]) || (pf_age[PF_ALONE] && perf_rests(PF_ALONE, s) >> v & 1))
+    if ((perf_rests(PF_PAIRS, s) >> v & 1 && pf_age[PF_PAIRS]) || (pf_age[PF_ALONE] && perf_rests(PF_ALONE, s) >> v & 1) ||
+        (pf_age[PF_ANSWER] && perf_rests(PF_ANSWER, s) >> v & 1))
         return 0;
+    if (pf_age[PF_ANSWER] && flags & TRIG_HIT && s & 16 && (s & 15) >= 12) /* every other answer stutters at its end */
+        flags |= TRIG_STUT;
     if (pf_age[PF_PAIRS])
         flags &= TRIG_HIT;
     if (pf_age[PF_THIN] && flags) { /* the hits between the beats first, bar by bar, down to its bones */
@@ -2643,14 +2765,23 @@ static int remix_step(int rx, int v, int u, int s, int t, int flags, float *vel)
 }
 
 /* what the drums play at step s, j twelfths into it. Between the 16ths only a lane at a rate of its own has steps */
-static void fire_lanes(int s, int j)
+/* one drum's: its flags, how hard and the step's locks. all is perf_step's place, rx the remix or -1. print: to be kept as a
+ * pattern (pattern_keep), so without what comes and goes: FILL, a call, and the steps' CHANCE, which stays with them */
+static int lane_plays(int v, int s, int j, int all, int rx, int print, float *hard, const StepLock **locks)
 {
-    int all = perf_step(s, j); /* s and j, unless a PLAY pad is on */
-    int rx = live.remix_to > 0 && s >= live.remix_from && s < live.remix_to ? live.remix_style : -1;
-    for (int v = 0; v < NV; v++) {
-        int flags, src, u = perf_lane(v, s), t = all;
+    int flags, src, u = perf_lane(v, s), t = all, fill = live.fill && !print;
+    const StepLock *lk = NULL;
+    float vel = 1.f;
+    {
         if (rx >= 0)
             t = remix_time(rx, v, t), u = rx == RX_TRADE ? remix_pair[u] : u;
+        if (pf_age[PF_APART] && t >= 0)
+            t = (s & ~15) * 12 + s % apart_len[v] * 12 + j;
+        if (pf_age[PF_ANSWER] && s & 8 && (v == V_SNARE || v == V_PERC)) { /* what was asked, half a bar ago */
+            int w = v == V_SNARE ? V_KICK : V_SUB;
+            if (song.cell[w][ROW_HIT].on && song.cell[w][ROW_HIT].hits)
+                u = w, t -= 96;
+        }
         if (pf_age[PF_FALL] && t >= 0) /* from one drum to the next, two steps later each */
             t -= 24 * v;
         int at = lane_at(u, t);
@@ -2658,16 +2789,14 @@ static void fire_lanes(int s, int j)
             at = lane_hit(u, at) ? -1 : lane_at(u, t - 24);
         }
         if (j && at < 0)
-            continue;
+            return 0;
         flags = lane_flags(u, at, &src);
-        const StepLock *lk = NULL;
-        float vel = 1.f;
         if (song.st.seq[u] && flags & TRIG_HIT) { /* TrimUI: the step's locks */
             lk = &song.st.lock[u][cell_step_bit(u, ROW_HIT, src)];
-            if (!live.fill && ((lk->cond && !cond_ok(u, src, lk->cond)) || (lk->skip && step_chance() < lk->skip))) {
+            if (!fill && ((lk->cond && !cond_ok(u, src, lk->cond)) || (!print && lk->skip && step_chance() < lk->skip))) {
                 int k = s - live.call_at;
-                if (j || !live.call_on || k < 0 || k > 15 || !(live.call_mask[k] >> v & 1))
-                    continue;
+                if (print || j || !live.call_on || k < 0 || k > 15 || !(live.call_mask[k] >> v & 1))
+                    return 0;
             }
             if (lk->roll)
                 flags = lk->roll == LOCK_OFF ? flags & ~TRIG_STUT : flags | TRIG_STUT;
@@ -2680,16 +2809,29 @@ static void fire_lanes(int s, int j)
                 vel = 0.5f + 0.025f * (pf_age[PF_SPILL] < 16 ? pf_age[PF_SPILL] : 16);
         }
         flags = perf_strip(v, u, s, j, t, flags);
-        if (live.fill && !j && fill_step(v, u, s, t, &flags))
+        if (fill && !j && fill_step(v, u, s, t, &flags))
             vel = 0.55f;
         if (rx >= 0 && !j)
             flags = remix_step(rx, v, u, s, t, flags, &vel);
-        if (live.call_on) { /* call and answer: the beat goes on, further back */
+        if (live.call_on && !print) { /* call and answer: the beat goes on, further back */
             vel *= 0.3f;
             int k = s - live.call_at;
             if (!j && k >= 0 && k < 16 && live.call_mask[k] >> v & 1)
                 flags = TRIG_HIT | (live.call_stut[k] >> v & 1 ? TRIG_STUT : 0), vel = 1.f, lk = NULL;
         }
+    }
+    *hard = vel, *locks = lk;
+    return flags;
+}
+
+static void fire_lanes(int s, int j)
+{
+    int all = perf_step(s, j); /* s and j, unless a PLAY pad is on */
+    int rx = live.remix_to > 0 && s >= live.remix_from && s < live.remix_to ? live.remix_style : -1;
+    for (int v = 0; v < NV; v++) {
+        const StepLock *lk;
+        float vel;
+        int flags = lane_plays(v, s, j, all, rx, 0, &vel, &lk);
         if (flags) {
             live.pin_vel[v] = 0.f; /* the roll's hit and the beat's are one */
             voice_trigger(v, flags, vel, 0, lk);
@@ -2697,9 +2839,88 @@ static void fire_lanes(int s, int j)
     }
 }
 
+#define PRINT_T 384 /* two bars in twelfths */
+int pattern_keep(const uint32_t roll[NV], int *turned)
+{
+    static struct { uint8_t f[NV][PRINT_T]; StepLock k[NV][PRINT_T]; } h; /* (under the lock) */
+    static StepLanes st;
+    const int rhythm = 1 << PF_TRADE | 1 << PF_LIMP | 1 << PF_MIRROR | 1 << PF_SPILL | (((1 << NPERF) - 1) & ~((1 << PF_THIN) - 1));
+    int i = 0, slot = live.cur_slot, age[NPERF], at = live.step & 15, base = live.step & (live.perf >> PF_HALF & 1 ? ~31 : ~15);
+    *turned = (live.perf & rhythm) != 0;
+    for (int v = 0; v < NV; v++)
+        *turned |= roll[v] != 0;
+    while (i < NSLOT && song.slot_used[i])
+        i++;
+    if (i == NSLOT)
+        return -1;
+    if (!*turned) {
+        slot_save(i);
+        return i;
+    }
+    Cell cell[NV][NROW];
+    int8_t rate[NV];
+    uint8_t comp[NV];
+    memcpy(cell, song.cell, sizeof cell), memcpy(rate, song.rate, sizeof rate), memcpy(comp, song.comp, sizeof comp), st = song.st;
+    memset(&h, 0, sizeof h), memcpy(age, pf_age, sizeof age);
+    for (int k = 0; k < 32; k++) { /* two bars of it, as it stands now: what goes on changing is held where it is */
+        for (int p = 0; p < NPERF; p++) {
+            int there = p == PF_LIMP || p == PF_GATHER ? age[p] + (k & 15) - at : age[p];
+            pf_age[p] = live.perf >> p & 1 ? there < 1 ? 1 : there : 0;
+        }
+        for (int n = -1; n < NSUB; n++) {
+            int j = n < 0 ? 0 : sub_at[n], all = perf_step(base + k, j);
+            for (int v = 0; v < NV; v++) {
+                const StepLock *lk;
+                float vel;
+                int f = lane_plays(v, base + k, j, all, -1, 1, &vel, &lk);
+                if (!f)
+                    continue;
+                StepLock *to = &h.k[v][k * 12 + j];
+                h.f[v][k * 12 + j] = (uint8_t)f;
+                if (lk)
+                    *to = *lk;
+                to->cond = 0, to->drop = (uint8_t)clampi((int)lrintf(100.f - 100.f * vel), 0, 90);
+            }
+        }
+    }
+    memcpy(pf_age, age, sizeof age);
+    for (int v = 0; v < NV; v++) {
+        int mask = 0, apart = live.perf >> PF_APART & 1 && !roll[v] ? apart_len[v] : 32;
+        for (int q = 0; q < 64; q++)
+            if (roll[v] >> (q & 31) & 1 && !h.f[v][q * 6])
+                h.f[v][q * 6] = TRIG_HIT, h.k[v][q * 6].drop = 20;
+        for (int t = 0; t < PRINT_T; t++)
+            if (h.f[v][t])
+                mask |= t % 12 ? t % 8 ? 2 : 1 : 4;
+        /* 16ths: two bars of them, or once round for a drum with a length of its own; else a bar in triplets or 32nds */
+        int trip = mask == 1, fine = mask & 2 || (mask & 1 && mask & 4), n = trip ? 24 : fine ? 32 : apart, each = trip ? 8 : fine ? 6 : 12;
+        for (int t = 0; fine && t < PRINT_T && !trip; t++) /* (triplets with their beats are triplets still) */
+            if (h.f[v][t] && t % 8)
+                break;
+            else if (t == PRINT_T - 1)
+                trip = 1, n = 24, each = 8;
+        song.st.seq[v] = 1, song.rate[v] = (int8_t)(trip ? 1 : fine ? 2 : 0), song.comp[v] = COMP_OFF;
+        memset(song.st.lock[v], 0, sizeof song.st.lock[v]), memset(song.st.mask[v], 0, sizeof song.st.mask[v]);
+        for (int t = 0; t < n * each && t < PRINT_T; t++) {
+            int to = (base * 12 / each + (t + each / 2 - (each == 12 ? 6 : 0)) / each) % n;
+            if (!h.f[v][t])
+                continue;
+            for (int r = 0; r < NROW; r++)
+                song.st.mask[v][r] |= (uint32_t)(h.f[v][t] >> r & 1) << to;
+            song.st.lock[v][to] = h.k[v][t];
+        }
+        for (int r = 0; r < NROW; r++)
+            song.cell[v][r].steps = (uint8_t)n, song.cell[v][r].rot = 0, song.cell[v][r].on = 1, cell_step_sync(v, r);
+    }
+    slot_save(i), live.cur_slot = slot;
+    memcpy(song.cell, cell, sizeof cell), memcpy(song.rate, rate, sizeof rate), memcpy(song.comp, comp, sizeof comp), song.st = st;
+    return i;
+}
+
 static void fire_step(void)
 {
     int s = next_step++;
+    beat_n += !(s & 3);
     live.step = s;
     clock_steps = s;
     if (s % 16 == 0) {
@@ -3032,7 +3253,8 @@ static int hits_play(int n, int frames)
         }
         if (hitq[r % HITQ].by_hand) { /* played on the PLAY page: held from now, as the screen says it a moment later */
             live.tex_drums |= 1 << v;
-            live.perf &= ~((1 << NPERF) - 1);
+            if (!live.pad)
+                live.perf &= ~((1 << NPERF) - 1);
         }
         engine_trigger(v, hitq[r % HITQ].vel);
         atomic_store_explicit(&hitq_r, r + 1, memory_order_release);
@@ -3422,6 +3644,7 @@ static inline void seq_tick(Render *rn)
     if (--mv_ctl <= 0) {
         mv_ctl = MOVE_CTL;
         move_tick();
+        tail_look();
         for (int v = 0; v < NV; v++)
             let_go(v);
         for (int v = 0; v < NV; v++)
@@ -3523,7 +3746,7 @@ static inline void voice_tick(Render *rn, int v, int n, uint32_t tp, const InMod
     if (live.bond && !body.id && v == 0)
         bond_start();
     int bodied = body.id && v == body.b;
-    if (!o->active && !bodied)
+    if (!o->active && !bodied && !tails[v].id && !tails[v].want)
         return;
     float y = voice_sound(o, v, imv);
     if (o->dc_g > 0.f) {
@@ -3533,6 +3756,7 @@ static inline void voice_tick(Render *rn, int v, int n, uint32_t tp, const InMod
     o->last = o->active ? y : 0.f;
     if (bodied)
         y += body_tick();
+    y = tail_tick(v, y);
     if (rn->vdrive[v] > 0.f)
         y = softclip(y * (1.f + rn->vdrive[v])) * rn->vnorm[v];
     y *= gain_cur[v] * o->lv;
@@ -4127,7 +4351,7 @@ void song_fit(Song *x)
         for (int v = 0; v < NV; v++) {
             uint8_t *w = k < 0 ? &x->wear[v] : &x->kit_wear[k][v], *d = k < 0 ? &x->deep[v] : &x->kit_deep[k][v];
             *w = (*w & 15) < 1 || (*w & 15) > NTIMB ? 0 : (uint8_t)((*w & 15) | clampi(*w >> 4, 1, 3) << 4);
-            *d = (uint8_t)clampi(*d, 0, 4);
+            *d = (uint8_t)(clampi(*d & 15, 0, 4) | (*d >> 4 < NTAIL ? *d & 0xf0 : 0));
         }
     memset(x->wear_pad, 0, sizeof x->wear_pad);
     memset(x->kchain_pad, 0, sizeof x->kchain_pad);

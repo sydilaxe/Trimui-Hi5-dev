@@ -195,7 +195,8 @@ typedef struct {
     /* TrimUI: the song's own name, that of its file in songs/ (ui_songs.c), or "" */
     char name[SONG_NAME];
     /* TrimUI: PLAY's sounds kept with a drum's (kit_keep): the timbre (its number from 1, + 16 x its rank), heard while MICRO
-     * is on (the hat: LOOP), as its settings are among the drum's own; and how deep it was held (as live.journey) */
+     * is on (the hat: LOOP), as its settings are among the drum's own; and how deep it was held (as live.journey), + 16 x the
+     * effect that was on it (TAIL_*) */
     uint8_t wear[NV], deep[NV], kit_wear[NKIT][NV], kit_deep[NKIT][NV], wear_pad[2];
 } Song;
 /* COMP, after Jaffedrone's: a drum listens to another's HIT row, as it is set (not its COMP, CHANCE or COND; muted or off
@@ -270,11 +271,24 @@ typedef struct {
  *   MELT     pitch sinks a semitone a step, long and growling
  *   SHATTER  glass, in fast grains off the grid
  *   SWAP     every hit takes another of its voice's ready-made sounds
+ *   (THIN to ALONE: README's table of them)
+ *   APART    each drum goes round the bar's opening in a length of its own (apart_len)
+ *   RUSH     the bar starts slowly and hurries to its end
+ *   ANSWER   the low drums have the bar's first half, the high ones answer with their rhythm
  * then the textures of the buttons held (TX_*, bits from NPERF up). Two together are neither one: they fuse into a
  * sound of their own that goes on changing while they are held. Each fusion opens at a level (tex_need);
  * before that the textures only add up */
 enum { PF_TRADE, PF_LIMP, PF_MIRROR, PF_SPILL, PF_KEYS, PF_MELT, PF_SHATTER, PF_SWAP,
-       PF_THIN, PF_FALL, PF_PAIRS, PF_GAPS, PF_HALF, PF_GATHER, PF_TOLL, PF_ALONE, NPERF };
+       PF_THIN, PF_FALL, PF_PAIRS, PF_GAPS, PF_HALF, PF_GATHER, PF_TOLL, PF_ALONE,
+       PF_APART, PF_RUSH, PF_ANSWER, NPERF };
+extern const unsigned char apart_len[NV];
+/* PLAY's effects, on the drums held or on all of them (Live.tail); in a kit, in the upper half of Song.deep:
+ *   ECHO   again and again a dotted 8th apart, darker and more folded each time
+ *   CLOUD  grains of what the drum has just played, scattered after it
+ *   BACK   each beat of the drum backwards in the next one, swelling into it */
+enum { TAIL_OFF, TAIL_ECHO, TAIL_CLOUD, TAIL_BACK, NTAIL };
+extern const char *const tail_names[NTAIL];
+int tail_need(int tail); /* the level it opens at */
 enum { TX_DUST, TX_SPARK, TX_BEND, TX_HOLLOW, NTEX };
 int tex_need(int tex); /* the level it opens at */
 int perf_need(int pf);          /* a mutator's */
@@ -299,6 +313,8 @@ typedef struct {
     int remix_from, remix_to, remix_style, remix_held;
     int perf;             /* TrimUI: the PLAY page's mutators and textures that are on, a bit each */
     volatile float pin_vel[NV]; /* a drum held there rolls, this hard: played on the next 32nd */
+    int tail;                   /* TrimUI: the effect on them (TAIL_*) */
+    int pad;                    /* PLAY's pads are another set than BEND, DUST and HOLLOW: a turn goes on with drums held */
     int tex_drums;              /* the drums the textures are on, a bit each; 0 for all of them */
     int journey[NV];            /* how far a drum has been held: 0 as it is, 1 and 2 a valve's warmth, 3 and 4 a
                                  * 12 bit memory's steps */
@@ -372,6 +388,10 @@ void kit_save(int i);
 /* what is heard kept as a kit, the first one free (-1: none): the sounds and the mix there are, and over them what PLAY does
  * to the drums held there, or with none held to all of them. The song's own sounds stay */
 int kit_keep(void);
+/* the pattern kept in the first slot free (-1: none). With PLAY turning the beat it is the beat as it is heard, set out as
+ * steps, the held drums' rolls in it (roll: a bit for each 32nd of the bar); the song's own pattern stays. turned: 1 if so */
+int pattern_keep(const uint32_t roll[NV], int *turned);
+int tail_now(int v);     /* the effect kept with the song's own sound */
 void sounds_copy(Song *to, const Song *from); /* all that a kit holds */
 int wear_now(int v);     /* the timbre in the song's own sound: 0 none, or its number and rank as live.worn */
 void wear_off(int v);    /* it is taken off, and the depth with it */
