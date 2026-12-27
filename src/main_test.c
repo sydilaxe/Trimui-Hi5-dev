@@ -3247,7 +3247,7 @@ static int hat_loops(int chaos, int motion, int loop)
     song.bpm = 40, song.param[V_HAT][H_LOOP] = loop, song.param[V_HAT][P_GLITCH] = 50;
     song.cell[V_HAT][ROW_HIT] = (Cell){1, 16, 4, 0}, song.cell[V_HAT][ROW_GLITCH] = (Cell){chaos, 16, 4, 0};
     if (motion)
-        song.mv[V_HAT][0] = (Mover){SH_PATTERN, 2, TG_PARAM + H_LOOP, 3, 60, {0}};
+        song.mv[V_HAT][0] = (Mover){.shape = SH_PATTERN, .rate = 2, .target = TG_PARAM + H_LOOP, .seed = 3, .depth = 60};
     engine_set_playing(1);
     for (int k = 0; k < 32; k++) {
         engine_render_io(NULL, o, beat);

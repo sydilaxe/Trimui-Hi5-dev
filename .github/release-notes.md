@@ -16,6 +16,23 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New in 1.1**
+- **Three default kits**, plain FM percussion with no grains: **FM-SOFT** (deep and round), **FM-WOOD** (short, dry knocks) and
+  **FM-METAL** (hard and ringing). A new song has them in kits 1 to 3 and starts on FM-SOFT, over a plain beat. What HI5 opened on
+  before is kit 4 and pattern B.
+- **Put a default kit back as it came**: hold **A** and press **X** on it, on SONG. On an empty kit it adds one the song hasn't got, so
+  older songs can have them too. A kit of your own is never replaced, and R2 + L1 undoes it.
+- **A MOTION switch for each voice**, at the top of SYNTH's MOTION view: X on, B off. Off, the voice sounds as with no motion at all,
+  the morph neither, and its settings are kept.
+- **The waveform has a row of its own, WAVE**, with the wave drawn in it, and what a modulator moves is the row MOVE.
+
+**Fixed in 1.1**
+- **Grains at OFF are off.** The hat could still be cut into loops with LOOP at OFF, by CHAOS or a MOTION. GRAINS (or LOOP) at OFF now
+  also takes off a CLOUD kept from PLAY. A MORPH to a kit that has grains still brings them in, unless the voice's MOTION is off.
+- Older songs open as they were. One thing sounds different in them: a hat with LOOP at OFF is no longer looped on its GLCH hits.
+
+**Not tried on a Brick yet**: everything new in 1.1 has been checked by the tests on a computer only.
+
 **New in 1.0**
 - **PLAY is the first page**, and the one HI5 opens on.
 - **PLAY's flower is drawn from a sketchbook**: its petals follow each drum's sound and beat, plain when the beat is plain and fuller when
