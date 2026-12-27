@@ -161,6 +161,9 @@ static void draw_footer(void)
                : sg_cur == SG_PLAY  ? "A:PLAY THE CHAIN, OR THE PATTERN ALONE"
                : sg_cur == SG_SONGS ? "A:SONGS TO SAVE AND LOAD  B:PLAY CHAIN"
                : sg_cur == SG_CHAIN ? "A:OPEN THE CHAINS  B:PLAY CHAIN"
+               : sg_on_kit() && first_kit_for(sg_cur - SG_KIT0) >= 0
+                   ? (song.kit_used[sg_cur - SG_KIT0] ? "A:LOAD X:SAVE Y:NAME HOLD A+X:AS IT CAME R2+  A:CHAIN Y:CLEAR"
+                                                      : "X:SAVE HERE  HOLD A + X:A DEFAULT KIT HERE  R2+B:CHAIN")
                : sg_on_kit()     ? "A:LOAD X:SAVE Y:NAME R2+  A:ADD TO CHAIN B:CHAIN Y:CLEAR"
                                  : "A:LOAD X:SAVE B:PLAY R2+  A:ADD TO CHAIN B:CHAIN Y:CLEAR";
     if (so_open)

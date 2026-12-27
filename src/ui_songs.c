@@ -144,7 +144,7 @@ static void blank(Song *out)
 {
     static Song was;
     was = song;
-    song_default();
+    song_first();
     keep_device(&song, &was);
     *out = song;
     song = was;
@@ -156,7 +156,7 @@ static void take(void)
     static Song was, s;
     was = song;
     if (!job.name[0])
-        blank(&s), song_take(&s, sizeof s);
+        blank(&s), song_take(&s, sizeof s), live.cur_slot = live.cur_kit = 0;
     else if (!song_take(job.raw, job.got)) {
         say("%s ISN'T A SONG THIS HI5 CAN READ", job.name);
         return;

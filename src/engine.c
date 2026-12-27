@@ -4190,6 +4190,98 @@ void song_default(void)
         song.in_vtarget[v] = INT_CARRIER, song.in_vdepth[v] = 40;
 }
 
+/* the default kits (TrimUI): plain two-operator FM. Every FM extra, GLITCH, LOOP, the drives, the sends, the modulators and
+ * PLAY's timbres are off, so all that sets them apart are numbers, and a MORPH between two of them glides all the way */
+typedef struct {
+    const char *name;
+    int param[NV][NPARAM], hat_x[NHATX], vol[NV], pan[NV];
+} FirstKit;
+static const FirstKit first_kits[NFIRST] = {
+    /* deep and round, nearly sines */
+    {"FM-SOFT",
+     {/* SUB   */ {0, 1, 24, 70, 6, 0, 16, 3, 0},
+      /* KICK  */ {0, 1, 26, 60, 56, 0, 0, 4, 0},
+      /* SNARE */ {0, 3, 34, 54, 16, 0, 80, 3, 0},
+      /* PERC  */ {-5, 1, 30, 56, 10, 0, 0, 6, 0},
+      /* HAT   */ {0, 0, 100, 40, 0, 50, 0, 4, 0}},
+     {0, 0}, {60, 74, 98, 100, 100}, {0, 0, -20, 30, -35}},
+    /* short, dry and high: knocks */
+    {"FM-WOOD",
+     {/* SUB   */ {12, 4, 34, 46, 16, 0, 0, 3, 0},
+      /* KICK  */ {9, 3, 46, 42, 34, 0, 0, 4, 0},
+      /* SNARE */ {14, 5, 48, 34, 8, 0, 8, 3, 0},
+      /* PERC  */ {14, 2, 40, 30, 6, 0, 0, 6, 0},
+      /* HAT   */ {2, 0, 100, 22, 7, 70, 0, 4, 0}},
+     {0, 0}, {84, 92, 100, 100, 100}, {0, 0, 15, -40, 35}},
+    /* hard and ringing */
+    {"FM-METAL",
+     {/* SUB   */ {-2, 4, 60, 72, 0, 10, 20, 3, 0},
+      /* KICK  */ {-2, 5, 58, 58, 84, 15, 0, 4, 0},
+      /* SNARE */ {5, 9, 60, 60, 0, 15, 8, 3, 0},
+      /* PERC  */ {7, 7, 48, 78, 0, 0, 0, 6, 0},
+      /* HAT   */ {1, 0, 100, 58, 0, 60, 0, 4, 0}},
+     {0, 0}, {54, 74, 56, 56, 62}, {0, 0, -35, 45, -20}},
+};
+/* the beat a new song opens on: HIT rows alone */
+static const Cell first_cells[NV][NROW] = {
+    /* SUB   */ {{1, 16, 3, 3}, {0, 16, 2, 6}, {0, 13, 2, 0}},
+    /* KICK  */ {{1, 16, 4, 0}, {0, 16, 1, 14}, {0, 7, 2, 1}},
+    /* SNARE */ {{1, 16, 2, 4}, {0, 13, 1, 5}, {0, 11, 2, 3}},
+    /* PERC  */ {{1, 16, 5, 2}, {0, 9, 2, 3}, {0, 7, 1, 2}},
+    /* HAT   */ {{1, 16, 8, 0}, {0, 12, 3, 1}, {0, 9, 2, 4}},
+};
+const char *first_kit_name(int k) { return first_kits[k].name; }
+
+void first_kit_put(int i, int k)
+{
+    const FirstKit *f = &first_kits[k];
+    memcpy(song.param, f->param, sizeof song.param);
+    memcpy(song.hat_x, f->hat_x, sizeof song.hat_x);
+    memcpy(song.vol, f->vol, sizeof song.vol);
+    memcpy(song.pan, f->pan, sizeof song.pan);
+    memset(song.fm_x, 0, sizeof song.fm_x);
+    memset(song.drive, 0, sizeof song.drive);
+    memset(song.send, 0, sizeof song.send);
+    memset(song.mv, 0, sizeof song.mv);
+    memset(song.wear, 0, sizeof song.wear), memset(song.deep, 0, sizeof song.deep);
+    song.master_drive = 0;
+    kit_save(i);
+    memset(song.kit_name[i], 0, sizeof song.kit_name[i]);
+    snprintf(song.kit_name[i], sizeof song.kit_name[i], "%s", f->name);
+}
+
+int first_kit_for(int i)
+{
+    int there[NFIRST] = {0};
+    for (int j = 0; j < NKIT; j++)
+        for (int k = 0; k < NFIRST && song.kit_used[j]; k++)
+            if (!strcmp(song.kit_name[j], first_kits[k].name)) {
+                if (i == j)
+                    return k;
+                there[k] = 1;
+            }
+    if (song.kit_used[i])
+        return FIRST_OWN;
+    if (i < NFIRST && !there[i])
+        return i;
+    for (int k = 0; k < NFIRST; k++)
+        if (!there[k])
+            return k;
+    return FIRST_ALL;
+}
+
+void song_first(void)
+{
+    song_default();
+    kit_save(NFIRST), slot_save(1); /* the sounds and the beat HI5 opened on up to 1.0: the kit after them, pattern B */
+    snprintf(song.kit_name[NFIRST], sizeof song.kit_name[NFIRST], "HI5");
+    memcpy(song.cell, first_cells, sizeof song.cell);
+    slot_save(0);
+    for (int k = NFIRST - 1; k >= 0; k--) /* (the first one last: it plays) */
+        first_kit_put(k, k);
+    song.morph_to = 2; /* at 0: a morph is one press away */
+}
+
 /* the step lanes of a pattern as loaded: in range, their cells following them (call after sanitize_cell) */
 static void sanitize_steps(StepLanes *t, Cell cell[NV][NROW])
 {
