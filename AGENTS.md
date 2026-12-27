@@ -87,7 +87,8 @@ Where the code comes from:
   A timbre is heard only on hits by hand (`TRIG_HAND`) and on the drums held (`live.tex_drums`): the beat by itself keeps the song's own sounds.
   PLAY lies on top of the song and never in its place: `timb_sound` fills in what the voice leaves off. Whatever PLAY sets in `live` is let go in
   `play_tick` when the page is left, and nothing of it may wait there (`pin_vel`) or ring on for long (`body_tick`, `let_go`).
-  MICRO and FM.BY at 0 are off, and no modulator moves them from there (`move_hit`); the morph's kit does.
+  MICRO and FM.BY at 0 are off, and no modulator moves them from there (`move_hit`); the morph's kit does. The hat's grains are its LOOP (100 is off): no modulator, and no
+  glitched hit (`hat_start`), loops it from there. A kept CLOUD goes when a hand puts them at off (`grains_off`).
   They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) `--play-pairs` (drums held two at a time) or `--play-bonds` (the later secret pairs) or `--play-call` (call and answer) writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.

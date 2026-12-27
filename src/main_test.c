@@ -2978,6 +2978,76 @@ static void test_grains(void)
     printf("grains: MICRO off, none on any ready-made sound %d; on PLAY only under the hand %d, none left after it %d; the morph's kit "
            "brings its own %d; GLITCH at 0 plain %d (want 1: %d)\n", off, play, back, morph, plain, off && play && back && morph && plain);
 }
+/* the hat's grains are its LOOP: with that at OFF no hit may loop, by CHAOS or by a motion; and a CLOUD kept from PLAY goes when GRAINS
+ * is put at OFF. Heard, not read off the settings: on a sample of noise, a loop is the one thing that comes again the same */
+static int hat_loops(int chaos, int motion, int loop)
+{
+    static float noise[2 * RATE], o[3 * RATE], a[3 * RATE / 2];
+    Sample was = samples[0];
+    int had = nsamples, beat = RATE * 3 / 2, looped = 0;
+    uint32_t rnd = 1;
+    for (int i = 0; i < 2 * RATE; i++)
+        rnd = rnd * 1664525u + 1013904223u, noise[i] = (float)(rnd >> 16) / 65536.f - 0.5f;
+    song_default(), engine_init(RATE), nsamples = 1, samples[0].data = noise, samples[0].len = 2 * RATE;
+    for (int v = 0; v < NV; v++)
+        for (int r = 0; r < NROW; r++)
+            song.cell[v][r].on = 0;
+    song.bpm = 40, song.param[V_HAT][H_LOOP] = loop, song.param[V_HAT][P_GLITCH] = 50;
+    song.cell[V_HAT][ROW_HIT] = (Cell){1, 16, 4, 0}, song.cell[V_HAT][ROW_GLITCH] = (Cell){chaos, 16, 4, 0};
+    if (motion)
+        song.mv[V_HAT][0] = (Mover){SH_PATTERN, 2, TG_PARAM + H_LOOP, 3, 60, {0}};
+    engine_set_playing(1);
+    for (int k = 0; k < 32; k++) {
+        engine_render_io(NULL, o, beat);
+        for (int i = 0; i < beat; i++)
+            a[i] = o[2 * i] + o[2 * i + 1];
+        double best = 0;
+        for (int lag = 30; lag < RATE * 3 / 32 - 1100; lag++) { /* (before a quarter step is over: CHAOS may strike it again there) */
+            double x = 0, p = 1e-12, q = 1e-12;
+            for (int i = 300; i < 1100; i++)
+                x += a[i] * a[i + lag], p += a[i] * a[i], q += a[i + lag] * a[i + lag];
+            best = fmax(best, x / sqrt(p * q));
+        }
+        looped += best > 0.6;
+    }
+    engine_set_playing(0), samples[0] = was, nsamples = had;
+    return looped;
+}
+/* a short snare's lone hit from 0.2 s on: only the CLOUD is left there */
+static double cloud_left(void)
+{
+    static float o[2 * RATE];
+    double e = 0;
+    engine_set_playing(0), engine_init(RATE), song.send[V_SNARE] = 0;
+    engine_render_io(NULL, o, RATE / 10), engine_trigger(V_SNARE, 1.f), engine_render_io(NULL, o, RATE);
+    for (int i = 2 * (RATE / 5); i < 2 * RATE; i++)
+        e += o[i] * o[i];
+    return sqrt(e / RATE);
+}
+static void test_off(void)
+{
+    int known = hat_loops(0, 0, 60), plain = hat_loops(0, 0, 100), chaos = hat_loops(1, 0, 100), motion = hat_loops(0, 1, 100);
+    song_default(), undo_reset(), ui_set_page(PAGE_SYNTH);
+    int full = syn_view;
+    ui_synth_full(1);
+    while (syn_v != V_SNARE)
+        press(BTN_RIGHT);
+    song.param[V_SNARE][P_DECAY] = 5;
+    double dry = cloud_left();
+    song.deep[V_SNARE] = TAIL_CLOUD << 4;
+    double wet = cloud_left();
+    syn_p = NPARAM + FX_MICRO, press(BTN_B); /* (at OFF already) */
+    double off = cloud_left();
+    chord(BTN_L1);
+    int undone = tail_now(V_SNARE) == TAIL_CLOUD;
+    song.deep[V_SNARE] = TAIL_ECHO << 4, press(BTN_B);
+    int echo = tail_now(V_SNARE) == TAIL_ECHO;
+    syn_view = full, song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
+    int cloud = wet > 4 * dry + 1e-4 && off < 1.5 * dry + 1e-5;
+    printf("grains off: the hat's LOOP heard when on %d of 32, at OFF %d, with CHAOS %d, with a motion on it %d; a kept CLOUD goes with GRAINS %d "
+           "(%.5f, with it %.5f, off %.5f), comes back by undo %d, ECHO stays %d (want 1: %d)\n",
+           known, plain, chaos, motion, cloud, dry, wet, off, undone, echo, known > 24 && !plain && !chaos && !motion && cloud && undone && echo);
+}
 /* the songs kept by name: the pop-up's buttons, what is on the card after each, and a song's own settings and the device's */
 static void songs_wait(void)
 {
@@ -3826,7 +3896,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX, the kit chain alone */
         static uint32_t scr[SCREEN_W * SCREEN_H];
-        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_pads(out, scr), test_grains(), test_keep(out, scr), test_songs(out, scr);
+        test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_pads(out, scr), test_grains(), test_off(), test_keep(out, scr), test_songs(out, scr);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -5001,6 +5071,7 @@ int main(int argc, char **argv)
     test_kchain(out, fb);
     test_pads(out, fb);
     test_grains();
+    test_off();
     test_keep(out, fb);
     test_songs(out, fb);
     test_flower(out, argc > 2 ? argv[2] : ".");

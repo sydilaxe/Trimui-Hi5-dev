@@ -395,6 +395,7 @@ int tail_now(int v);     /* the effect kept with the song's own sound */
 void sounds_copy(Song *to, const Song *from); /* all that a kit holds */
 int wear_now(int v);     /* the timbre in the song's own sound: 0 none, or its number and rank as live.worn */
 void wear_off(int v);    /* it is taken off, and the depth with it */
+int grains_off(int v, int p); /* param p set by hand: if that has the drum's grains (the hat's LOOP) at OFF, a CLOUD kept with it goes too: 1 */
 void kit_load(int i);
 void kit_clear(int i);
 int chain_len(void);
