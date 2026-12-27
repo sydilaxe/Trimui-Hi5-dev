@@ -2971,7 +2971,7 @@ static void test_first_kits(const char *out, uint32_t *fb)
     static Song first, was;
     char path[512];
     int n[NV], plain = 1, glch = 1, back, morph = 1, old;
-    song_first(), first = song;
+    song_first(), song.song_mode = 0, slot_load(4), kit_load(0), first = song; /* (the plain beat, off the song's chains) */
     /* nothing but the plain voice, and no grains heard; the first one is what plays */
     int one = !memcmp(song.param, song.kit_param[0], sizeof song.param) && !strcmp(song.kit_name[0], first_kit_name(0));
     static const int none[NFM][NFMX];
@@ -3052,6 +3052,44 @@ static void test_first_kits(const char *out, uint32_t *fb)
     clip_bars(pcm, &m, 1.92, cap), engine_set_playing(0), clip_bars(pcm, &m, 0.5, cap);
     snprintf(path, sizeof path, "%s/default_kits_morph.wav", out), write_wav(path, pcm, m);
     free(pcm), song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
+}
+/* the default song: what a new one opens on. Its four patterns and their kits go round together, no grains, never near the ceiling, and
+ * the kits it is made from are as they came. As a clip: default_song.wav, twice round */
+static void test_first_song(const char *out)
+{
+    static Song first, was;
+    char path[512];
+    int n[NV], order = 1, m = 0, cap = RATE * 80, peak = 0;
+    song_first(), first = song;
+    int kits = 1;
+    for (int k = 0; k < NFIRST; k++)
+        first_kit_put(k, k), kits &= !memcmp(song.kit_param[k], first.kit_param[k], sizeof song.param) && !song.kit_send[k][V_PERC];
+    static const int none[NFM][NFMX];
+    for (int k = 0; k < 9; k++)
+        kits &= !memcmp(first.kit_fm_x[k], none, sizeof none);
+    song = first, engine_init(RATE), song_mode_set(1), engine_set_playing(1);
+    int plain = !grains_run(256, n) && n[V_SUB] && n[V_KICK] && n[V_SNARE] && n[V_PERC] && n[V_HAT];
+    engine_set_playing(0), song = first, engine_init(RATE), chain_play_from(0), kchain_play_from(0), engine_set_position(0), engine_set_playing(1);
+    int16_t *pcm = malloc(sizeof(int16_t) * 2 * (size_t)cap);
+    static const int kit_at[16] = {3, 3, 3, 4, 5, 5, 5, 6, 4, 4, 4, 4, 7, 7, 7, 8};
+    for (int b = 0; b < 32; b++) {
+        clip_bars(pcm, &m, 0.5, cap);
+        order &= live.cur_slot == b / 4 % 4 && live.cur_kit == kit_at[b % 16];
+        clip_bars(pcm, &m, 0.5, cap);
+    }
+    engine_set_playing(0), clip_bars(pcm, &m, 1, cap);
+    for (int i = 0; i < 2 * m; i++)
+        peak = abs(pcm[i]) > peak ? abs(pcm[i]) : peak;
+    snprintf(path, sizeof path, "%s/default_song.wav", out), write_wav(path, pcm, m), free(pcm);
+    /* saved and opened it is the same song, and one of the player's own is what it was */
+    song = first, song_fit(&song), was = song, snprintf(path, sizeof path, "%s/first.sav", out);
+    int same = song_save(path) && (song_default(), song_load(path)) && !memcmp(&song, &was, sizeof song);
+    song_default(), song.param[V_KICK][P_TUNE] = 9, song_fit(&song), was = song, song_save(path), song_first();
+    int own = song_load(path) && !memcmp(&song, &was, sizeof song);
+    printf("default song: patterns and kits in turn %d; the default kits as they came, every FM extra off %d; no grains %d; peak %.2f; saved and opened "
+           "the same %d, a song of one's own untouched %d (want 1: %d)\n", order, kits, plain, peak / 32768.0, same, own,
+           order && kits && plain && peak < 31500 && same && own);
+    song_default(), undo_reset(), engine_init(RATE);
 }
 static void test_grains(void)
 {
@@ -3957,7 +3995,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[3], "--kits")) { /* the default kits alone, and their clips */
         static uint32_t scr[SCREEN_W * SCREEN_H];
-        test_first_kits(out, scr);
+        test_first_kits(out, scr), test_first_song(out);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -5135,6 +5173,7 @@ int main(int argc, char **argv)
     test_keep(out, fb);
     test_songs(out, fb);
     test_first_kits(out, fb);
+    test_first_song(out);
     test_flower(out, argc > 2 ? argv[2] : ".");
     return 0;
 }

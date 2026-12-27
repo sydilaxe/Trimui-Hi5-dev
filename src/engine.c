@@ -4211,7 +4211,7 @@ static const FirstKit first_kits[NFIRST] = {
       /* HAT   */ {1, 0, 100, 58, 0, 60, 0, 4, 0}},
      {0, 0}, {54, 74, 56, 56, 62}, {0, 0, -35, 45, -20}},
 };
-/* the beat a new song opens on: HIT rows alone */
+/* the plain beat a new song has in pattern E: HIT rows alone */
 static const Cell first_cells[NV][NROW] = {
     /* SUB   */ {{1, 16, 3, 3}, {0, 16, 2, 6}, {0, 13, 2, 0}},
     /* KICK  */ {{1, 16, 4, 0}, {0, 16, 1, 14}, {0, 7, 2, 1}},
@@ -4259,17 +4259,108 @@ int first_kit_for(int i)
     return FIRST_ALL;
 }
 
+/* the default song (TrimUI): what HI5 opens on, and NEW SONG, until a song is saved. Four patterns of four bars, an electro dub, sparse and driving, built of the
+ * default kits' drums: a long, tuned SUB, a rim, a chord of three notes on the off-beats that goes round in twelve steps, the spring, and
+ * the kept ECHO let in for the last bar of four. What scatters goes round in 7, 9, 10, 12 and 13 against the sixteen */
+typedef struct {
+    int step, level, pitch, chance, roll, cond; /* level and chance in %, 0: 100; roll: how many, 0 as set */
+} SongHit;
+static void song_lane(int v, int steps, int rate, const SongHit *h, int n)
+{
+    lane_set_steps(v, 1);
+    for (int r = 0; r < NROW; r++)
+        song.cell[v][r] = (Cell){0, (uint8_t)steps, 0, 0}, song.st.mask[v][r] = 0;
+    memset(song.st.lock[v], 0, sizeof song.st.lock[v]);
+    song.rate[v] = (int8_t)rate;
+    for (; n > 0; n--, h++) {
+        StepLock *l = &song.st.lock[v][cell_step_set(v, ROW_HIT, h->step)];
+        l->pitch = (uint8_t)(h->pitch ? LOCK_PITCH0 + h->pitch : 0);
+        l->drop = (uint8_t)(h->level ? 100 - h->level : 0), l->skip = (uint8_t)(h->chance ? 100 - h->chance : 0);
+        l->cond = (uint8_t)h->cond;
+        for (int i = 0; i < NROLL_LOCK && h->roll; i++)
+            if (lock_rolls[i] == h->roll)
+                l->roll = (uint8_t)(LOCK_OFF + 1 + i);
+    }
+}
+#define LANE(v, steps, rate, ...) \
+    do { \
+        static const SongHit h_[] = {__VA_ARGS__}; \
+        song_lane(v, steps, rate, h_, (int)(sizeof h_ / sizeof h_[0])); \
+    } while (0)
+/* a kit of the song's own: SUB, KICK, a rim, PERC and HAT of the default kits, then the spring, and the ECHO on the rim and the chord */
+static void song_kit(int i, const char *name, int perc, int hat, int echo)
+{
+    const int from[NV] = {0, 0, 1, perc, hat}, send[NV] = {0, 0, 34, 42, 10};
+    for (int v = 0; v < NV; v++) {
+        memcpy(song.param[v], song.kit_param[from[v]][v], sizeof song.param[v]);
+        song.vol[v] = song.kit_vol[from[v]][v], song.pan[v] = song.kit_pan[from[v]][v], song.send[v] = send[v];
+        song.deep[v] = (uint8_t)(echo && (v == V_SNARE || v == V_PERC) ? TAIL_ECHO << 4 : 0);
+    }
+    /* the SUB: long and nearly a sine, a knock at its front, driven a little so a small speaker has it too */
+    static const int sub[NPARAM] = {0, 1, 14, 82, 14, 0, 34, 3, 0};
+    memcpy(song.param[V_SUB], sub, sizeof sub), song.vol[V_SUB] = 46, song.vol[V_KICK] = 62, song.vol[V_PERC] = perc == 2 ? 78 : 100, song.vol[V_HAT] = hat == 2 ? 78 : 100;
+    kit_save(i);
+    memset(song.kit_name[i], 0, sizeof song.kit_name[i]), snprintf(song.kit_name[i], sizeof song.kit_name[i], "%s", name);
+}
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers" /* (a hit's settings left out are 0) */
 void song_first(void)
 {
     song_default();
-    kit_save(NFIRST), slot_save(1); /* the sounds and the beat HI5 opened on up to 1.0: the kit after them, pattern B */
-    snprintf(song.kit_name[NFIRST], sizeof song.kit_name[NFIRST], "HI5");
+    kit_save(9), slot_save(5); /* the sounds and the beat HI5 opened on up to 1.0: the kit after the song's, pattern F */
+    snprintf(song.kit_name[9], sizeof song.kit_name[9], "HI5");
     memcpy(song.cell, first_cells, sizeof song.cell);
-    slot_save(0);
-    for (int k = NFIRST - 1; k >= 0; k--) /* (the first one last: it plays) */
+    slot_save(4); /* a plain beat to start from: pattern E */
+    song.bpm = 118, song.master = 66;
+    song.verb_type = VERB_SPRING, song.verb_time = 46, song.verb_tone = 42;
+    song.fx[3] = (FxSlot){FXT_DELAY, 5, 6, 60}; /* R2 + right: a dotted 8th's throw of it all, by hand */
+    for (int k = 0; k < NFIRST; k++)
         first_kit_put(k, k);
+    song_kit(3, "DUB", 0, 0, 0), song_kit(4, "DUB-ECHO", 0, 0, 1);
+    song_kit(5, "WOOD", 1, 0, 0), song_kit(6, "WOOD-ECHO", 1, 0, 1);
+    song_kit(7, "METAL", 2, 2, 0), song_kit(8, "METAL-ECHO", 2, 2, 1);
+    /* A: the groove. KICK's machine funk, the rim on two and four, the chord every three steps over their four */
+    LANE(V_SUB, 32, 0, {0}, {3, 75}, {11, 85, 3}, {16}, {19, 75}, {27, 85, -2}, {30, 70, 7});
+    LANE(V_KICK, 16, 0, {0}, {6, 85}, {10, 95}, {15, 55, 0, 0, 0, COND_4OF4});
+    LANE(V_SNARE, 16, 0, {4}, {9, 28, 0, 40}, {12}, {15, 35, 0, 0, 0, COND_2OF2});
+    LANE(V_PERC, 12, 0, {2, 95}, {5, 60, 3}, {8, 80, 7}, {11, 55, 3, 70});
+    LANE(V_HAT, 16, 0, {2, 75}, {6, 75}, {7, 30, 0, 50}, {10, 75}, {14, 75}, {15, 45, 0, 0, 3, COND_4OF4});
+    slot_save(0);
+    /* B: wooden knocks in seven, out of the rim's way */
+    LANE(V_SUB, 32, 0, {0}, {7, 80}, {10, 85, 7}, {16}, {23, 80, 3}, {26, 90, -2});
+    LANE(V_KICK, 16, 0, {0}, {3, 65, 0, 0, 0, COND_2OF2}, {6, 85}, {10, 95});
+    LANE(V_SNARE, 16, 0, {4}, {7, 32, 0, 60}, {12}, {15, 45, 0, 0, 3, COND_4OF4});
+    LANE(V_PERC, 7, 0, {0, 95}, {3, 65, 3}, {5, 80, 7, 80});
+    song.comp[V_PERC] = COMP_AVOID, song.comp_with[V_PERC] = 3; /* SNARE */
+    LANE(V_HAT, 12, 0, {2, 75}, {6, 75}, {10, 75}, {11, 35});
+    slot_save(1);
+    /* C: nearly nothing, in echoes. The rim nine steps round, the chord in fives of triplets, KICK and the off-beats hold it */
+    song.comp[V_PERC] = song.comp_with[V_PERC] = 0;
+    LANE(V_SUB, 32, 0, {0}, {14, 70, -2}, {16}, {30, 75, 7});
+    LANE(V_KICK, 16, 0, {0}, {10, 80}, {14, 75, 0, 0, 2, COND_4OF4});
+    LANE(V_SNARE, 9, 0, {4, 85}, {7, 40, 5, 75});
+    LANE(V_PERC, 10, 1, {2, 85}, {7, 65, 7, 85});
+    LANE(V_HAT, 16, 0, {2, 70}, {6, 70}, {10, 70}, {14, 70}, {15, 45, 0, 0, 4, COND_4OF4});
+    slot_save(2);
+    /* D: four to the bar, the SUB between, metal in thirteen keeping out of the kick's way */
+    LANE(V_SUB, 32, 0, {2}, {6, 80}, {11, 90, 3}, {18}, {22, 80}, {27, 80, 5}, {30, 85, -2});
+    LANE(V_KICK, 16, 0, {0}, {4, 85}, {8}, {12, 85}, {15, 60, 0, 0, 0, COND_2OF2});
+    LANE(V_SNARE, 16, 0, {4}, {9, 28, 0, 50}, {12}, {15, 45, 0, 0, 4, COND_4OF4});
+    LANE(V_PERC, 13, 0, {2, 90}, {5, 55, 7, 80}, {7, 80, 3}, {10, 80, 12});
+    song.comp[V_PERC] = COMP_AVOID, song.comp_with[V_PERC] = 2; /* KICK */
+    LANE(V_HAT, 16, 0, {2, 80}, {3, 32, 0, 50}, {6, 80}, {10, 80}, {11, 38}, {14, 80});
+    slot_save(3);
+    /* the patterns four bars each; their kits, three bars plain and the fourth in echoes, C all in them */
+    static const uint8_t kits[][2] = {{4, 3}, {5, 1}, {6, 3}, {7, 1}, {5, 4}, {8, 3}, {9, 1}};
+    for (int i = 0; i < 4; i++)
+        song.chain_slot[i] = (uint8_t)(i + 1), song.chain_bars[i] = 4;
+    for (int i = 0; i < (int)(sizeof kits / sizeof kits[0]); i++)
+        song.kchain_kit[i] = kits[i][0], song.kchain_bars[i] = kits[i][1];
+    slot_load(0), kit_load(3);
+    song.song_mode = 1;
     song.morph_to = 2; /* at 0: a morph is one press away */
 }
+#pragma GCC diagnostic pop
 
 /* the step lanes of a pattern as loaded: in range, their cells following them (call after sanitize_cell) */
 static void sanitize_steps(StepLanes *t, Cell cell[NV][NROW])

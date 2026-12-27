@@ -1244,7 +1244,7 @@ int main(int argc, char **argv)
         load_samples(&ld);
     }
     if (!restored)
-        live.cur_slot = live.cur_kit = 0; /* (engine_init, on the loader's thread, has none on) */
+        song_mode_set(1); /* the default song's chains from their first steps (engine_init, on the loader's thread, has no slot or kit on) */
     fprintf(stderr, "%d samples (%d from %s/)\n", nsamples, ld.extra, SAMPLE_DIR);
     perf_log("START", "window after %.2f s, samples loaded in %.2f s", (t_window - t_start) / 1e6,
              (now_us() - t_window) / 1e6);

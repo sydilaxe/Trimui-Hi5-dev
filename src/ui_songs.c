@@ -156,7 +156,7 @@ static void take(void)
     static Song was, s;
     was = song;
     if (!job.name[0])
-        blank(&s), song_take(&s, sizeof s), live.cur_slot = live.cur_kit = 0;
+        blank(&s), song_take(&s, sizeof s);
     else if (!song_take(job.raw, job.got)) {
         say("%s ISN'T A SONG THIS HI5 CAN READ", job.name);
         return;

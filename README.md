@@ -186,9 +186,13 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
     the end. The pattern loaded wears the sound as its ring, and the drums' dots jump as they hit.
   - **Y on a kit names it**: A on NAME opens the keyboard, START is done, and START again saves. The name shows beside KITS and
     on MOTION's MORPH TO, and is kept with the song.
-  - **The three default kits.** A new song has them in kits 1 to 3 and starts on the first: **FM-SOFT** (deep and round), **FM-WOOD** (short,
+  - **The default song.** HI5 opens on it until you have a song of your own, and **NEW SONG** (in SONGS) brings it back as it came. It is an
+    electro dub without grains: four patterns, A to D, four bars each on the chain, with kits 4 to 9, made of the default kits' drums with the spring and, every
+    fourth bar, an ECHO on SNARE and PERC. The drums go round in different lengths (PERC in 12, 7, 10 triplets and 13 steps against 16).
+    To start from less, press **B** (the chain off) and load **pattern E**, a plain beat, and **kit 1**.
+  - **The three default kits.** A new song has them in kits 1 to 3: **FM-SOFT** (deep and round), **FM-WOOD** (short,
     dry knocks) and **FM-METAL** (hard and ringing). They are plain two-operator FM: GRAINS, LOOP, CHAOS, KEYS, FM.BY, SCAN and the
-    modulators are off, and the beat under them (pattern A) is HIT rows alone. Kit 4 (HI5) and pattern B are what HI5 opened on up to 1.0.
+    modulators are off. Kit 10 (HI5) and pattern F are what HI5 opened on up to 1.0.
     - **Hold A and press X on one to have it back as it came**, whatever you have changed or saved over it (R2 + L1 undoes that).
     - In a song that hasn't got them, the same on an **empty** kit puts the next one there. A kit of your own is never replaced this way.
     - They are far apart, so they show what a [morph](#motion) does: on SYNTH's MOTION view go down to MORPH TO, set to kit 2 in

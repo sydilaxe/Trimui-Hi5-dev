@@ -461,7 +461,7 @@ int cell_step_bit(int v, int r, int step);
 int cell_step_flip(int v, int r, int step);      /* on / off: its new state (off: a HIT step's locks cleared) */
 int cell_step_set(int v, int r, int step);       /* set (left set if it is): its bit */
 void song_default(void); /* the song older saves are filled up from, and the harness starts from: keep it as it is */
-void song_first(void);   /* the one a player starts from: the default kits in 1 to NFIRST, the first one on, over a plain beat */
+void song_first(void);   /* the one a player starts from: the default song on its chains, the default kits in 1 to NFIRST, a plain beat in E */
 /* the default kits: they are in the app, so one can be put back whatever became of it */
 #define NFIRST 3
 enum { FIRST_OWN = -1, FIRST_ALL = -2 };
