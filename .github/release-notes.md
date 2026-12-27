@@ -16,6 +16,19 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New in 1.0**
+- **PLAY is the first page**, and the one HI5 opens on.
+- **PLAY's flower is drawn from a sketchbook**: its petals follow each drum's sound and beat, plain when the beat is plain and fuller when
+  it is busy, and it dissolves when you stop. **FLOWER** on the audio pop-up (hold MENU) takes out its blue line, or brings the lotus back.
+- **PLAY's buttons are where they are on the device**: left SUB, **B KICK**, Y SNARE, **X PERC**, A HAT.
+- **Up, right and down are three pads, one button each**, and **SELECT** goes on to the next three: eighteen in six sets. New are the effects
+  ECHO, CLOUD and BACK, and the turns APART, RUSH and ANSWER. They open level by level. **Hold SELECT** to go between your timbres and the
+  plain drums.
+- **F1 saves the pattern** to the next open slot, on PLAY as you hear it, and **F2 saves the sounds** to the next open kit.
+- **Hold A and press Y on SYNTH** to roll every setting of a drum at once.
+- **SIMPLE**, a plain beat, is in the song list.
+- **A song saved by this version won't open in an older HI5.** Older songs open here as they were.
+
 **New in 0.12**
 - **A rate for each drum**, Euclidean or steps: 1/2, 1/4, 1/4T, 1/8, 1/8T, 1/16 (as it was), 1/16T, 1/32, 1/64. B + START on PATTERN,
   the RATE row. Each pattern slot keeps its own.
