@@ -302,6 +302,13 @@ void ui_keep(int kit)
         say(turned ? "THE BEAT AS YOU HEAR IT SAVED TO PATTERN %c" : "PATTERN SAVED TO %c", 'A' + i);
 }
 
+/* GRAINS (the hat's LOOP) put at OFF, or once more towards it: no grains kept from PLAY either */
+static void grains_look(int v, int p)
+{
+    if (grains_off(v, p))
+        say("%s: PLAY'S CLOUD IS OFF TOO   R2+L1:UNDO", voice_names[v]);
+}
+
 static void adjust_param(int v, int p, int dir, int repeats)
 {
     const ParamDef *d = param_def(v, p);
@@ -315,6 +322,7 @@ static void adjust_param(int v, int p, int dir, int repeats)
         if (!live.playing && repeats == 0)
             engine_audition(v);
     }
+    grains_look(v, p);
 }
 
 int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -710,6 +718,7 @@ static void dice_param(int v, int p)
 {
     int lo = param_def(v, p)->min, hi = param_dice_max(v, p);
     *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
+    grains_look(v, p);
     live.cur_kit = -1; /* the sound is no longer the kit's */
     if (!live.playing)
         engine_audition(v);
@@ -1014,6 +1023,8 @@ static void motion_adjust(Mover *m, int row, int dir, int repeats)
             m->depth = 30, m->rate = m->rate ? m->rate : 2;
         if (syn_v != V_HAT && m->target == TG_PARAM + NPARAM + FX_MICRO && !song.fm_x[syn_v][FX_MICRO])
             say("MICRO IS OFF: TURN IT ON FOR THIS TO MOVE IT");
+        if (syn_v == V_HAT && m->target == TG_PARAM + H_LOOP && song.param[V_HAT][H_LOOP] >= 100)
+            say("LOOP IS OFF: TURN IT ON FOR THIS TO MOVE IT");
         break;
     case MO_SHAPE: m->shape = (uint8_t)wrap(m->shape + dir, NSHAPE); break;
     case MO_RATE: m->rate = (uint8_t)clampi(m->rate + dir, 0, NRATE - 1); break;

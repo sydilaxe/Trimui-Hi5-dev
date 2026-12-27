@@ -126,6 +126,7 @@ int ui_midi_cc(int ch, int cc, int v)
         if (m->a < nparam(cc_v)) {
             const ParamDef *d = param_def(cc_v, m->a);
             *param_ptr(cc_v, m->a) = cc_scale(v, d->min, param_max(cc_v, m->a));
+            grains_off(cc_v, m->a);
         }
         break;
     case CCK_LEVEL: song.vol[cc_v] = cc_scale(v, 0, 100); break;

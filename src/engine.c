@@ -984,8 +984,8 @@ static void hat_start(Voice *o, const int *P, const int *HX, int glitch, float g
     if (glitch) {
         if (frand() < 0.5f + 0.5f * g)
             start = frand() * 0.8f;
-        if (lms > 0.f || frand() < g)
-            lms = (lms > 0.f ? lms : 20.f) * (0.1f + 0.9f * frand());
+        if (lms > 0.f) /* (LOOP at OFF: no loop here either) */
+            lms *= 0.1f + 0.9f * frand();
         if (frand() < g)
             pitch += frand() < 0.5f ? 12.f : -7.f;
     }
@@ -1338,6 +1338,8 @@ static float move_hit(int v, int *P, int *E)
             continue;
         if (v != V_HAT && !*q && (p == NPARAM + FX_MICRO || p == NPARAM + FX_BY))
             continue; /* OFF is off: only the MORPH's kit brings them in */
+        if (v == V_HAT && p == H_LOOP && *q >= 100)
+            continue; /* (the hat's grains are its loop) */
         *q = clampi(*q + (int)lrintf(x * (float)(lo < 0 ? hi : hi - lo)), lo, hi);
     }
     return pan;
@@ -1425,6 +1427,15 @@ static int wear_of(int v, int w, const int *P, const int *X)
 }
 int wear_now(int v) { return wear_of(v, song.wear[v], song.param[v], v == V_HAT ? NULL : song.fm_x[v]); }
 void wear_off(int v) { song.wear[v] = song.deep[v] = 0; }
+int grains_off(int v, int p)
+{
+    if (v == V_HAT ? p != H_LOOP || song.param[v][p] < 100 : p != NPARAM + FX_MICRO || song.fm_x[v][FX_MICRO])
+        return 0;
+    if (tail_now(v) != TAIL_CLOUD)
+        return 0;
+    song.deep[v] &= 15;
+    return 1;
+}
 
 /* a drum held on PLAY and let go, or any there as the page is left: its last hit dies away no slower than the drum's own */
 static void let_go(int v)
@@ -1462,7 +1473,7 @@ static void voice_trigger(int v, int flags, float vel, int from_ratchet, const S
     int there = mv_morph[v] >= 0.5f && kit_there(); /* past half way to the morph's kit, that one's */
     if (!worn)
         worn = wear_of(v, there ? song.kit_wear[song.morph_to - 1][v] : song.wear[v], P, X);
-    if (!o->journey)
+    if (!o->journey && (worn || !((there ? song.kit_wear[song.morph_to - 1][v] : song.wear[v]) & 15))) /* (a timbre's depth goes with it) */
         o->journey = (there ? song.kit_deep[song.morph_to - 1][v] : song.deep[v]) & 15;
     int weave = worn & 255;
     if (weave != o->weave)
