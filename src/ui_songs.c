@@ -143,11 +143,27 @@ static void keep_device(Song *s, const Song *was)
 static void blank(Song *out)
 {
     static Song was;
+    int slot = live.cur_slot, kit = live.cur_kit; /* (making it moves them) */
     was = song;
     song_first();
+    live.cur_slot = slot, live.cur_kit = kit;
     keep_device(&song, &was);
     *out = song;
     song = was;
+    song_fit(out);
+}
+
+/* the same with its chains gone on to where they are now: only what a hand has changed is a change */
+static void blank_now(Song *out)
+{
+    static Song was;
+    blank(out);
+    was = song, song = *out;
+    if (live.cur_slot >= 0)
+        slot_load(live.cur_slot);
+    if (live.cur_kit >= 0)
+        kit_load(live.cur_kit);
+    *out = song, song = was;
     song_fit(out);
 }
 
@@ -156,7 +172,7 @@ static void take(void)
     static Song was, s;
     was = song;
     if (!job.name[0])
-        blank(&s), song_take(&s, sizeof s), live.cur_slot = live.cur_kit = 0;
+        blank(&s), song_take(&s, sizeof s);
     else if (!song_take(job.raw, job.got)) {
         say("%s ISN'T A SONG THIS HI5 CAN READ", job.name);
         return;
@@ -291,7 +307,7 @@ void songs_button(int b)
             say("%s IS THE SONG YOU ARE ON", song.name);
             break;
         }
-        blank(&fresh), now = song, song_fit(&now); /* (a loaded one is that already) */
+        blank_now(&fresh), now = song, song_fit(&now); /* (a loaded one is that already) */
         if (song.name[0] || memcmp(&fresh, &now, sizeof now))
             keep_as(song.name, 0);
         else if (!at) {
