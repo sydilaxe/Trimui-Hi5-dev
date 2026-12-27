@@ -5,16 +5,21 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "gfx.h"
 #include "form.h"
+#include "sketch.h"
 
 /* the thumbs' order: the low drums under the left one, the high ones under the right; and three buttons that
  * change the drums being held, or with none held the whole beat (with a mutator each) */
-static const int drum_btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
+static const int drum_btn[NV] = {BTN_LEFT, BTN_B, BTN_Y, BTN_X, BTN_A};
 static const struct { int btn, tex, mut; const char *name; } bender[] = {
-    {BTN_UP, TX_BEND, PF_MIRROR, "BEND"}, {BTN_RIGHT, TX_DUST, PF_LIMP, "DUST"}, {BTN_X, TX_HOLLOW, PF_TRADE, "HOLLOW"}};
+    {BTN_UP, TX_BEND, PF_MIRROR, "BEND"}, {BTN_RIGHT, TX_DUST, PF_LIMP, "DUST"}, {BTN_DOWN, TX_HOLLOW, PF_TRADE, "HOLLOW"}};
 #define NBEND 3
+/* their places on the page, as on the device: the drums, the other three */
+static const short bx[NV] = {82, 518, 478, 518, 558}, by[NV] = {396, 431, 396, 361, 396};
+static const short px[NBEND] = {122, 162, 122}, py[NBEND] = {361, 396, 431};
 /* what the buttons do to the whole beat beside their sounds, each from its level (perf_need); before that they only add up */
 static const struct { int tex, twice, pf; } turns[] = {
     {1 << TX_DUST | 1 << TX_HOLLOW, 0, PF_THIN}, {1 << TX_BEND | 1 << TX_DUST, 0, PF_FALL}, {1 << TX_DUST, 1, PF_PAIRS},
@@ -472,6 +477,8 @@ void play_tick(int ms)
         twice = 0;
 }
 
+int flower; /* PLAY's picture, the device's: FLOWER_* */
+float flower_ms, flower_worst; /* what it takes to draw: about, and the most since it was last set */
 void ui_play_save(char *line, int size)
 {
     int n = snprintf(line, size, "%d", ui_play_level(0));
@@ -479,7 +486,7 @@ void ui_play_save(char *line, int size)
         n += snprintf(line + n, size - n, " %d", i < NTIMB ? form.rank[i] : form.on[i - NTIMB]);
     for (int i = 0; i < NV + NBOND; i++)
         n += snprintf(line + n, size - n, " %d", i < NV ? form.set[i] : form.pair[i - NV]);
-    snprintf(line + n, size - n, " %d", rec_tracks);
+    snprintf(line + n, size - n, " %d %d", rec_tracks, flower);
 }
 
 void ui_play_load(const char *line)
@@ -499,6 +506,7 @@ void ui_play_load(const char *line)
     for (int i = 0; i < NV + NBOND; i++)
         *(i < NV ? &form.set[i] : &form.pair[i - NV]) = strtol(end, &end, 10) > 0;
     rec_tracks = strtol(end, &end, 10) > 0;
+    flower = clampi((int)strtol(end, &end, 10), 0, NFLOWER - 1);
 }
 
 int ui_play_level(int set)
@@ -537,6 +545,28 @@ static void draw_key(int cx, int cy, int btn, uint32_t c, int down, int v)
     }
 }
 
+/* PLAY's picture out of a sketchbook (sketch.c), in the lotus's place: 0 when the lotus is chosen or sketch.art isn't there. All
+ * that draw_play knows of it is this */
+static int draw_sketch(int drums)
+{
+    struct timespec t0, t1;
+    if (flower == FLOWER_LOTUS || !sketch_ready())
+        return 0;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t0);
+    gfx_fill(0, 52, SCREEN_W, 404, C_BG);
+    sketch_draw(page_fb, play_now, flash, vcol, drums, flower == FLOWER_SKETCH);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t1);
+    float ms = (float)(t1.tv_sec - t0.tv_sec) * 1e3f + (float)(t1.tv_nsec - t0.tv_nsec) * 1e-6f;
+    flower_ms += (ms - flower_ms) * 0.05f, flower_worst = fmaxf(ms, flower_worst);
+    for (int v = 0; v < NV; v++) { /* a held drum's line goes to these petals */
+        float x, y;
+        sketch_tip(v, &x, &y), form_foot_at(v, x, y);
+    }
+    if (form.show && (form.show_t += 1.f / 60.f) >= 1.f) /* (form_draw counts it otherwise) */
+        form.show = 0;
+    return 1;
+}
+
 /* the world, and as few words as will do */
 void draw_play(void)
 {
@@ -550,34 +580,42 @@ void draw_play(void)
     form.roll = roll_of(tex, drums);
     form.tail = live.tail;
     int pad = pad_held();
-    form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
+    if (!draw_sketch(drums))
+        form_draw(play_now, flash, (const float (*)[NROW])rflash, vcol, on, drums, open);
     for (int v = 0; v < NV; v++) {
-        int x = FORM_X(v), id = (live.worn[v] & 255) - 1;
-        float fx, fy; /* every button has its line into its section; held, it is live */
-        form_foot(v, &fx, &fy);
-        if (drums >> v & 1)
-            form_wire(x, 345, fx, fy, v, gfx_mix(vcol[v], C_TEXT, 0.5f), 1.f);
-        else
-            gfx_stroke(x, 344, fx, fy, 1.f, gfx_mix(C_BG, vcol[v], 0.35f));
-        draw_key(x, 362, drum_btn[v], vcol[v], drums >> v & 1, v);
-        text_c(x, 383, voice_names[v], id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
+        int id = (live.worn[v] & 255) - 1, left = v == V_SUB || v == V_SNARE, fh = gfx_font_h(FONT_SMALL) / 2;
+        draw_key(bx[v], by[v], drum_btn[v], vcol[v], drums >> v & 1, v);
+        gfx_text(left ? bx[v] - 25 - gfx_text_w(voice_names[v], FONT_SMALL) : bx[v] + 27, by[v] - fh, voice_names[v],
+                 id >= 0 ? gfx_mix(vcol[v], C_TEXT, 0.4f) : C_DIM, FONT_SMALL);
     }
     for (int i = 0; i < NBEND; i++) {
-        int x = 182 + i * 150, down = pad_set ? pad == i : tex >> bender[i].tex & 1, open_ = form.level >= pad_need(pad_set, i);
-        for (int v = 0; v < NV && down; v++) /* into the drums it changes */
-            if (!drums || drums >> v & 1 || pads[pad_set][i].kind == PAD_TURN)
-                form_wire(x - 32, 417, FORM_X(v), 402, v, gfx_mix(0xa886ff, vcol[v], 0.4f), drums ? 1.f : 0.6f);
-        draw_key(x - 32, 432, bender[i].btn, down ? C_ACCENT : open_ ? gfx_mix(C_DIM, C_ACCENT, 0.45f) : C_LINE, down, -1);
+        int down = pad_set ? pad == i : tex >> bender[i].tex & 1, open_ = form.level >= pad_need(pad_set, i);
+        draw_key(px[i], py[i], bender[i].btn, down ? C_ACCENT : open_ ? gfx_mix(C_DIM, C_ACCENT, 0.45f) : C_LINE, down, -1);
         char name[16];
         if (open_)
             snprintf(name, sizeof name, "%s", pads[pad_set][i].name);
         else
             snprintf(name, sizeof name, "LEVEL %d", pad_need(pad_set, i));
-        gfx_text(x - 10, 432 - gfx_font_h(FONT_SMALL) / 2, name, down ? C_TEXT : open_ ? C_DIM : C_LINE, FONT_SMALL);
+        gfx_text(px[i] + 26, py[i] - gfx_font_h(FONT_SMALL) / 2, name, down ? C_TEXT : open_ ? gfx_mix(C_DIM, C_ACCENT, 0.45f) : C_LINE, FONT_SMALL);
     }
-    text_c(592, 420, "SELECT", C_DIM, FONT_SMALL);
-    for (int i = 0; i < NSET; i++) /* the sets, the one that is on */
-        gfx_disc(567 + i * 10, 446, i == pad_set ? 3.5f : 2.f, i == pad_set ? C_ACCENT : set_open(i) ? C_DIM : C_LINE);
+    static const short ex[NV] = {82, 503, 476, 503, 573}, ey[NV] = {381, 431, 380, 361, 388}; /* a held drum's line leaves its button here */
+    static const short kx[NV] = {40, 395, 470, 540, 622}, ky[NV] = {330, 424, 345, 330, 372}; /* and bends round here */
+    for (int v = 0; v < NV; v++) {
+        float x0, y0;
+        if (!(drums >> v & 1))
+            continue;
+        form_foot(v, &x0, &y0);
+        float lx = x0, ly = y0;
+        for (int i = 1; i <= 40; i++) {
+            float z = i / 40.f, w = sinf(3.14159f * z) * 4.f * sinf(z * 31.f - (float)play_now * 2.f), p = (1 - z) * (1 - z), q = 2 * z * (1 - z);
+            float x = x0 * p + kx[v] * q + ex[v] * z * z + w, y = y0 * p + ky[v] * q + ey[v] * z * z + w;
+            gfx_stroke(lx, ly, x, y, 1.8f, gfx_mix(vcol[v], C_TEXT, 0.4f));
+            lx = x, ly = y;
+        }
+    }
+    text_c(320, 431 - gfx_font_h(FONT_SMALL) / 2, "SELECT", C_DIM, FONT_SMALL);
+    for (int i = 0; i < NSET; i++)
+        gfx_disc(295 + i * 10, 446, i == pad_set ? 3.5f : 2.f, i == pad_set ? C_ACCENT : set_open(i) ? C_DIM : C_LINE);
     char s[48];
     snprintf(s, sizeof s, "LEVEL %d", form.level);
     gfx_text(10, 56, s, C_DIM, FONT_SMALL);
@@ -604,4 +642,10 @@ void draw_play(void)
         form_fuse(tex, 320, 64, 11.f, 0xa886ff), form_fuse(tex, 320, 64, 5.f, 0xa886ff);
     else if (fused && tex_need(tex) <= live.play_level)
         form_fuse(tex, 320, 64, 11.f, 0xa886ff);
+}
+
+int ui_flower_cost(float *ms, float *most)
+{
+    *ms = flower_ms, *most = flower_worst;
+    return page == PAGE_PLAY && flower_ms > 0.f;
 }

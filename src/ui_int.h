@@ -111,6 +111,10 @@ extern float meter_disp[NV + 1], in_disp, flash[NV], rflash[NV][NROW], ripple[NV
 extern const UpdateStatus *upd;
 extern int upd_open;
 int aud_up(void); /* the audio pop-up is */
+extern uint32_t *page_fb;     /* where the page is being drawn */
+enum { FLOWER_SKETCH, FLOWER_PLAIN, FLOWER_LOTUS, NFLOWER }; /* PLAY's picture: sketch.c's with its blue line, without, form.c's lotus */
+extern int flower;
+extern float flower_ms, flower_worst;
 extern int rec_tracks;        /* a recording: 0 the mix, 1 each lane beside it */
 void remix_press(int down); /* the REMIX pressed, or let go; under the lock */
 extern int remix_cc;

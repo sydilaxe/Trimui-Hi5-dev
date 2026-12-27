@@ -31,6 +31,7 @@
 #include "ui.h"
 #include "ui_int.h"
 #include "form.h"
+#include "sketch.h"
 #include "update.h"
 #include "visual.h"
 
@@ -650,7 +651,7 @@ static int test_multichannel(const char *out)
     const UapRow *ir = ui_input_rows(&nr);
     char v[80];
     ir[4].value(v, sizeof v, ir[4].ud);
-    int rows = nr == 6 && !strcmp(ir[4].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
+    int rows = nr == 7 && !strcmp(ir[4].label, "ROUTING") && !strncmp(v, "MIX ONLY", 8);
     ir[4].adjust(+1, ir[4].ud);
     ir = ui_input_rows(&nr);
     rows &= uar_page_which(&mcr_page) == MCR_P_STEMS && nr == 7 && !strcmp(ir[0].label, "SUB") && !strcmp(ir[3].label, "PERC") &&
@@ -697,7 +698,7 @@ static int test_multichannel(const char *out)
     rows &= !uar_page_is_open(&mcr_page);
     ir[5].adjust(-1, ir[5].ud);
     ir = ui_input_rows(&nr);
-    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 6 && !strcmp(ir[0].label, "INPUT TO");
+    rows &= uar_page_which(&mcr_page) == MCR_P_MIX && nr == 7 && !strcmp(ir[0].label, "INPUT TO");
     ui_set_channels(2, 2);
     song_default();
     printf("multichannel saved: kept %d, a v0.0.12 save loads with them off %d; routing rows %d\n", kept, old, rows);
@@ -820,7 +821,7 @@ static void test_audio_input(const char *out, uint32_t *fb)
     ir[0].adjust(+1, ir[0].ud); /* INPUT TO: OFF -> ALL FM */
     ir[1].adjust(+1, ir[1].ud); /* MODULATES: CARRIER -> MODULATOR */
     ir[2].adjust(+1, ir[2].ud), ir[2].adjust(+1, ir[2].ud); /* DEPTH 40 -> 50 */
-    int routed = nr == 6 && !strcmp(ir[4].label, "ROUTING") && song.in_route == IN_ALL &&
+    int routed = nr == 7 && !strcmp(ir[4].label, "ROUTING") && song.in_route == IN_ALL &&
                  song.in_target == INT_MODULATOR && song.in_depth == 50;
     ir[0].press(ir[0].ud);
     int off = song.in_route == IN_OFF;
@@ -842,6 +843,36 @@ static void test_audio_input(const char *out, uint32_t *fb)
     song_default();
     all_ok &= test_multichannel(out);
     printf("audio input, all: %d\n", all_ok);
+}
+
+/* ---- PLAY's sketched flower: its file whole or not taken, both flowers on the page, the choice kept */
+static void test_flower(const char *out, const char *samples)
+{
+    static uint32_t fb[2][SCREEN_W * SCREEN_H];
+    char path[512], line[160], v[64];
+    int nr, ok, same = 1, kept, off = !sketch_ready() && !sketch_load("/none");
+    snprintf(path, sizeof path, "%s/../sketch.art", samples);
+    if (!sketch_load(path)) {
+        printf("sketch flower: no sketch.art here, the lotus stays %d (want 1: 1)\n", off);
+        return;
+    }
+    const UapRow *row = ui_input_rows(&nr) + nr - 2;
+    song_default(), ui_play_load("4"), ui_set_page(PAGE_PLAY), engine_set_playing(1);
+    static int16_t a[2 * (RATE / 60)];
+    for (int q = 0; q < 2; q++) {
+        for (int i = 0; i < 300; i++)
+            engine_render(a, RATE / 60), ui_tick(16), ui_draw(fb[q]);
+        snprintf(path, sizeof path, "%s/play_%s.ppm", out, q ? "lotus" : "sketch"), write_ppm(path, fb[q]);
+        if (!q)
+            row->value(v, sizeof v, row->ud), ok = !strncmp(v, "SKETCH  ", 8), row->press(row->ud), row->press(row->ud);
+    }
+    for (int i = 60 * SCREEN_W; i < 340 * SCREEN_W && same; i++)
+        same = fb[0][i] == fb[1][i];
+    ui_play_save(line, sizeof line), ui_play_load("4"), row->value(v, sizeof v, row->ud), ok &= !strncmp(v, "SKETCH  ", 8);
+    ui_play_load(line), row->value(v, sizeof v, row->ud), kept = !strcmp(v, "LOTUS") && !strcmp(row->label, "FLOWER");
+    engine_set_playing(0), ui_play_load("4");
+    printf("sketch flower: without its file the lotus %d, with it the sketch %d and the lotus still 1 row away %d, kept %d (want 1: %d)\n", off, ok,
+           !same, kept, off && ok && !same && kept);
 }
 
 /* ---- the FM extras: ALGO, RATIO2, the waveforms, M.DEC, MICRO, CLICK; the ready-made sounds */
@@ -1271,14 +1302,14 @@ static int auto_plain; /* without the three that change them */
 static void play_auto(void)
 {
     static const struct { short at, len; signed char btn; } does[] = { /* in 32nds */
-        {0, 3, BTN_DOWN}, {8, 3, BTN_Y}, {12, 2, BTN_DOWN}, {16, 3, BTN_B}, {20, 2, BTN_B}, {22, 2, BTN_B}, {24, 3, BTN_A}, {28, 3, BTN_Y},
-        {32, 28, BTN_B}, {44, 14, BTN_UP}, {64, 3, BTN_LEFT}, {70, 3, BTN_LEFT}, {76, 3, BTN_DOWN}, {80, 14, BTN_Y}, {80, 14, BTN_A},
-        {96, 14, BTN_RIGHT}, {104, 6, BTN_X}, {112, 14, BTN_LEFT}, {114, 12, BTN_X}};
+        {0, 3, BTN_B}, {8, 3, BTN_Y}, {12, 2, BTN_B}, {16, 3, BTN_X}, {20, 2, BTN_X}, {22, 2, BTN_X}, {24, 3, BTN_A}, {28, 3, BTN_Y},
+        {32, 28, BTN_X}, {44, 14, BTN_UP}, {64, 3, BTN_LEFT}, {70, 3, BTN_LEFT}, {76, 3, BTN_B}, {80, 14, BTN_Y}, {80, 14, BTN_A},
+        {96, 14, BTN_RIGHT}, {104, 6, BTN_DOWN}, {112, 14, BTN_LEFT}, {114, 12, BTN_DOWN}};
     int at = live.step * 2 % 128 + (live.step < 0 ? 128 : 0), want[BTN_COUNT] = {0};
     for (unsigned i = 0; i < sizeof does / sizeof does[0]; i++)
         want[does[i].btn] |= at >= does[i].at && at < does[i].at + does[i].len;
     for (int b = 0; b < BTN_COUNT; b++)
-        if (want[b] != ui_held(b) && !(auto_plain && (b == BTN_UP || b == BTN_RIGHT || b == BTN_X)) && b != BTN_L1 && b != BTN_R1 && b != BTN_START && b != BTN_MENU)
+        if (want[b] != ui_held(b) && !(auto_plain && (b == BTN_UP || b == BTN_RIGHT || b == BTN_DOWN)) && b != BTN_L1 && b != BTN_R1 && b != BTN_START && b != BTN_MENU)
             ui_button(b, want[b]);
 }
 
@@ -1328,7 +1359,7 @@ static void play_pairs(const char *out)
 {
     static const struct { signed char a, b, ta, tb; } does[] = {{V_SNARE, V_PERC, 1, 6}, {V_KICK, V_HAT, 5, 4}, {V_SUB, V_PERC, 3, 8},
         {V_SNARE, V_HAT, 12, 7}, {V_KICK, V_PERC, 2, 10}, {V_SUB, V_SNARE, 9, 11}};
-    static const int btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
+    static const int btn[NV] = {BTN_LEFT, BTN_B, BTN_Y, BTN_X, BTN_A};
     enum { PAIRS = sizeof does / sizeof does[0] };
     static float a[RATE];
     static uint32_t fb[SCREEN_W * SCREEN_H];
@@ -1413,11 +1444,11 @@ static int links_ok(void)
     ui_set_page(PAGE_PLAY), ui_tick(16);
     ui_button(BTN_A, 1), ui_tick(16);
     ok &= !live.link[V_HAT];
-    ui_button(BTN_DOWN, 1), ui_tick(16);
+    ui_button(BTN_B, 1), ui_tick(16);
     ok &= live.link[V_HAT] == V_KICK + 1 && live.link[V_KICK] == V_HAT + 1 && !live.link[V_SUB];
     ui_button(BTN_A, 0), ui_tick(16);
     ok &= !live.link[V_HAT] && !live.link[V_KICK];
-    ui_button(BTN_DOWN, 0), ui_tick(16);
+    ui_button(BTN_B, 0), ui_tick(16);
     return ok;
 }
 
@@ -1426,7 +1457,7 @@ static int links_ok(void)
 static void play_bonds(const char *out)
 {
     static const signed char at[6][2] = {{V_SNARE, V_PERC}, {V_KICK, V_HAT}, {V_SUB, V_SNARE}, {V_SUB, V_KICK}, {V_PERC, V_HAT}, {V_KICK, V_PERC}};
-    static const int btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
+    static const int btn[NV] = {BTN_LEFT, BTN_B, BTN_Y, BTN_X, BTN_A};
     static float a[RATE];
     static uint32_t fb[SCREEN_W * SCREEN_H];
     char path[512];
@@ -1452,7 +1483,7 @@ static void play_bonds(const char *out)
             form.grow[k] = fminf(form.grow[k], 0.7f);
         ui_button(btn[B], (s >= 0 && s < 7) || (s >= 12 && s < 76)), ui_button(BTN_R1, s == 4);
         ui_button(btn[A], (s >= 8 && s < 76));
-        static const int pad[3] = {BTN_UP, BTN_RIGHT, BTN_X};
+        static const int pad[3] = {BTN_UP, BTN_RIGHT, BTN_DOWN};
         ui_button(pad[d % 3], s >= 62 && s < 74);
         engine_render_io(NULL, a, RATE / 60);
         for (int k = 0; k < RATE / 60 * 2; k++)
@@ -1559,7 +1590,7 @@ static int bonds_ok(void)
     ui_set_page(PAGE_PLAY), ui_tick(16);
     ui_button(BTN_Y, 1), press(BTN_R1), ui_tick(16);
     int chose = form.on[V_SNARE] == 1 && live.worn[V_SNARE] == (1 | 1 << 8);
-    ui_button(BTN_B, 1), press(BTN_R1), press(BTN_R1), ui_tick(16);
+    ui_button(BTN_X, 1), press(BTN_R1), press(BTN_R1), ui_tick(16);
     chose &= form.on[V_PERC] == 7 && form_mate(V_SNARE) == V_PERC && !live.bond;
     int l0 = form.level;
     for (int k = 0; k < 100; k++)
@@ -1570,7 +1601,7 @@ static int bonds_ok(void)
     for (int k = 0; k < 260; k++) /* two bars, and it turns over */
         ui_tick(16);
     chose &= live.bond == 1 && live.bond_turn;
-    ui_button(BTN_B, 0), ui_tick(16);
+    ui_button(BTN_X, 0), ui_tick(16);
     chose &= !live.bond && !live.bond_turn;
     form.grow[V_SNARE] = 0.99f, ui_button(BTN_Y, 0), ui_tick(500), ui_button(BTN_Y, 1);
     chose &= form.on[V_SNARE] == 1 && form.grow[V_SNARE] < 0.5f; /* opened: what is found does not replace it */
@@ -1590,7 +1621,7 @@ static int bonds_ok(void)
 /* a hand that answers the call, late or early by off steps; skip leaves its last hit out */
 static void call_hand(double off, int skip)
 {
-    static const int btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
+    static const int btn[NV] = {BTN_LEFT, BTN_B, BTN_Y, BTN_X, BTN_A};
     double at = engine_position() - live.call_at - 16.0;
     int last = 0;
     for (int k = 0; k < 16; k++)
@@ -1650,7 +1681,7 @@ static void play_call(const char *out)
 static int calls_ok(void)
 {
     static float a[RATE];
-    static const int btn[NV] = {BTN_LEFT, BTN_DOWN, BTN_Y, BTN_B, BTN_A};
+    static const int btn[NV] = {BTN_LEFT, BTN_B, BTN_Y, BTN_X, BTN_A};
     int ok = 1, sizes[12] = {0}, n = 0, sane = 1;
     song_default();
     ui_play_load("4");
@@ -2875,12 +2906,12 @@ static void test_keep(const char *out, uint32_t *fb)
     int clean = 1;
     for (int way = 0; way < 3; way++) {
         ui_set_page(PAGE_PLAY), engine_set_playing(1);
-        ui_button(BTN_LEFT, 1), ui_button(BTN_DOWN, 1), ui_button(BTN_RIGHT, 1), ui_midi_note(0, 38, 100), grains_run(48, n);
+        ui_button(BTN_LEFT, 1), ui_button(BTN_B, 1), ui_button(BTN_RIGHT, 1), ui_midi_note(0, 38, 100), grains_run(48, n);
         clean &= live.bond != 0 && live.link[0] && live.perf;
         engine_set_playing(0);
         if (way == 0)
             ui_set_page(PAGE_SYNTH);
-        ui_button(BTN_LEFT, 0), ui_button(BTN_DOWN, 0), ui_button(BTN_RIGHT, 0);
+        ui_button(BTN_LEFT, 0), ui_button(BTN_B, 0), ui_button(BTN_RIGHT, 0);
         way == 1 ? (void)ui_midi_cc(0, 123, 0) : ui_midi_let_go();
         ui_tick(16);
         clean &= !live.bond && !live.perf && !live.tex_drums;
@@ -3287,12 +3318,12 @@ static void test_own(const char *out, uint32_t *fb)
 static void test_turns(const char *out, uint32_t *fb)
 {
     static const struct { int a, b, c, twice, d1, d2, pf, level, fewer; const char *shot; } T[] = {
-        {BTN_RIGHT, BTN_X, -1, 0, -1, -1, PF_THIN, 2, 1, "play_thin"},   {BTN_UP, BTN_RIGHT, -1, 0, -1, -1, PF_FALL, 3, 0, "play_fall"},
-        {BTN_RIGHT, -1, -1, 1, -1, -1, PF_PAIRS, 4, 1, "play_two"},      {BTN_UP, BTN_X, -1, 0, -1, -1, PF_GAPS, 5, 0, "play_gaps"},
-        {BTN_UP, -1, -1, 1, -1, -1, PF_HALF, 6, 1, "play_half"},         {BTN_UP, BTN_RIGHT, BTN_X, 0, -1, -1, PF_GATHER, 7, 0, "play_gather"},
-        {BTN_X, -1, -1, 1, -1, -1, PF_TOLL, 9, 1, "play_toll"},          {BTN_X, -1, -1, 0, BTN_DOWN, BTN_B, PF_ALONE, 11, 1, "play_alone"},
+        {BTN_RIGHT, BTN_DOWN, -1, 0, -1, -1, PF_THIN, 2, 1, "play_thin"},   {BTN_UP, BTN_RIGHT, -1, 0, -1, -1, PF_FALL, 3, 0, "play_fall"},
+        {BTN_RIGHT, -1, -1, 1, -1, -1, PF_PAIRS, 4, 1, "play_two"},      {BTN_UP, BTN_DOWN, -1, 0, -1, -1, PF_GAPS, 5, 0, "play_gaps"},
+        {BTN_UP, -1, -1, 1, -1, -1, PF_HALF, 6, 1, "play_half"},         {BTN_UP, BTN_RIGHT, BTN_DOWN, 0, -1, -1, PF_GATHER, 7, 0, "play_gather"},
+        {BTN_DOWN, -1, -1, 1, -1, -1, PF_TOLL, 9, 1, "play_toll"},          {BTN_DOWN, -1, -1, 0, BTN_B, BTN_X, PF_ALONE, 11, 1, "play_alone"},
         {BTN_UP, -1, -1, 0, BTN_Y, -1, -1, 8, 0, "play_roll_fall"},      {BTN_RIGHT, -1, -1, 0, BTN_Y, -1, -1, 10, 0, "play_roll_threes"},
-        {BTN_X, -1, -1, 0, BTN_Y, -1, -1, 12, 0, "play_roll_between"}};
+        {BTN_DOWN, -1, -1, 0, BTN_Y, -1, -1, 12, 0, "play_roll_between"}};
     static float o[2 * RATE];
     char path[512], line[32];
     int does = 1, gone = 1, locked = 1, sane = 1;
@@ -3407,7 +3438,7 @@ static void pad_song(int set, int level)
 }
 static void test_pads(const char *out, uint32_t *fb)
 {
-    static const int btn[3] = {BTN_UP, BTN_RIGHT, BTN_X};
+    static const int btn[3] = {BTN_UP, BTN_RIGHT, BTN_DOWN};
     static const struct { signed char set, i, level, tail, pf; const char *shot; } T[] = {
         {1, 0, 1, TAIL_ECHO, -1, "pad_echo"}, {1, 1, 3, TAIL_CLOUD, -1, "pad_cloud"}, {1, 2, 6, TAIL_BACK, -1, "pad_back"},
         {2, 0, 4, 0, PF_APART, "pad_apart"}, {2, 1, 8, 0, PF_RUSH, "pad_rush"}, {2, 2, 10, 0, PF_ANSWER, "pad_answer"},
@@ -4972,5 +5003,6 @@ int main(int argc, char **argv)
     test_grains();
     test_keep(out, fb);
     test_songs(out, fb);
+    test_flower(out, argc > 2 ? argv[2] : ".");
     return 0;
 }

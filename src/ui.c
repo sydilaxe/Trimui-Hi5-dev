@@ -1,5 +1,6 @@
 /* HI5's pages: the state they share, the buttons and what they do, UNDO, the tick (ui_int.h: how the UI's files share it) */
 #include "ui_int.h"
+#include "sketch.h"
 
 #include <errno.h>
 #include <math.h>
@@ -1294,7 +1295,7 @@ static void action(int b, int repeats)
  * voice, SUB to PERC, its own modulator (an input or another voice), the target and the depth; A goes from one of the three
  * to the next, left / right change it. Then INPUT GAIN; ROUTING, brickio's routing page (mcroute.h; left / right step its
  * presets, A opens it); and RECORD, what R2 + START records: the setup's, not the song's */
-enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_REC, IR_V0 };
+enum { IR_ROUTE, IR_TARGET, IR_DEPTH, IR_GAIN, IR_REC, IR_FLOWER, IR_V0 };
 enum { VP_SRC, VP_TARGET, VP_DEPTH, NVP };
 static int v_part; /* which of the three left / right change, on every voice's row alike */
 static int in_chans = 2; /* the interface's inputs, from the platform (ui_set_channels) */
@@ -1317,6 +1318,12 @@ static void in_value(char *v, int n, void *ud)
     case IR_ROUTE: snprintf(v, (size_t)n, "%s", in_route_name(song.in_route)); break;
     case IR_TARGET: snprintf(v, (size_t)n, "%s", in_target_name(song.in_target)); break;
     case IR_DEPTH: snprintf(v, (size_t)n, "%d", song.in_depth); break;
+    case IR_FLOWER: /* and what it costs to draw, for tuning */
+        if (flower == FLOWER_LOTUS || !sketch_ready())
+            snprintf(v, (size_t)n, "LOTUS%s", flower == FLOWER_LOTUS ? "" : " (NO SKETCH.ART)");
+        else
+            snprintf(v, (size_t)n, "%s  %.1f MS, MOST %.1f", flower == FLOWER_PLAIN ? "SKETCH, NO BLUE" : "SKETCH", flower_ms, flower_worst);
+        break;
     case IR_REC: snprintf(v, (size_t)n, "%s", rec_tracks ? "MIX + EACH DRUM" : "MIX"); break;
     case IR_GAIN: {
         /* the input's level after the gain, peak dBFS */
@@ -1347,6 +1354,7 @@ static void in_adjust(int dir, void *ud)
     case IR_ROUTE: song.in_route = wrap(song.in_route + dir, NINROUTE); break;
     case IR_TARGET: song.in_target = wrap(song.in_target + dir, NINTARGET); break;
     case IR_DEPTH: song.in_depth = clampi(song.in_depth + dir * 5, 0, 100); break;
+    case IR_FLOWER: flower = wrap(flower + dir, NFLOWER), flower_ms = flower_worst = 0.f; break;
     case IR_REC: rec_tracks = !rec_tracks; break;
     case IR_GAIN: song.in_gain = clampi(song.in_gain + dir, IN_GAIN_MIN, IN_GAIN_MAX); break;
     }
@@ -1376,7 +1384,7 @@ static void in_rec_press(void *ud) { in_adjust(1, ud); }
 #define ROUTING {"ROUTING", uar_row_value, uar_row_adjust, uar_row_press, &mcr_page, UAP_ROW_GAP}
 static const UapRow in_rows[] = {
     ROW("INPUT TO", IR_ROUTE, in_route_press), ROW("MODULATES", IR_TARGET, NULL), ROW("DEPTH", IR_DEPTH, NULL),
-    ROW("INPUT GAIN", IR_GAIN, NULL), ROUTING, ROW("RECORD", IR_REC, in_rec_press),
+    ROW("INPUT GAIN", IR_GAIN, NULL), ROUTING, ROW("FLOWER", IR_FLOWER, in_rec_press), ROW("RECORD", IR_REC, in_rec_press),
 };
 static const UapRow in_rows_mc[] = {
     ROW("SUB", IR_V0 + V_SUB, in_voice_press), ROW("KICK", IR_V0 + V_KICK, in_voice_press),

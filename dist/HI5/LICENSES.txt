@@ -22,3 +22,6 @@ Also in the program or this folder:
   Mbed TLS        Apache-2.0 or GPL-2.0-or-later (LICENSE-mbedtls.txt)
   Noto Sans Mono  the font's letters, SIL OFL 1.1
   cacert.pem      Mozilla's CA certificates, MPL 2.0
+
+The drawings in sketch.art are not under any of these licences: all rights in
+them stay with the artist, HI5's author.

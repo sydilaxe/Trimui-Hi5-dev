@@ -223,18 +223,22 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
     takes the place of changes you haven't saved to one.
   - On MIDI or START: up / down or A changes it (see [USB: MIDI clock and audio](#usb-midi-clock-and-audio)); left / right go on.
 - **PLAY** is for your hands. A lotus lies on its water, four rings of petals round a core, and each drum has the petals
-  over its own button, in the order of your thumbs: **left** SUB, **down** KICK, **Y** SNARE, **B** PERC, **A** HAT.
+  of its own place, left to right. The buttons are **left** SUB, **B** KICK, **Y** SNARE, **X** PERC, **A** HAT.
   Struck, they open. They go between pools of colour running into each other and the drum's own waveforms, slowly by
   themselves; play or hold a drum and its waveform comes out, let it ring and the colour runs back.
+  - **The flower has two pictures.** With `sketch.art` beside the app it is drawn the way a sketchbook is: what a drum's petals look like
+    follows its sound and its beat, a plain beat has a few plain petals, a busy one brings drawings, paper and paint into some of them, and
+    when you stop it dissolves. **FLOWER** on the audio pop-up (hold MENU) goes between that, the same without its blue line, and the lotus.
+    Without the file there is only the lotus.
   - **Tap** a drum to play it. **Hold** it and it rolls in time, faster from the second beat, going from a valve's warmth
     to a 12 bit memory's steps the longer you hold.
   - **Hold two** and they play into each other: each one's sound bends the other's FM, each one's grains open and shut the
     other's and set off its own, deeper the longer you hold. A current runs between them, and they take on each other's
     shape and colour. With three or more, each plays into the next one round.
-  - **Up, right and X are three pads. Hold one, and that is all it takes.** **SELECT** goes on to the next three; the names are on
+  - **Up, right and down are three pads. Hold one, and that is all it takes.** **SELECT** goes on to the next three; the names are on
     the screen, and a pad not open yet says at which level it will be. The dots under SELECT are the sets.
 
-    | Pads | Up | Right | X |
+    | Pads | Up | Right | Down |
     |---|---|---|---|
     | Tone | **BEND** a tone that warps while the note stays put | **DUST** grains | **HOLLOW** a ring modulated shell |
     | Effects | **ECHO** again a dotted 8th apart, darker and more folded each time | **CLOUD** (level 3) grains of what was just played, scattered after it | **BACK** (6) each beat backwards in the next one, swelling into it |
@@ -553,6 +557,7 @@ the settings made once and left, with the path, the hardware's format and the un
 | DEPTH | With every voice in the main mix: how much, 0-100, in steps of 5 |
 | INPUT GAIN | The input's trim, -24 to +24 dB, with its level beside it (peak dB, CLIP past full scale) |
 | ROUTING | brickio's routing page, the same page as in TrimFX and RadioScan. Left / right step its presets; A opens the page (see [Routing](#routing)). Kept in `routing.txt` (your setup, not the song) |
+| FLOWER | PLAY's picture: SKETCH, SKETCH without its blue line, or LOTUS; beside it, what a frame of it takes to draw. Not shown while a drum has an output of its own |
 | RECORD | What **R2 + START** records: MIX, or MIX + EACH DRUM (see [Recording](#recording)) |
 | MORE | A opens the page with the rows below; B goes back |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
