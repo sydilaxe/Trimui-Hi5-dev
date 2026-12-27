@@ -460,7 +460,15 @@ void cell_step_turn(int v, int r, int dir);      /* its steps (and HIT's locks) 
 int cell_step_bit(int v, int r, int step);
 int cell_step_flip(int v, int r, int step);      /* on / off: its new state (off: a HIT step's locks cleared) */
 int cell_step_set(int v, int r, int step);       /* set (left set if it is): its bit */
-void song_default(void);
+void song_default(void); /* the song older saves are filled up from, and the harness starts from: keep it as it is */
+void song_first(void);   /* the one a player starts from: the default kits in 1 to NFIRST, the first one on, over a plain beat */
+/* the default kits: they are in the app, so one can be put back whatever became of it */
+#define NFIRST 3
+enum { FIRST_OWN = -1, FIRST_ALL = -2 };
+const char *first_kit_name(int k);
+int first_kit_for(int i);           /* the one that goes into kit slot i: its own by name, or in an empty slot the first one the song hasn't
+                                     * got; FIRST_OWN: another kit is there, FIRST_ALL: the song has them all */
+void first_kit_put(int i, int k);   /* default kit k into slot i, and on */
 /* 1, or 0 with errno: the file that was there stays as it was. Waits until the card has it (a power cut leaves the old
  * song or the new one), which can take a while: not on a thread that plays or draws */
 int song_write(const Song *s, const char *path);

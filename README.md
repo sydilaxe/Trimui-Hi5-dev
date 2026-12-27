@@ -186,6 +186,13 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
     the end. The pattern loaded wears the sound as its ring, and the drums' dots jump as they hit.
   - **Y on a kit names it**: A on NAME opens the keyboard, START is done, and START again saves. The name shows beside KITS and
     on MOTION's MORPH TO, and is kept with the song.
+  - **The three default kits.** A new song has them in kits 1 to 3 and starts on the first: **FM-SOFT** (deep and round), **FM-WOOD** (short,
+    dry knocks) and **FM-METAL** (hard and ringing). They are plain two-operator FM: GRAINS, LOOP, CHAOS, KEYS, FM.BY, SCAN and the
+    modulators are off, and the beat under them (pattern A) is HIT rows alone. Kit 4 (HI5) and pattern B are what HI5 opened on up to 1.0.
+    - **Hold A and press X on one to have it back as it came**, whatever you have changed or saved over it (R2 + L1 undoes that).
+    - In a song that hasn't got them, the same on an **empty** kit puts the next one there. A kit of your own is never replaced this way.
+    - They are far apart, so they show what a [morph](#motion) does: on SYNTH's MOTION view go down to MORPH TO, set to kit 2 in
+      a new song, and press **Y** to jump across, or hold **X** to glide.
   - **PLAY CHAIN** (A on it, or **B** anywhere among the patterns and kits) plays the chain, or goes back to repeating the pattern that is on.
   - **The chain** is two rings of up to 16 steps: patterns, and kits. Each goes round **by itself**, so three bars of kits over
     four bars of patterns meet differently each time. With no patterns in it the kits go round over the pattern that is on, and

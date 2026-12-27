@@ -59,6 +59,10 @@ Where the code comes from:
 - Saves up to `SONG_MAGIC_V17` had eight kits and eight pattern slots, and those of test builds (V18, V19) other numbers: `widen` spreads them into today's
   layout before anything else, so `SONG_Vn_SIZE` are places in today's `Song`. Changing `NKIT`, `NSLOT` or a kit's or a slot's fields
   again needs a new magic and a place in that table.
+- The default kits (`first_kits`, `song_first`, `first_kit_for`, `first_kit_put`): what a new song opens on, plain two-operator FM with every extra at 0
+  and only numbers between them, so a MORPH glides all the way. Keep them simple, far apart and about as loud as each other
+  (`build/hi5_test DIR HI5/samples --kits`: the checks and two clips). They live in the app, and A held + X on SONG puts one back; a player's own kit
+  is never written over by that. `song_default` is another thing: what older saves are filled up from and the harness starts from. Leave it as it is.
 - The chain is two rings, `Song.chain_*` and `Song.kchain_*`, each with a place of its own (`chain_pos`, `kc_pos`), both on with
   `song_mode`. The kit playing isn't put in again, so what a hand changed stays. They are edited only in the pop-up (`chain_button` in
   `src/ui.c`, `draw_chainpop`), and by R2 + A on SONG. The SONG page is for few presses: keep the slots and the kits one grid (`song_move`).

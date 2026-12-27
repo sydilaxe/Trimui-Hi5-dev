@@ -639,6 +639,18 @@ static void song_action(int b)
                 say("KIT %d IS EMPTY", i + 1);
             break;
         case BTN_X:
+            if (held[BTN_A]) { /* a default kit, as it came: never over a kit of the player's own (R2 + X is the tempo) */
+                int k = first_kit_for(i), was = song.kit_used[i];
+                if (k >= 0) {
+                    first_kit_put(i, k);
+                    say(was ? "KIT %s IS AS IT CAME" : "KIT %s IS HERE", kit_label(i));
+                }
+                else if (k == FIRST_OWN)
+                    say("KIT %d IS YOUR OWN: HOLD A + X ON AN EMPTY ONE", i + 1);
+                else
+                    say("THE DEFAULT KITS ARE HERE: HOLD A + X ON ONE RESETS IT");
+                break;
+            }
             kit_save(i);
             say("SAVED SOUNDS TO KIT %s", kit_label(i));
             break;

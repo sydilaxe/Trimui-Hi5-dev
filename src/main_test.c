@@ -2978,6 +2978,132 @@ static void test_grains(void)
     printf("grains: MICRO off, none on any ready-made sound %d; on PLAY only under the hand %d, none left after it %d; the morph's kit "
            "brings its own %d; GLITCH at 0 plain %d (want 1: %d)\n", off, play, back, morph, plain, off && play && back && morph && plain);
 }
+/* the default kits: plain FM, what the GLCH row can't touch, each one back as it came from the page, whatever was saved over it, and
+ * a morph from one to another that glides and is easy to hear. Also as clips: default_kits.wav, each in turn, and
+ * default_kits_morph.wav, from the first straight across to the second and back, to the third and back, then slowly all the way to it */
+static void lone_hit_quiet(float o[2 * RATE]) /* what rang before has gone */
+{
+    engine_set_playing(0);
+    for (int i = 0; i < 4; i++)
+        engine_render_io(NULL, o, RATE);
+    engine_init(RATE);
+}
+static double kit_bright(int v) /* a lone hit: how often it crosses zero, over how long it lasts, in one number a drum */
+{
+    static float o[2 * RATE];
+    lone_hit_quiet(o), engine_trigger(v, 1.f), engine_render_io(NULL, o, RATE);
+    double e = 0, d = 0;
+    for (int i = 1; i < RATE; i++) {
+        double a = o[2 * i] + o[2 * i + 1], b = o[2 * i - 2] + o[2 * i - 1];
+        e += a * a, d += (a - b) * (a - b);
+    }
+    return RATE / 6.2831853 * sqrt(d / (e + 1e-12)); /* its middle frequency, about, in Hz */
+}
+static double kit_length(int v) /* until a hit has 99.9 % of its energy behind it, in s */
+{
+    static float o[2 * RATE];
+    lone_hit_quiet(o), engine_trigger(v, 1.f), engine_render_io(NULL, o, RATE);
+    double e = 0, s = 0;
+    for (int i = 0; i < 2 * RATE; i++)
+        e += o[i] * o[i];
+    for (int i = 0; i < 2 * RATE; i++)
+        if ((s += o[i] * o[i]) > 0.999 * e)
+            return i / 2.0 / RATE;
+    return 1;
+}
+static void clip_bars(int16_t *pcm, int *n, double bars, int cap)
+{
+    int m = (int)(bars * RATE * 240 / song.bpm);
+    for (int k; m > 0 && *n + m <= cap; m -= k, *n += k) /* (in blocks as the app's: the levels glide over one) */
+        k = m < 512 ? m : 512, engine_render(pcm + 2 * *n, k);
+}
+static void test_first_kits(const char *out, uint32_t *fb)
+{
+    static Song first, was;
+    char path[512];
+    int n[NV], plain = 1, glch = 1, back, morph = 1, old;
+    song_first(), first = song;
+    /* nothing but the plain voice, and no grains heard; the first one is what plays */
+    int one = !memcmp(song.param, song.kit_param[0], sizeof song.param) && !strcmp(song.kit_name[0], first_kit_name(0));
+    static const int none[NFM][NFMX];
+    static const Mover still[NV][NMOVE];
+    for (int k = 0; k < NFIRST; k++) {
+        song = first, undo_reset(), engine_init(RATE), kit_load(k), engine_set_playing(1);
+        plain &= !memcmp(song.fm_x, none, sizeof none) && !memcmp(song.mv, still, sizeof still) && song.param[V_HAT][H_LOOP] == 100;
+        for (int v = 0; v < NV; v++)
+            plain &= !song.param[v][P_GLITCH] && !song.wear[v] && !song.deep[v];
+        plain &= !grains_run(32, n) && n[V_KICK] && n[V_HAT];
+        /* GLCH on every hit: the same sound, to the sample */
+        static float a[2 * RATE * 4], b[2 * RATE * 4];
+        for (int g = 0; g < 2; g++) {
+            song = first, kit_load(k), lone_hit_quiet(g ? b : a);
+            for (int v = 0; v < NV; v++)
+                song.cell[v][ROW_GLITCH] = song.cell[v][ROW_HIT], song.cell[v][ROW_GLITCH].on = (uint8_t)g;
+            engine_set_position(0), engine_set_playing(1), engine_render_io(NULL, g ? b : a, RATE * 4);
+        }
+        glch &= !memcmp(a, b, sizeof a);
+    }
+    /* saved over, then A held + X: as it came, and on; undo has the change again. In a song with kits of its own none is touched: it says so,
+     * and an empty slot takes the first one missing; with all there, nothing */
+    song = first, engine_set_playing(0), undo_reset(), ui_set_page(PAGE_SONG), sg_cur = SG_KIT0 + 1;
+    press(BTN_A), song.param[V_KICK][P_TUNE] = -20, song.fm_x[V_SNARE][FX_MICRO] = 6, song.wear[V_PERC] = 0x11, press(BTN_X);
+    back = song.kit_param[1][V_KICK][P_TUNE] == -20 && !strcmp(song.kit_name[1], first_kit_name(1));
+    was = song, hold(BTN_A, BTN_X);
+    back &= !memcmp(song.kit_param, first.kit_param, sizeof first.kit_param) && !memcmp(song.kit_fm_x, first.kit_fm_x, sizeof first.kit_fm_x)
+            && !memcmp(song.kit_wear, first.kit_wear, sizeof first.kit_wear) && !memcmp(song.param, first.kit_param[1], sizeof song.param)
+            && !song.fm_x[V_SNARE][FX_MICRO] && live.cur_kit == 1;
+    chord(BTN_L1), back &= !memcmp(&song, &was, sizeof song), undo_reset();
+    ui_tick(2000), ui_tick(2000), ui_draw(fb), snprintf(path, sizeof path, "%s/song_kits.ppm", out), write_ppm(path, fb);
+    song_default(), undo_reset(), song.param[V_KICK][P_TUNE] = 9, kit_save(0), was = song;
+    sg_cur = SG_KIT0, hold(BTN_A, BTN_X);
+    int own = !memcmp(&song, &was, sizeof song);
+    sg_cur = SG_KIT0 + 7, hold(BTN_A, BTN_X), own &= !strcmp(song.kit_name[7], first_kit_name(0)) && !memcmp(song.kit_param[7], first.kit_param[0], sizeof song.param);
+    sg_cur = SG_KIT0 + 1, hold(BTN_A, BTN_X), own &= !strcmp(song.kit_name[1], first_kit_name(1));
+    sg_cur = SG_KIT0 + 9, hold(BTN_A, BTN_X), own &= !strcmp(song.kit_name[9], first_kit_name(2));
+    was = song, sg_cur = SG_KIT0 + 12, hold(BTN_A, BTN_X), own &= !memcmp(&song, &was, sizeof song) && song.kit_param[0][V_KICK][P_TUNE] == 9;
+    /* each drum far from the same one in the other kits, in pitch and brightness or in length; and half way there it is in between */
+    double least = 99;
+    for (int v = 0; v < NV; v++) {
+        double hz[NFIRST], len[NFIRST];
+        for (int k = 0; k < NFIRST; k++)
+            song = first, kit_load(k), hz[k] = kit_bright(v), len[k] = kit_length(v);
+        printf("  %-5s", voice_names[v]);
+        for (int k = 0; k < NFIRST; k++) {
+            int o = (k + 1) % NFIRST;
+            double d = fabs(log2(hz[k] / hz[o])) + fabs(log2(len[k] / len[o]));
+            printf("  %s %5.0f Hz %3.0f ms", first_kit_name(k), hz[k], 1000 * len[k]), least = fmin(least, d);
+        }
+        puts("");
+        song = first, song.morph_to = 3, song.morph = 100;
+        double there = kit_bright(v), there_l = kit_length(v);
+        song = first, kit_load(2); /* (the morph all the way is that kit) */
+        morph &= fabs(log2(there / hz[2])) < 0.1 && fabs(log2(there_l / len[2])) < 0.1;
+    }
+    morph &= least > 1.0;
+    /* a song loaded over it is what it was, not a trace of these */
+    snprintf(path, sizeof path, "%s/kits.sav", out);
+    song_default(), song.param[V_SUB][P_TUNE] = 3, kit_save(0), song_save(path);
+    song_default(), old = song_load(path), was = song, song_first(), old &= song_load(path) && !memcmp(&song, &was, sizeof song);
+    printf("default kits: the first one on %d; plain FM, no grains %d, GLCH on every hit changes nothing %d; saved over and back, undone %d; a song's own "
+           "kits stay, an empty slot takes one %d; each far from the others (%.1f octaves), the morph gets there %d; a song loads as before %d "
+           "(want 1: %d)\n", one, plain, glch, back, own, least, morph, old, one && plain && glch && back && own && morph && old);
+    /* the clips */
+    int cap = RATE * 60, m = 0;
+    int16_t *pcm = malloc(sizeof(int16_t) * 2 * (size_t)cap);
+    for (int k = 0; k < NFIRST; k++) {
+        song = first, engine_init(RATE), kit_load(k), engine_set_playing(1);
+        clip_bars(pcm, &m, 4, cap), engine_set_playing(0), clip_bars(pcm, &m, 0.5, cap);
+    }
+    snprintf(path, sizeof path, "%s/default_kits.wav", out), write_wav(path, pcm, m);
+    m = 0, song = first, engine_init(RATE), engine_set_playing(1), clip_bars(pcm, &m, 2, cap);
+    for (int k = 2; k <= NFIRST; k++)
+        song.morph_to = k, song.morph = 100, clip_bars(pcm, &m, 2, cap), song.morph = 0, clip_bars(pcm, &m, 2, cap);
+    for (int i = 0; i <= 100; i++)
+        song.morph = i, clip_bars(pcm, &m, 0.08, cap);
+    clip_bars(pcm, &m, 1.92, cap), engine_set_playing(0), clip_bars(pcm, &m, 0.5, cap);
+    snprintf(path, sizeof path, "%s/default_kits_morph.wav", out), write_wav(path, pcm, m);
+    free(pcm), song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
+}
 /* the songs kept by name: the pop-up's buttons, what is on the card after each, and a song's own settings and the device's */
 static void songs_wait(void)
 {
@@ -3013,7 +3139,7 @@ static void test_songs(const char *out, uint32_t *fb)
 {
     char p[600];
     snprintf(p, sizeof p, "%s/songs", out), ui_set_songs(p), songs_clear(out);
-    song_default(), undo_reset(), engine_set_playing(0);
+    song_first(), undo_reset(), engine_set_playing(0);
     ui_set_page(PAGE_SONG), sg_cur = 0;
     /* one press up from A; a new song on one that is new already is nothing */
     press(BTN_UP);
@@ -3827,6 +3953,11 @@ int main(int argc, char **argv)
     if (argc > 3 && !strcmp(argv[3], "--new")) { /* 0.12's: rates, one's own sounds, PLAY's turns, COMP, REMIX, the kit chain alone */
         static uint32_t scr[SCREEN_W * SCREEN_H];
         test_rate(out, scr), test_own(out, scr), test_turns(out, scr), test_comp(out, scr), test_remix(out, scr), test_kchain(out, scr), test_pads(out, scr), test_grains(), test_keep(out, scr), test_songs(out, scr);
+        return 0;
+    }
+    if (argc > 3 && !strcmp(argv[3], "--kits")) { /* the default kits alone, and their clips */
+        static uint32_t scr[SCREEN_W * SCREEN_H];
+        test_first_kits(out, scr);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[3], "--load")) { /* a save read */
@@ -5001,6 +5132,7 @@ int main(int argc, char **argv)
     test_kchain(out, fb);
     test_pads(out, fb);
     test_grains();
+    test_first_kits(out, fb);
     test_keep(out, fb);
     test_songs(out, fb);
     test_flower(out, argc > 2 ? argv[2] : ".");

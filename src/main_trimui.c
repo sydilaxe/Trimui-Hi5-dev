@@ -1214,14 +1214,15 @@ int main(int argc, char **argv)
     dst.x = (sw - dst.w) / 2, dst.y = (sh - dst.h) / 2;
 
     uint64_t t_window = now_us();
-    song_default();
+    song_first(); /* what HI5 opens on when there is no song yet */
     FILE *lf = fopen(LEVEL_PATH, "r");
     char pl[160];
     if (lf && fgets(pl, sizeof pl, lf))
         ui_play_load(pl);
     if (lf)
         fclose(lf);
-    if (song_load(SAVE_PATH))
+    int restored = song_load(SAVE_PATH);
+    if (restored)
         fprintf(stderr, "restored %s\n", SAVE_PATH);
     Loader ld = {0};
     pthread_t loader;
@@ -1242,6 +1243,8 @@ int main(int argc, char **argv)
         present();
         load_samples(&ld);
     }
+    if (!restored)
+        live.cur_slot = live.cur_kit = 0; /* (engine_init, on the loader's thread, has none on) */
     fprintf(stderr, "%d samples (%d from %s/)\n", nsamples, ld.extra, SAMPLE_DIR);
     perf_log("START", "window after %.2f s, samples loaded in %.2f s", (t_window - t_start) / 1e6,
              (now_us() - t_window) / 1e6);
