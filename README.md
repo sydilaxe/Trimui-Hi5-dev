@@ -175,6 +175,7 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
     [The FM voices](#the-fm-voices)). The hat has SAMPLE, START, LOOP, PITCH, TONE, DRIFT, RESO and SHINE. In the simple
     view BRIGHT is INDEX, LENGTH is DECAY, GRAINS is MICRO, KEYS is CLICK and CHAOS is GLITCH.
     GRAINS at OFF is no grains, also with a MOTION on it (only a MORPH to a kit that has them brings them in), and with CHAOS at 0 the GLCH row's hits are plain ones.
+    The hat's grains are its LOOP: at OFF neither CHAOS nor a MOTION loops it. Putting GRAINS (or LOOP) at OFF, or pressing towards OFF once more, also takes off a CLOUD kept from PLAY.
 - **FX** sets up the four R2 slots. Each slot has a type, two parameters and a mix. The
   types are REPEAT, TAPESTOP, REVERSE, CRUSH, GATE, DELAY and GRAIN. The OUT row switches
   between stereo and mono + clock, and sets the clock side, PPQN (1-32) and pulse width.
@@ -319,7 +320,7 @@ as it was: load the kit on SONG to hear it there.
 - On SYNTH a kept timbre shows as its symbol over the drum, and its settings are the drum's own there: GRAINS, KEYS and the rest are yours to
   change. **GRAINS at OFF takes the timbre off** (LOOP at OFF for the hat), and so do another SOUND or **A held + X**.
 - A kept ECHO, CLOUD or BACK shows as one, two or three rings at the left of the drum's name. SYNTH's bottom line says it is there, and
-  **A held + X** takes it off.
+  **A held + X** takes it off. CLOUD is grains, so GRAINS at OFF takes it off too.
 
 ### Sounds of your own
 
@@ -373,9 +374,10 @@ The SYNTH page's third view (**R2 + Y** twice): two **modulators** for each voic
 
 | Row | Does |
 | --- | --- |
-| (the first) | What it moves: LEVEL, PAN, SEND (reverb), MORPH, or any of the voice's settings; - is off |
-| (the second) | Its shape: SINE, TRIANGLE, RISE, FALL, SQUARE; **RANDOM** (a new value each time round), **DRIFT** (a slow wander), **PATTERN** (eight values that loop); or **BY** a drum: how loud it is. Y rolls RANDOM, DRIFT and PATTERN new numbers |
-| RATE | 4 bars to 1/32 on the beat, with 11/16, 7/16 and 5/16 to run across the bar, then 0.1 to 25 Hz. BY a drum it is FALL, how slowly it lets go |
+| **MOTION** | The voice's switch, at the top: X on, B off, Y the other way. **OFF** and nothing on this page is heard on the voice, the morph neither: it sounds as with no motion at all, from its next hit on. Its settings stay, in grey, for when it is on again. On with nothing set yet, it starts by moving LEVEL |
+| MOVE | What the modulator moves: LEVEL, PAN, SEND (reverb), MORPH, or any of the voice's settings. NONE leaves this one of the two out |
+| WAVE | The waveform it moves in, drawn beside it; X / B change it: SINE, TRIANGLE, RISE, FALL, SQUARE; **RANDOM** (a new value each time round), **DRIFT** (a slow wander), **PATTERN** (eight values that loop); or **BY** a drum: how loud it is. Y rolls RANDOM, DRIFT and PATTERN new numbers |
+| RATE | 4 bars to 1/32 on the beat, with 11/16, 7/16 and 5/16 to run across the bar, then 0.1 to 25 Hz. BY a drum it is FADE, how slowly it lets go |
 | DEPTH | How far, -100 to +100 % of the setting's range (TUNE and PITCH: two octaves). Y turns it round |
 
 **TUNE** (the hat's PITCH), **INDEX**, **LEVEL** and **SEND** go on moving while the sound rings. Everything else is taken
@@ -388,7 +390,8 @@ Some to try: SUB's LEVEL, BY KICK, at -70 (the bass ducks under the kick, a mute
 
 **MORPH TO**, at the bottom, blends the sounds and the mix into a saved kit: A chooses it, X / B go further in or back, Y
 goes straight across. Numbers glide, choices change half way. A voice's modulator can move its own MORPH, and a
-keyboard's modulation wheel (CC 1) moves everyone's. The modulators are kept in the kits; both are kept in the song.
+keyboard's modulation wheel (CC 1) moves everyone's. The modulators and the switches are kept in the kits, and all of it in the song.
+Another ready-made sound leaves a voice's switch as it is, and says so when that keeps its motion off.
 
 ### Fill
 

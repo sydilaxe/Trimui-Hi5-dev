@@ -99,9 +99,11 @@ typedef struct {
     int fm, hat;
 } Macro;
 extern const Macro macros[NMACRO];
-/* MOTION: four settings for each of a voice's modulators, then the kit morph across the bottom */
+/* MOTION: the voice's switch, four settings for each of its modulators, then the kit morph across the bottom */
 enum { MO_MOVES, MO_SHAPE, MO_RATE, MO_DEPTH, NMOROW };
-#define MO_MORPH (NMOVE * NMOROW)
+#define MO_SWITCH 0
+#define MO_MOD0 1
+#define MO_MORPH (MO_MOD0 + NMOVE * NMOROW)
 extern int mo_r;
 int morph_kit(void);
 

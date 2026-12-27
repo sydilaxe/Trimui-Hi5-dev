@@ -302,6 +302,13 @@ void ui_keep(int kit)
         say(turned ? "THE BEAT AS YOU HEAR IT SAVED TO PATTERN %c" : "PATTERN SAVED TO %c", 'A' + i);
 }
 
+/* GRAINS (the hat's LOOP) put at OFF, or once more towards it: no grains kept from PLAY either */
+static void grains_look(int v, int p)
+{
+    if (grains_off(v, p))
+        say("%s: PLAY'S CLOUD IS OFF TOO   R2+L1:UNDO", voice_names[v]);
+}
+
 static void adjust_param(int v, int p, int dir, int repeats)
 {
     const ParamDef *d = param_def(v, p);
@@ -315,6 +322,7 @@ static void adjust_param(int v, int p, int dir, int repeats)
         if (!live.playing && repeats == 0)
             engine_audition(v);
     }
+    grains_look(v, p);
 }
 
 int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
@@ -722,6 +730,7 @@ static void dice_param(int v, int p)
 {
     int lo = param_def(v, p)->min, hi = param_dice_max(v, p);
     *param_ptr(v, p) = lo + rand() % (hi - lo + 1);
+    grains_look(v, p);
     live.cur_kit = -1; /* the sound is no longer the kit's */
     if (!live.playing)
         engine_audition(v);
@@ -983,7 +992,8 @@ static void sound_step(int dir)
     if (!live.playing)
         engine_audition(v);
     changed = 1;
-    say("%s  %d/%d  %s", voice_names[v], syn_snd[v] + 1, n, sound_name(v, syn_snd[v]));
+    say("%s  %d/%d  %s%s", voice_names[v], syn_snd[v] + 1, n, sound_name(v, syn_snd[v]),
+        song.mv[v][0].off && (song.mv[v][0].target || song.mv[v][1].target) ? "   ITS MOTION IS OFF" : "");
 }
 
 /* A held on SYNTH, START: the voice's sound kept by name; SELECT: the one it is set to deleted */
@@ -1021,11 +1031,15 @@ static void motion_adjust(Mover *m, int row, int dir, int repeats)
 {
     switch (row) {
     case MO_MOVES:
+        if (!song.mv[syn_v][0].target && !song.mv[syn_v][1].target)
+            song.mv[syn_v][0].off = 0; /* the voice's first one: heard at once too */
         m->target = (uint8_t)wrap(m->target + dir, move_targets(syn_v));
         if (m->target && !m->depth) /* heard at once */
             m->depth = 30, m->rate = m->rate ? m->rate : 2;
         if (syn_v != V_HAT && m->target == TG_PARAM + NPARAM + FX_MICRO && !song.fm_x[syn_v][FX_MICRO])
             say("MICRO IS OFF: TURN IT ON FOR THIS TO MOVE IT");
+        if (syn_v == V_HAT && m->target == TG_PARAM + H_LOOP && song.param[V_HAT][H_LOOP] >= 100)
+            say("LOOP IS OFF: TURN IT ON FOR THIS TO MOVE IT");
         break;
     case MO_SHAPE: m->shape = (uint8_t)wrap(m->shape + dir, NSHAPE); break;
     case MO_RATE: m->rate = (uint8_t)clampi(m->rate + dir, 0, NRATE - 1); break;
@@ -1035,15 +1049,38 @@ static void motion_adjust(Mover *m, int row, int dir, int repeats)
 
 int morph_kit(void) { return song.morph_to && song.kit_used[song.morph_to - 1]; }
 
+/* a voice's switch: off, nothing of this page is heard on it, and all of it is kept; on with nothing set, it is given
+ * something to start from */
+static void motion_switch(int v, int on)
+{
+    if (on == move_on(v))
+        return;
+    live.cur_kit = -1; /* no longer the kit's */
+    song.mv[v][0].off = !on;
+    if (on && !move_on(v)) {
+        motion_adjust(&song.mv[v][0], MO_MOVES, 1, 0);
+        say("%s: %s MOVES NOW   CHOOSE ANOTHER ON MOVE", voice_names[v], move_target_name(v, song.mv[v][0].target));
+    }
+    else
+        say(on ? "%s MOTION ON" : "%s MOTION OFF   ITS SETTINGS ARE KEPT", voice_names[v]);
+}
+
 static void motion_button(int b, int repeats)
 {
-    int row = mo_r % NMOROW, dir = b == BTN_X ? 1 : -1;
-    Mover *m = mo_r < MO_MORPH ? &song.mv[syn_v][mo_r / NMOROW] : NULL;
+    int row = (mo_r - MO_MOD0) % NMOROW, dir = b == BTN_X ? 1 : -1;
+    Mover *m = mo_r >= MO_MOD0 && mo_r < MO_MORPH ? &song.mv[syn_v][(mo_r - MO_MOD0) / NMOROW] : NULL;
     switch (b) {
     case BTN_UP:
     case BTN_DOWN: mo_r = wrap(mo_r + (b == BTN_DOWN ? 1 : -1), MO_MORPH + 1); return;
     case BTN_LEFT:
     case BTN_RIGHT: syn_v = wrap(syn_v + (b == BTN_RIGHT ? 1 : -1), NV); syn_p = syn_p < nparam(syn_v) ? syn_p : nparam(syn_v) - 1; return;
+    }
+    if (mo_r == MO_SWITCH) {
+        if (b == BTN_A)
+            engine_audition(syn_v);
+        else if ((b == BTN_X || b == BTN_B || b == BTN_Y) && !repeats) /* (R2 and L2 come here too) */
+            motion_switch(syn_v, b == BTN_Y ? !move_on(syn_v) : b == BTN_X);
+        return;
     }
     if (m) {
         if (b != BTN_A)

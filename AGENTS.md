@@ -37,7 +37,8 @@ Where the code comes from:
   `motion_button` in `src/ui.c`) is a TrimUI addition: with no target and no morph the engine is sample for sample what it
   was. It never writes to a voice's settings: `move_hit` works on a hit's own copy, `move_sound` on what goes on moving.
   A place on the beat comes from `clock_steps`, so it repeats and follows a sync leader. `build/hi5_test DIR SAMPLES
-  --motion` runs its checks alone.
+  --motion` runs its checks alone. A voice's switch is `mv[v][0].off`: the engine asks `mover()` and `move_on()`, never `song.mv` itself, so that
+  off is the voice with no MOTION, the morph too. 0 is on, as in every older save.
 - HI5's sound is FM percussion, with microsound (MICRO, SCAN) beside it: new sound features work on the FM voices and
   their grains, not other kinds of synthesis.
 - FM.BY's last choice is the audio input (`BY_INPUT`, `in_now` in `src/engine.c`): dice, random sounds and modulators stop
@@ -94,7 +95,8 @@ Where the code comes from:
   A timbre is heard only on hits by hand (`TRIG_HAND`) and on the drums held (`live.tex_drums`): the beat by itself keeps the song's own sounds.
   PLAY lies on top of the song and never in its place: `timb_sound` fills in what the voice leaves off. Whatever PLAY sets in `live` is let go in
   `play_tick` when the page is left, and nothing of it may wait there (`pin_vel`) or ring on for long (`body_tick`, `let_go`).
-  MICRO and FM.BY at 0 are off, and no modulator moves them from there (`move_hit`); the morph's kit does.
+  MICRO and FM.BY at 0 are off, and no modulator moves them from there (`move_hit`); the morph's kit does. The hat's grains are its LOOP (100 is off): no modulator, and no
+  glitched hit (`hat_start`), loops it from there. A kept CLOUD goes when a hand puts them at off (`grains_off`).
   They work on each hit as it plays and never write to `song`. `build/hi5_test DIR HI5/samples --play-demo` (each timbre) `--play-pairs` (drums held two at a time) or `--play-bonds` (the later secret pairs) or `--play-call` (call and answer) writes
   the page being played as raw frames and a WAV. The SYNTH page starts with seven settings (`macros` in `src/ui.c`):
   the voices' own params under plainer names.

@@ -111,6 +111,24 @@ static void draw_header(void)
     }
 }
 
+/* what the buttons do on the MOTION view's setting under the cursor */
+static const char *motion_hint(void)
+{
+    if (mo_r == MO_SWITCH)
+        return "X:ON  B:OFF, SETTINGS KEPT  Y:SWITCH  A:HIT  v:SETTINGS";
+    if (mo_r == MO_MORPH)
+        return "X/B:HOW FAR  A:THE NEXT KIT  Y:ALL THE WAY  R2+Y:VIEW";
+    int shape = song.mv[syn_v][(mo_r - MO_MOD0) / NMOROW].shape;
+    switch ((mo_r - MO_MOD0) % NMOROW) {
+    case MO_MOVES: return "X/B:WHAT IT MOVES  Y:DICE  A:HIT  R2+Y:VIEW";
+    case MO_SHAPE:
+        return shape >= SH_RANDOM && shape <= SH_PATTERN ? "X/B:CHANGE THE WAVE  Y:NEW NUMBERS  A:HIT  R2+Y:VIEW"
+                                                         : "X/B:CHANGE THE WAVE  A:HIT  R2+Y:VIEW";
+    case MO_RATE: return shape >= SH_FOLLOW ? "X/B:HOW SLOWLY IT LETS GO  Y:DICE  A:HIT  R2+Y:VIEW" : "X/B:SLOWER/FASTER  Y:DICE  A:HIT  R2+Y:VIEW";
+    default: return "X/B:HOW FAR IT MOVES  Y:TURN IT ROUND  A:HIT  R2+Y:VIEW";
+    }
+}
+
 static void draw_footer(void)
 {
     static const char *const hints[PAGE_COUNT] = {
@@ -150,10 +168,7 @@ static void draw_footer(void)
                : sp_row ? "<>:STEP A:SET X/Y:CHANGE SELECT:WHAT R1:TAP L1:ERASE B:CLOSE"
                         : "A OR <>: EUCLID / STEPS  ^v:ROW  R1:TAP L1:ERASE B:CLOSE";
     if (page == PAGE_SYNTH && syn_view == SYN_MOTION)
-        hint = mo_r == MO_MORPH ? "X/B:HOW FAR  A:THE NEXT KIT  Y:STRAIGHT ACROSS  R2+Y:VIEW"
-               : mo_r % NMOROW == MO_DEPTH ? "X/B:+/-  Y:TURN IT ROUND  A:HIT  R2+Y:VIEW"
-               : mo_r % NMOROW == MO_SHAPE ? "X/B:+/-  Y:NEW RANDOM NUMBERS  A:HIT  R2+Y:VIEW"
-                                           : "X/B:+/-  Y:DICE  A:HIT  R2+Y:VIEW";
+        hint = motion_hint();
     if (page == PAGE_SONG)
         hint = sg_cur == SG_SYNC    ? "^v:OFF/AUTO/LEAD/FOLLOW  (WIFI MUST BE ON)"
                : sg_cur == SG_MIDI  ? "^v:MIDI CLOCK AUTO/SEND/FOLLOW/OFF  (USB)"
@@ -565,43 +580,52 @@ static void draw_synth_simple(void)
         }
 }
 
-/* the MOTION view: each voice's two modulators, what they move first, their shape as it runs over them; the morph below */
+/* a modulator's wave in its box: one cycle of it (eight of the held values' steps), BY a drum a hit of it dying away; a
+ * dot where it stands while it is heard */
+static void draw_wave(const Mover *m, int x, int y, int w, int h, uint32_t col, float at)
+{
+    float mid = y + h * 0.5f, amp = h * 0.5f - 3.f, last = 0.f;
+    int cycles = m->shape == SH_RANDOM || m->shape == SH_DRIFT ? 8 : 1;
+    gfx_fill(x, (int)mid, w, 1, C_LINE);
+    for (int i = 0; i < w; i++) {
+        float t = (float)i / w, yy = mid - amp * (m->shape >= SH_FOLLOW ? expf(-4.f * t) : move_shape(m, t * cycles));
+        if (i)
+            gfx_fill(x + i - 1, (int)fminf(yy, last), 2, (int)fabsf(yy - last) + 2, col);
+        last = yy;
+    }
+    if (at > -2.f)
+        gfx_disc(x + w - 1, mid - amp * at, 3.5f, 0xffffff);
+}
+
+/* the MOTION view: each voice's switch, then its two modulators: what they move, their wave, its rate and depth; the
+ * morph below. Off, all of it is there still, in grey */
 static void draw_motion(void)
 {
-    const int y0 = BODY_Y + 26, rh = 30, scope = 40, ph = scope + NMOROW * rh + 6;
-    static const char *const names[NMOROW] = {"", "", "RATE", "DEPTH"};
-    for (int v = 0; v < NV; v++)
+    enum { SW = 28, RH = 27, WAVE = 60, GAP = 7, PH = 3 * RH + WAVE + GAP };
+    const int y0 = BODY_Y + 24 + SW + 2;
+    static const char *const names[NMOROW] = {"MOVE", "WAVE", "RATE", "DEPTH"};
+    for (int v = 0; v < NV; v++) {
+        int x = v * 128 + 3, w = 122, heard = move_on(v), y = BODY_Y + 24, sel = v == syn_v && mo_r == MO_SWITCH;
+        gfx_fill(x, y, w, SW, sel ? gfx_mix(C_PANEL2, vcol[v], 0.2f) : C_PANEL2);
+        gfx_text(x + 6, y + 4, "MOTION", sel || heard ? C_TEXT : C_DIM, FONT_SMALL);
+        if (heard)
+            gfx_fill(x + w - 40, y + 4, 35, SW - 8, vcol[v]);
+        else
+            gfx_rect(x + w - 40, y + 4, 35, SW - 8, 1, C_DIM);
+        text_c(x + w - 22, y + 4, heard ? "ON" : "OFF", heard ? 0x000000 : C_DIM, FONT_SMALL);
+        if (sel)
+            gfx_rect(x, y, w, SW, 2, vcol[v]);
+
         for (int k = 0; k < NMOVE; k++) {
             const Mover *m = &song.mv[v][k];
-            int x = v * 128 + 3, w = 122, y = y0 + k * ph, on = m->target != 0;
-            uint32_t col = on ? vcol[v] : C_LINE;
-            /* one cycle of it (eight of the held values' steps), a dot where it stands */
-            gfx_fill(x, y, w, scope - 4, C_PANEL);
-            gfx_fill(x + 6, y + (scope - 4) / 2, w - 12, 1, C_LINE);
-            float mid = y + (scope - 4) * 0.5f, amp = 13.f, last = 0.f;
-            int runs = m->shape == SH_RANDOM || m->shape == SH_DRIFT;
-            if (m->shape < SH_FOLLOW)
-                for (int i = 0; i <= w - 24; i++) {
-                    float at = move_shape(m, (double)i / (w - 23) * (runs ? 8 : 1));
-                    float yy = mid - amp * at;
-                    if (i)
-                        gfx_fill(x + 6 + i, (int)fminf(yy, last), 2, (int)fabsf(yy - last) + 2, gfx_mix(C_PANEL, col, 0.7f));
-                    last = yy;
-                }
-            else {
-                char s[16];
-                snprintf(s, sizeof s, "%s", voice_names[m->shape - SH_FOLLOW]);
-                gfx_text(x + 6, y + 8, s, on ? vcol[m->shape - SH_FOLLOW] : C_DIM, FONT_SMALL);
-            }
-            if (on)
-                gfx_disc(x + w - 9, mid - amp * live.move_out[v][k], 4.f, 0xffffff);
-
+            int set = m->target != 0, on = set && heard, yy = y0 + k * PH;
             for (int r = 0; r < NMOROW; r++) {
-                int yy = y + scope - 2 + r * rh, h = rh - 3, sel = v == syn_v && mo_r == k * NMOROW + r;
+                int h = (r == MO_SHAPE ? WAVE : RH) - 3;
+                sel = v == syn_v && mo_r == MO_MOD0 + k * NMOROW + r;
                 gfx_fill(x, yy, w, h, sel ? gfx_mix(C_PANEL2, vcol[v], 0.2f) : C_PANEL);
                 char s[16];
                 if (r == MO_MOVES)
-                    snprintf(s, sizeof s, "%s", on ? move_target_name(v, m->target) : "MOVES -");
+                    snprintf(s, sizeof s, "%s", set ? move_target_name(v, m->target) : "NONE");
                 else if (r == MO_SHAPE)
                     snprintf(s, sizeof s, "%s", move_shape_name(m->shape));
                 else if (r == MO_RATE)
@@ -611,22 +635,25 @@ static void draw_motion(void)
                 uint32_t tc = !on ? C_DIM : r == MO_MOVES ? vcol[v] : C_TEXT;
                 if (r == MO_DEPTH) {
                     int cx = x + w / 2, dx = m->depth * (w / 2 - 6) / 100;
-                    gfx_fill(x + 6, yy + h - 5, w - 12, 2, C_LINE);
-                    gfx_fill(dx < 0 ? cx + dx : cx, yy + h - 5, abs(dx) + 1, 2, on ? vcol[v] : C_DIM);
+                    gfx_fill(x + 6, yy + h - 4, w - 12, 2, C_LINE);
+                    gfx_fill(dx < 0 ? cx + dx : cx, yy + h - 4, abs(dx) + 1, 2, on ? vcol[v] : C_DIM);
                 }
-                int ty = yy + (r == MO_DEPTH ? 0 : 3);
-                if (names[r][0]) {
-                    gfx_text(x + 6, ty, r == MO_RATE && m->shape >= SH_FOLLOW ? "FALL" : names[r], sel ? vcol[v] : C_DIM, FONT_SMALL);
-                    gfx_text(x + w - 6 - gfx_text_w(s, FONT_SMALL), ty, s, tc, FONT_SMALL);
+                int ty = yy + (r == MO_DEPTH ? 0 : 2);
+                gfx_text(x + 6, ty, r == MO_RATE && m->shape >= SH_FOLLOW ? "FADE" : names[r], sel ? vcol[v] : C_DIM, FONT_SMALL);
+                if (r == MO_SHAPE) { /* the wave beside its label, its name under both */
+                    uint32_t c = vcol[m->shape >= SH_FOLLOW ? m->shape - SH_FOLLOW : v];
+                    draw_wave(m, x + 54, yy + 4, w - 62, 28, on ? gfx_mix(C_PANEL, c, 0.8f) : sel ? C_DIM : C_LINE, on ? live.move_out[v][k] : -9.f);
+                    ty = yy + h - 23;
                 }
-                else
-                    gfx_text(x + 6, ty, s, tc, FONT_SMALL);
+                gfx_text(x + w - 6 - gfx_text_w(s, FONT_SMALL), ty, s, tc, FONT_SMALL);
                 if (sel)
                     gfx_rect(x, yy, w, h, 2, vcol[v]);
+                yy += h + 3;
             }
         }
+    }
 
-    int y = y0 + NMOVE * ph + 2, h = FOOTER_Y - 4 - y, sel = mo_r == MO_MORPH, there = morph_kit();
+    int y = y0 + NMOVE * PH, h = FOOTER_Y - 4 - y, sel = mo_r == MO_MORPH, there = morph_kit();
     gfx_fill(3, y, SCREEN_W - 9, h, sel ? gfx_mix(C_PANEL2, C_ACCENT, 0.2f) : C_PANEL);
     if (sel)
         gfx_rect(3, y, SCREEN_W - 9, h, 2, C_ACCENT);

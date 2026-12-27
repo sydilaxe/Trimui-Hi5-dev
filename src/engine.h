@@ -361,6 +361,7 @@ void param_format(int v, int p, char *buf, int n);
 #define NSOUND_STILL 8 /* the ones after these bring modulators of their own (MOTION) */
 /* what a voice's modulator can move (TG_*): 0 to move_targets(v) - 1 */
 int move_targets(int v);
+int move_on(int v); /* anything of MOTION is heard on it: a modulator, or the kit morph; mv[v][0].off is its switch */
 const char *move_target_name(int v, int t);
 
 int fm_sound_now(int v); /* the ready-made sound the voice is set to, or -1: one of its own */
@@ -395,6 +396,7 @@ int tail_now(int v);     /* the effect kept with the song's own sound */
 void sounds_copy(Song *to, const Song *from); /* all that a kit holds */
 int wear_now(int v);     /* the timbre in the song's own sound: 0 none, or its number and rank as live.worn */
 void wear_off(int v);    /* it is taken off, and the depth with it */
+int grains_off(int v, int p); /* param p set by hand: if that has the drum's grains (the hat's LOOP) at OFF, a CLOUD kept with it goes too: 1 */
 void kit_load(int i);
 void kit_clear(int i);
 int chain_len(void);
