@@ -361,6 +361,7 @@ void param_format(int v, int p, char *buf, int n);
 #define NSOUND_STILL 8 /* the ones after these bring modulators of their own (MOTION) */
 /* what a voice's modulator can move (TG_*): 0 to move_targets(v) - 1 */
 int move_targets(int v);
+int move_on(int v); /* anything of MOTION is heard on it: a modulator, or the kit morph; mv[v][0].off is its switch */
 const char *move_target_name(int v, int t);
 
 int fm_sound_now(int v); /* the ready-made sound the voice is set to, or -1: one of its own */

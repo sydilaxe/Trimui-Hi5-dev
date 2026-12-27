@@ -5,7 +5,7 @@
  *   TUNE (the hat's PITCH), INDEX, LEVEL and SEND go on moving as the sound rings;
  *   everything else is taken as it stands when a hit is struck, the choices (ALGO, SAMPLE, the waveforms) too.
  * The beat's rates sit on the song's place, so a pattern plays the same each time and stays with a follower's clock.
- * Taken by the audio thread; no state here. All 0 is off. */
+ * Taken by the audio thread; no state here. All 0 is none. */
 #pragma once
 #include <stdint.h>
 
@@ -19,7 +19,8 @@ enum { TG_NONE, TG_LEVEL, TG_PAN, TG_SEND, TG_MORPH, TG_PARAM }; /* TG_PARAM + t
 typedef struct {
     uint8_t shape, rate, target, seed;
     int8_t depth; /* % of the target's range, -100..100 */
-    uint8_t spare[3];
+    uint8_t off; /* the voice's switch, in its first one: 1 nothing of MOTION is heard on it, all of it kept */
+    uint8_t spare[2];
 } Mover;
 
 const char *move_shape_name(int shape);

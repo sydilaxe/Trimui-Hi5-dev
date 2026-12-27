@@ -2157,6 +2157,7 @@ static void test_motion(const char *out)
     ui_button(BTN_R2, 1), press(BTN_Y), press(BTN_Y), ui_button(BTN_R2, 0);
     for (int v = 0; v < NV; v++) /* wherever the script left the cursor */
         press(BTN_LEFT);
+    mo_r = MO_SWITCH, press(BTN_DOWN);
     press(BTN_X), press(BTN_X);
     int at = -1;
     for (int v = 0; v < NV; v++)
@@ -2164,7 +2165,7 @@ static void test_motion(const char *out)
             at = v;
     press(BTN_DOWN), press(BTN_X), press(BTN_DOWN), press(BTN_X), press(BTN_DOWN), press(BTN_Y);
     int page = at >= 0 && song.mv[at][0].shape == SH_TRIANGLE && song.mv[at][0].rate == 3 && song.mv[at][0].depth == -30;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 5; i++) /* over the switch, round to the morph */
         press(BTN_UP);
     press(BTN_A), press(BTN_Y);
     page &= song.morph_to == 3 && song.morph == 100;
@@ -2172,7 +2173,7 @@ static void test_motion(const char *out)
     page &= song.morph_to == 0;
     page &= ui_midi_cc(0, 1, 64) && song.morph == 50;
 
-    /* a picture of it at work */
+    /* a picture of it at work, the kick's switched off, the cursor on a wave */
     static uint32_t fb[SCREEN_W * SCREEN_H];
     song.morph_to = 3, song.morph = 35;
     memset(song.mv, 0, sizeof song.mv);
@@ -2184,6 +2185,7 @@ static void test_motion(const char *out)
     song.mv[V_PERC][0] = (Mover){.shape = SH_PATTERN, .rate = 2, .seed = 4, .target = TG_PARAM + P_TUNE, .depth = 50};
     song.mv[V_PERC][1] = (Mover){.shape = SH_TRIANGLE, .rate = 6, .target = TG_PAN, .depth = 80};
     song.mv[V_HAT][0] = (Mover){.shape = SH_RANDOM, .rate = 11, .target = TG_PARAM + H_SAMPLE, .depth = 100};
+    song.mv[V_KICK][0].off = 1, syn_v = V_PERC, mo_r = MO_MOD0 + MO_SHAPE;
     engine_set_playing(1);
     ui_tick(2000);
     for (int i = 0; i < 45; i++)
@@ -2200,6 +2202,130 @@ static void test_motion(const char *out)
     ui_set_page(PAGE_PATTERN);
     song_default();
     engine_init(RATE);
+}
+
+/* the switch of a voice's MOTION: off, the voice is sample for sample as with none of it, whatever is set, the morph too,
+ * and switched off as it plays from the next hit on; all of it is kept, in the kit and the song as well */
+static void test_motion_off(const char *out)
+{
+    enum { BEAT = RATE / 2, FR = 200 * 441 };
+    static float a[2 * FR], b[2 * FR], c[2 * FR], la[NLANE * FR], lb[NLANE * FR];
+    static const float *const none[NV];
+    static const int offs[NV];
+    char path[512];
+    enum { N = 60 * 441 };
+    int heard = 0, tried = 0, most = 0;
+    double off_by = 0;
+    song_default();
+    for (int v = 0; v < NV; v++) {
+        for (int r = 0; r < NROW; r++)
+            song.cell[v][r].on = r == ROW_HIT;
+        song.cell[v][ROW_HIT] = (Cell){1, 4, 1, 0};
+        song.send[v] = 20, song.vol[v] = 60;
+        most = move_targets(v) > most ? move_targets(v) : most;
+    }
+    song.bpm = 120.f;
+    kit_save(0); /* the morph's: another sound */
+    for (int v = 0; v < NV; v++) {
+        for (int p = 0; p < P_STUT; p++)
+            song.kit_param[0][v][p] = clampi(song.param[v][p] + 20, param_def(v, p)->min, param_max(v, p));
+        song.kit_drive[0][v] = 50; /* (its faders as they are: one moved comes to rest a rounding away) */
+    }
+    from_top(a, la, N);
+    for (int t = 1; t < most; t++) { /* each target, on every voice that has it */
+        song.morph_to = 1, song.morph = t % 2 ? 70 : 0;
+        for (int v = 0; v < NV; v++) {
+            int n = move_targets(v) - 1;
+            song.mv[v][0] = (Mover){.shape = SH_SQUARE, .rate = 7, .target = (uint8_t)(1 + (t - 1) % n), .depth = 90};
+            song.mv[v][1] = (Mover){.shape = (uint8_t)(t % NSHAPE), .rate = 9, .target = (uint8_t)(1 + (t + 3) % n), .depth = -70};
+        }
+        from_top(b, lb, N);
+        for (int v = 0; v < NV; v++) {
+            int other = 0;
+            for (int i = 0; i < N; i++)
+                other |= la[i * NLANE + v] != lb[i * NLANE + v];
+            heard += other, tried++;
+        }
+        for (int v = 0; v < NV; v++)
+            song.mv[v][0].off = 1;
+        from_top(b, lb, N);
+        for (int i = 0; i < 2 * N; i++)
+            off_by = fmax(off_by, fabs(a[i] - b[i]));
+        for (int i = 0; i < NLANE * N; i++)
+            off_by = fmax(off_by, fabs(la[i] - lb[i]));
+        memset(song.mv, 0, sizeof song.mv);
+    }
+    int exact = off_by < 1e-12; /* (what an echo leaves of the run before) */
+    double faders = 0; /* and with the morph's faders elsewhere */
+    for (int v = 0; v < NV; v++)
+        song.kit_vol[0][v] = 90;
+    song.morph = 70;
+    from_top(b, NULL, N);
+    for (int v = 0; v < NV; v++)
+        song.mv[v][0].off = 1;
+    from_top(b, NULL, N);
+    for (int i = 0; i < 2 * N; i++)
+        faders = fmax(faders, fabs(a[i] - b[i]));
+    exact &= faders < 1e-4;
+
+    /* as it plays: PERC's TUNE, LEVEL and the morph switched off in the second beat, from the third on the plain sound, and
+     * on again it moves; the kick beside it goes on moving */
+    double gone = 0, back = 0;
+    for (int run = 0; run < 2; run++) {
+        only(V_PERC), song.param[V_PERC][P_DECAY] = 5;
+        song.kit_used[0] = 0;
+        if (run) {
+            song.mv[V_PERC][0] = (Mover){.shape = SH_SQUARE, .rate = 0, .target = TG_PARAM + P_TUNE, .depth = 60};
+            song.mv[V_PERC][1] = (Mover){.shape = SH_SQUARE, .rate = 0, .target = TG_LEVEL, .depth = -40};
+        }
+        from_top(c, NULL, 441); /* (settled) */
+        engine_init(RATE), engine_set_playing(1);
+        for (int i = 0; i < FR; i += 441) {
+            song.mv[V_PERC][0].off = i >= BEAT * 3 / 2 && i < BEAT * 5 / 2;
+            engine_render_mc(NULL, none, offs, c + 2 * i, (run ? lb : la) + NLANE * i, 0, 0, 441);
+        }
+        engine_set_playing(0);
+    }
+    for (int i = 0; i < BEAT / 2; i++) {
+        gone = fmax(gone, fabs(la[(2 * BEAT + i) * NLANE + V_PERC] - lb[(2 * BEAT + i) * NLANE + V_PERC]));
+        back = fmax(back, fabs(la[(3 * BEAT + i) * NLANE + V_PERC] - lb[(3 * BEAT + i) * NLANE + V_PERC]));
+    }
+    int live_ok = gone < 1e-4 && back > 0.02;
+
+    /* kept in the kit, the song and a sound of one's own; a ready-made sound leaves the switch as it is, and brings its own */
+    song_default();
+    fm_sound_load(V_SUB, NSOUND_STILL), song.mv[V_SUB][0].off = 1;
+    fm_sound_load(V_SUB, NSOUND_STILL + 1);
+    int kept = song.mv[V_SUB][0].off && song.mv[V_SUB][0].shape == SH_DRIFT && !move_on(V_SUB);
+    Song was = song;
+    kit_save(1), memset(song.mv, 0, sizeof song.mv), kit_load(1);
+    snprintf(path, sizeof path, "%s/motion_off.sav", out);
+    kept &= !memcmp(song.mv, was.mv, sizeof was.mv) && song_save(path);
+    song_default();
+    kept &= song_load(path) && !memcmp(song.mv, was.mv, sizeof was.mv);
+
+    /* the page: off by B, on by X, Y either way, all of it there still; with nothing set, on gives it something; undo */
+    song_default(), undo_reset(), ui_set_page(PAGE_SYNTH);
+    int view = syn_view;
+    syn_view = SYN_MOTION, syn_v = V_SNARE, mo_r = MO_SWITCH;
+    Mover set = {.shape = SH_DRIFT, .rate = 3, .target = TG_PAN, .depth = 20};
+    song.mv[V_SNARE][1] = set;
+    press(BTN_B);
+    int page = !move_on(V_SNARE) && !memcmp(&song.mv[V_SNARE][1], &set, sizeof set);
+    press(BTN_B), page &= !move_on(V_SNARE);
+    press(BTN_X), page &= move_on(V_SNARE) && !song.mv[V_SNARE][0].target;
+    press(BTN_A), press(BTN_R2), press(BTN_L2), page &= move_on(V_SNARE); /* no other button is the switch */
+    press(BTN_Y), page &= !move_on(V_SNARE);
+    ui_button(BTN_R2, 1), press(BTN_L1), ui_button(BTN_R2, 0), page &= move_on(V_SNARE);
+    press(BTN_RIGHT), press(BTN_X), page &= syn_v == V_PERC && song.mv[V_PERC][0].target && song.mv[V_PERC][0].depth && move_on(V_PERC);
+    press(BTN_DOWN), press(BTN_DOWN), press(BTN_X), page &= song.mv[V_PERC][0].shape == SH_TRIANGLE; /* WAVE: two down */
+    memset(song.mv[V_PERC], 0, sizeof song.mv[V_PERC]), song.mv[V_PERC][0].off = 1; /* off with nothing set: a first choice is heard */
+    press(BTN_UP), press(BTN_X), page &= move_on(V_PERC);
+    syn_view = view, song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
+
+    printf("motion off: heard on %d of %d targets, off the sound as without it %d; as it plays gone at the next hit %d (%.6f, on again "
+           "%.3f); kept %d; the page %d (want 1: %d)\n", heard, tried, exact, live_ok, gone, back, kept, page,
+           heard > tried * 3 / 4 && exact && live_ok && kept && page);
 }
 
 /* ---- FM percussion: SNAP, FM.BY and SCAN */
@@ -4042,6 +4168,7 @@ int main(int argc, char **argv)
         test_fill(out);
         test_motion(out);
         test_perc(out);
+        test_motion_off(out);
         test_by_input(out);
         test_undo(out);
         test_tracks(out);
@@ -5190,6 +5317,7 @@ int main(int argc, char **argv)
     }
     test_motion(out);
     test_perc(out);
+    test_motion_off(out);
     test_by_input(out);
     test_undo(out);
     test_tracks(out);

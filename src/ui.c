@@ -992,7 +992,8 @@ static void sound_step(int dir)
     if (!live.playing)
         engine_audition(v);
     changed = 1;
-    say("%s  %d/%d  %s", voice_names[v], syn_snd[v] + 1, n, sound_name(v, syn_snd[v]));
+    say("%s  %d/%d  %s%s", voice_names[v], syn_snd[v] + 1, n, sound_name(v, syn_snd[v]),
+        song.mv[v][0].off && (song.mv[v][0].target || song.mv[v][1].target) ? "   ITS MOTION IS OFF" : "");
 }
 
 /* A held on SYNTH, START: the voice's sound kept by name; SELECT: the one it is set to deleted */
@@ -1030,6 +1031,8 @@ static void motion_adjust(Mover *m, int row, int dir, int repeats)
 {
     switch (row) {
     case MO_MOVES:
+        if (!song.mv[syn_v][0].target && !song.mv[syn_v][1].target)
+            song.mv[syn_v][0].off = 0; /* the voice's first one: heard at once too */
         m->target = (uint8_t)wrap(m->target + dir, move_targets(syn_v));
         if (m->target && !m->depth) /* heard at once */
             m->depth = 30, m->rate = m->rate ? m->rate : 2;
@@ -1046,15 +1049,38 @@ static void motion_adjust(Mover *m, int row, int dir, int repeats)
 
 int morph_kit(void) { return song.morph_to && song.kit_used[song.morph_to - 1]; }
 
+/* a voice's switch: off, nothing of this page is heard on it, and all of it is kept; on with nothing set, it is given
+ * something to start from */
+static void motion_switch(int v, int on)
+{
+    if (on == move_on(v))
+        return;
+    live.cur_kit = -1; /* no longer the kit's */
+    song.mv[v][0].off = !on;
+    if (on && !move_on(v)) {
+        motion_adjust(&song.mv[v][0], MO_MOVES, 1, 0);
+        say("%s: %s MOVES NOW   CHOOSE ANOTHER ON MOVE", voice_names[v], move_target_name(v, song.mv[v][0].target));
+    }
+    else
+        say(on ? "%s MOTION ON" : "%s MOTION OFF   ITS SETTINGS ARE KEPT", voice_names[v]);
+}
+
 static void motion_button(int b, int repeats)
 {
-    int row = mo_r % NMOROW, dir = b == BTN_X ? 1 : -1;
-    Mover *m = mo_r < MO_MORPH ? &song.mv[syn_v][mo_r / NMOROW] : NULL;
+    int row = (mo_r - MO_MOD0) % NMOROW, dir = b == BTN_X ? 1 : -1;
+    Mover *m = mo_r >= MO_MOD0 && mo_r < MO_MORPH ? &song.mv[syn_v][(mo_r - MO_MOD0) / NMOROW] : NULL;
     switch (b) {
     case BTN_UP:
     case BTN_DOWN: mo_r = wrap(mo_r + (b == BTN_DOWN ? 1 : -1), MO_MORPH + 1); return;
     case BTN_LEFT:
     case BTN_RIGHT: syn_v = wrap(syn_v + (b == BTN_RIGHT ? 1 : -1), NV); syn_p = syn_p < nparam(syn_v) ? syn_p : nparam(syn_v) - 1; return;
+    }
+    if (mo_r == MO_SWITCH) {
+        if (b == BTN_A)
+            engine_audition(syn_v);
+        else if ((b == BTN_X || b == BTN_B || b == BTN_Y) && !repeats) /* (R2 and L2 come here too) */
+            motion_switch(syn_v, b == BTN_Y ? !move_on(syn_v) : b == BTN_X);
+        return;
     }
     if (m) {
         if (b != BTN_A)

@@ -199,22 +199,22 @@ static const FmSound fm_sounds[NFM][NSOUND] = {
 #define OF(p) (TG_PARAM + (p))
 #define OFX(x) (TG_PARAM + NPARAM + (x))
 static const Mover fm_moves[NFM][NSOUND - NSOUND_STILL][NMOVE] = {
-    [V_SUB] = {{{SH_FOLLOW + V_KICK, 7, TG_LEVEL, 0, -80, {0}}, {SH_SINE, 7, OF(P_INDEX), 0, 25, {0}}},
-               {{SH_DRIFT, 4, OF(P_INDEX), 3, 20, {0}}},
-               {{SH_FALL, 8, OF(P_INDEX), 0, 40, {0}}, {SH_PATTERN, 2, OFX(FX_RATIO2), 5, 35, {0}}},
-               {{SH_TRIANGLE, 1, OFX(FX_SCAN), 0, 30, {0}}}},
-    [V_KICK] = {{{SH_RANDOM, 7, OFX(FX_SNAP), 2, 15, {0}}},
-                {{SH_PATTERN, 2, OFX(FX_AMT), 1, 30, {0}}},
-                {{SH_PATTERN, 2, OF(P_RATIO), 6, 30, {0}}, {SH_RISE, 2, OF(P_DECAY), 0, 12, {0}}},
-                {{SH_PATTERN, 2, OFX(FX_SCAN), 2, 20, {0}}}},
-    [V_SNARE] = {{{SH_TRIANGLE, 3, OFX(FX_RATIO2), 0, 45, {0}}, {SH_DRIFT, 5, OF(P_DECAY), 4, 20, {0}}},
-                 {{SH_RANDOM, 11, OF(P_INDEX), 1, 20, {0}}},
-                 {{SH_PATTERN, 4, OF(P_RATIO), 3, 35, {0}}, {SH_RANDOM, 11, OFX(FX_SNAP), 5, 30, {0}}},
-                 {{SH_RISE, 2, OFX(FX_SCAN), 0, 40, {0}}, {SH_RANDOM, 7, OFX(FX_MICRO), 7, 20, {0}}}},
-    [V_PERC] = {{{SH_PATTERN, 2, OFX(FX_RATIO2), 2, 40, {0}}, {SH_SINE, 1, TG_PAN, 0, 40, {0}}},
-                {{SH_RANDOM, 9, OF(P_RATIO), 4, 20, {0}}},
-                {{SH_DRIFT, 5, OF(P_INDEX), 6, 35, {0}}, {SH_TRIANGLE, 1, OFX(FX_RATIO2), 0, 25, {0}}},
-                {{SH_PATTERN, 4, OFX(FX_SCAN), 9, 40, {0}}, {SH_RANDOM, 9, OF(P_RATIO), 8, 15, {0}}}},
+    [V_SUB] = {{{SH_FOLLOW + V_KICK, 7, TG_LEVEL, 0, -80, 0, {0}}, {SH_SINE, 7, OF(P_INDEX), 0, 25, 0, {0}}},
+               {{SH_DRIFT, 4, OF(P_INDEX), 3, 20, 0, {0}}},
+               {{SH_FALL, 8, OF(P_INDEX), 0, 40, 0, {0}}, {SH_PATTERN, 2, OFX(FX_RATIO2), 5, 35, 0, {0}}},
+               {{SH_TRIANGLE, 1, OFX(FX_SCAN), 0, 30, 0, {0}}}},
+    [V_KICK] = {{{SH_RANDOM, 7, OFX(FX_SNAP), 2, 15, 0, {0}}},
+                {{SH_PATTERN, 2, OFX(FX_AMT), 1, 30, 0, {0}}},
+                {{SH_PATTERN, 2, OF(P_RATIO), 6, 30, 0, {0}}, {SH_RISE, 2, OF(P_DECAY), 0, 12, 0, {0}}},
+                {{SH_PATTERN, 2, OFX(FX_SCAN), 2, 20, 0, {0}}}},
+    [V_SNARE] = {{{SH_TRIANGLE, 3, OFX(FX_RATIO2), 0, 45, 0, {0}}, {SH_DRIFT, 5, OF(P_DECAY), 4, 20, 0, {0}}},
+                 {{SH_RANDOM, 11, OF(P_INDEX), 1, 20, 0, {0}}},
+                 {{SH_PATTERN, 4, OF(P_RATIO), 3, 35, 0, {0}}, {SH_RANDOM, 11, OFX(FX_SNAP), 5, 30, 0, {0}}},
+                 {{SH_RISE, 2, OFX(FX_SCAN), 0, 40, 0, {0}}, {SH_RANDOM, 7, OFX(FX_MICRO), 7, 20, 0, {0}}}},
+    [V_PERC] = {{{SH_PATTERN, 2, OFX(FX_RATIO2), 2, 40, 0, {0}}, {SH_SINE, 1, TG_PAN, 0, 40, 0, {0}}},
+                {{SH_RANDOM, 9, OF(P_RATIO), 4, 20, 0, {0}}},
+                {{SH_DRIFT, 5, OF(P_INDEX), 6, 35, 0, {0}}, {SH_TRIANGLE, 1, OFX(FX_RATIO2), 0, 25, 0, {0}}},
+                {{SH_PATTERN, 4, OFX(FX_SCAN), 9, 40, 0, {0}}, {SH_RANDOM, 9, OF(P_RATIO), 8, 15, 0, {0}}}},
 };
 #undef OF
 #undef OFX
@@ -241,11 +241,14 @@ void fm_sound_load(int v, int i)
         song.fm_x[v][k] = fm_sounds[v][i].x[k];
     /* its modulators with it, unless the voice has some set by hand: those stay */
     static const Mover none[NMOVE];
+    uint8_t off = song.mv[v][0].off; /* (the voice's switch stays as it is) */
+    song.mv[v][0].off = 0;
     int own = memcmp(song.mv[v], none, sizeof none) != 0;
     for (int k = 0; k < NSOUND - NSOUND_STILL; k++)
         own &= memcmp(song.mv[v], fm_moves[v][k], sizeof none) != 0;
     if (!own)
         memcpy(song.mv[v], i < NSOUND_STILL ? none : fm_moves[v][i - NSOUND_STILL], sizeof none);
+    song.mv[v][0].off = off;
     song.wear[v] = song.deep[v] = 0;
     live.cur_kit = -1; /* the sound is no longer the kit's */
 }
@@ -1045,7 +1048,6 @@ static void hat_start(Voice *o, const int *P, const int *HX, int glitch, float g
     }
 }
 
-static int move_on(int v);
 static float move_hit(int v, int *P, int *E);
 static void move_sound(int v);
 static float move_level(int v);
@@ -1263,26 +1265,32 @@ const char *move_target_name(int v, int t)
     return t < TG_PARAM ? names[t] : param_def(v, t - TG_PARAM)->name;
 }
 static int kit_there(void) { return song.morph_to > 0 && song.morph_to <= NKIT && song.kit_used[song.morph_to - 1]; }
-static int moves(int v, int t) { return song.mv[v][0].target == t || song.mv[v][1].target == t; }
-static int move_on(int v) { return song.mv[v][0].target || song.mv[v][1].target || (song.morph && kit_there()); }
+/* a voice's modulator as it is heard: with the voice's switch off, none */
+static const Mover *mover(int v, int k)
+{
+    static const Mover none;
+    return song.mv[v][0].off ? &none : &song.mv[v][k];
+}
+static int moves(int v, int t) { return mover(v, 0)->target == t || mover(v, 1)->target == t; }
+int move_on(int v) { return !song.mv[v][0].off && (song.mv[v][0].target || song.mv[v][1].target || (song.morph && kit_there())); }
 static int tune_of(int v) { return TG_PARAM + (v == V_HAT ? (int)H_PITCH : (int)P_TUNE); }
 static int move_live(int v, int t) { return t == tune_of(v) || (v != V_HAT && t == TG_PARAM + P_INDEX); }
 
 /* a modulator now, where the song stands */
 static float move_now(int v, int k)
 {
-    const Mover *m = &song.mv[v][k];
+    const Mover *m = mover(v, k);
     return m->shape >= SH_FOLLOW ? mv_env[v][k] : move_shape(m, move_cycles(m, clock_steps, mv_sec));
 }
 
 static float morph_at(int v, const float *out)
 {
-    if (!kit_there())
+    if (song.mv[v][0].off || !kit_there())
         return 0.f;
     float t = song.morph / 100.f;
     for (int k = 0; k < NMOVE; k++)
-        if (song.mv[v][k].target == TG_MORPH)
-            t += out[k] * song.mv[v][k].depth / 100.f;
+        if (mover(v, k)->target == TG_MORPH)
+            t += out[k] * mover(v, k)->depth / 100.f;
     return fmaxf(0.f, fminf(1.f, t));
 }
 
@@ -1314,7 +1322,7 @@ static float move_hit(int v, int *P, int *E)
     float pan = 0.f;
     int np = nparam(v);
     for (int k = 0; k < NMOVE; k++)
-        if (song.mv[v][k].target)
+        if (mover(v, k)->target)
             mv_out[v][k] = move_now(v, k);
     float t = mv_morph[v] = morph_at(v, mv_out[v]);
     if (t > 0.f) {
@@ -1326,7 +1334,7 @@ static float move_hit(int v, int *P, int *E)
         }
     }
     for (int k = 0; k < NMOVE; k++) {
-        const Mover *m = &song.mv[v][k];
+        const Mover *m = mover(v, k);
         int p = m->target - TG_PARAM;
         float x = mv_out[v][k] * m->depth / 100.f;
         if (m->target == TG_PAN)
@@ -1351,7 +1359,7 @@ static void move_sound(int v)
     Voice *o = &vox[v];
     float semi = 0.f, ix = 0.f;
     for (int k = 0; k < NMOVE; k++) {
-        const Mover *m = &song.mv[v][k];
+        const Mover *m = mover(v, k);
         if (m->target == tune_of(v))
             semi += move_tune(m, mv_out[v][k]);
         else if (m->target == TG_PARAM + P_INDEX && v != V_HAT)
@@ -1370,8 +1378,8 @@ static float move_add(int v, int target)
 {
     float a = 0.f;
     for (int k = 0; k < NMOVE; k++)
-        if (song.mv[v][k].target == target)
-            a += mv_out[v][k] * song.mv[v][k].depth;
+        if (mover(v, k)->target == target)
+            a += mv_out[v][k] * mover(v, k)->depth;
     return a;
 }
 
@@ -1396,7 +1404,7 @@ static void move_tick(void)
         if (!on && !was[v])
             continue;
         for (int k = 0; k < NMOVE; k++) {
-            const Mover *m = &song.mv[v][k];
+            const Mover *m = mover(v, k);
             if (!m->target) {
                 live.move_out[v][k] = mv_out[v][k] = mv_env[v][k] = 0.f;
                 continue;
@@ -4314,6 +4322,7 @@ static void sanitize_mover(int v, Mover *m)
     m->rate = (uint8_t)clampi(m->rate, 0, NRATE - 1);
     m->target = (uint8_t)clampi(m->target, 0, move_targets(v) - 1);
     m->depth = (int8_t)clampi(m->depth, -100, 100);
+    m->off = m->off == 1;
 }
 static void sanitize_moves(Mover mv[NV][NMOVE])
 {

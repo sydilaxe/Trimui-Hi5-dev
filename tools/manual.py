@@ -48,7 +48,7 @@ SECTION_SHOTS = {
                       ("synth_more", "Further down: waveforms, grains, SNAP, FM.BY and SCAN")],
     "sounds-of-your-own": [("sound_name", "Hold A, press START: the sound kept by name")],
     "remix": [("remix", "A remix: the part of the bar it plays, lit under the header")],
-    "motion": [("synth_motion", "MOTION: two modulators and the morph")],
+    "motion": [("synth_motion", "MOTION: each voice's switch, its two modulators, and the morph")],
     "recording": [("recording", "Recording: the red light and the time")],
     "usb-midi-clock-and-audio": [("song_midi", "MIDI on the SONG page")],
     "routing": [("routing", "The routing page")],

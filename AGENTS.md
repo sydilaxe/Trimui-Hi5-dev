@@ -37,7 +37,8 @@ Where the code comes from:
   `motion_button` in `src/ui.c`) is a TrimUI addition: with no target and no morph the engine is sample for sample what it
   was. It never writes to a voice's settings: `move_hit` works on a hit's own copy, `move_sound` on what goes on moving.
   A place on the beat comes from `clock_steps`, so it repeats and follows a sync leader. `build/hi5_test DIR SAMPLES
-  --motion` runs its checks alone.
+  --motion` runs its checks alone. A voice's switch is `mv[v][0].off`: the engine asks `mover()` and `move_on()`, never `song.mv` itself, so that
+  off is the voice with no MOTION, the morph too. 0 is on, as in every older save.
 - HI5's sound is FM percussion, with microsound (MICRO, SCAN) beside it: new sound features work on the FM voices and
   their grains, not other kinds of synthesis.
 - FM.BY's last choice is the audio input (`BY_INPUT`, `in_now` in `src/engine.c`): dice, random sounds and modulators stop
