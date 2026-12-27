@@ -173,10 +173,10 @@ jobs:
           grep -q "^remix: .*(want 1: 1)" $r
           # the kits' own chain, beside the patterns'
           grep -q "^kit chain: .*(want 1: 1)" $r
+          grep -q "^default kits: .*(want 1: 1)" $r
           grep -q "^kit names: .*(want 1: 1)" $r
           grep -q "^songs: .*(want 1: 1)" $r
           grep -q "^grains: .*(want 1: 1)" $r
-          grep -q "^default kits: .*(want 1: 1)" $r
           grep -q "^keep: .*(want 1: 1)" $r
           grep -q "^play: .*(want 1: 1)" $r
           grep -q "^sketch flower: .*(want 1: 1)" $r

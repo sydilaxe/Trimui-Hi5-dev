@@ -2927,57 +2927,6 @@ static void test_keep(const char *out, uint32_t *fb)
            "v0.12.0's save %d; PLAY on top of the sound %d, nothing left hanging %d (want 1: %d)\n",
            roll, keep, off, old, top, clean, roll && keep && off && old && top && clean);
 }
-static void test_grains(void)
-{
-    char line[160];
-    int n[NV], off = 1, play, back, morph;
-    ui_play_save(line, sizeof line);
-    ui_set_page(PAGE_SYNTH);
-    for (int i = 0; i < NSOUND; i++) {
-        song_default();
-        for (int v = 0; v < NFM; v++)
-            fm_sound_load(v, i), song.fm_x[v][FX_MICRO] = 0;
-        engine_set_playing(1);
-        off &= !grains_run(64, n) && n[V_SNARE] > 4;
-    }
-    song.fm_x[V_SNARE][FX_MICRO] = 4;
-    off &= grains_run(32, n) == 1 << V_SNARE;
-    /* PLAY, every drum with a timbre: none in the beat; the one held, and its rolls; let go, none again; nor back on SYNTH */
-    song_default(), ui_play_load("9 1 1 1 1 1 1 1 1 1 1 1 1 1 2 3 4 5"), ui_set_page(PAGE_PLAY), ui_tick(16);
-    play = !grains_run(32, n) && n[V_KICK] && live.worn[V_KICK];
-    ui_button(BTN_Y, 1);
-    int held_ok = live.hit_grains[V_SNARE], got = grains_run(32, n);
-    held_ok &= got == 1 << V_SNARE && n[V_SNARE] > 16;
-    ui_button(BTN_Y, 0), play &= held_ok, play &= !grains_run(32, n);
-    ui_midi_note(0, 36, 100);
-    int midi_ok = live.hit_grains[V_KICK];
-    play &= midi_ok, ui_midi_note(0, 36, 0), ui_tick(16);
-    ui_set_page(PAGE_SYNTH), back = !grains_run(32, n);
-    /* the morph */
-    song_default(), song.fm_x[V_KICK][FX_MICRO] = 8, kit_save(2), song.fm_x[V_KICK][FX_MICRO] = 0;
-    song.morph_to = 3, song.morph = 100, morph = grains_run(32, n) == 1 << V_KICK;
-    song.morph = 0, morph &= !grains_run(32, n);
-    /* GLITCH at 0: the row's hits sound as the others do */
-    static float a[2 * RATE], b[2 * RATE];
-    int plain = 1;
-    for (int k = 0; k < 2; k++) {
-        engine_set_playing(0), song_default(), undo_reset(), engine_init(RATE);
-        static float gone[2 * RATE];
-        for (int i = 0; i < 6; i++)
-            engine_render_io(NULL, gone, RATE); /* (the reverb's tail) */
-        for (int v = 0; v < NV; v++)
-            for (int r = 0; r < NROW; r++)
-                song.cell[v][r].on = 0;
-        song.param[V_KICK][P_GLITCH] = 0, song.param[V_KICK][P_NOISE] = 0;
-        song.cell[V_KICK][ROW_HIT] = (Cell){1, 16, 4, 0}, song.cell[V_KICK][ROW_GLITCH] = (Cell){k, 16, 4, 0};
-        engine_set_playing(1), engine_render_io(NULL, k ? b : a, RATE);
-    }
-    plain &= !memcmp(a, b, sizeof a);
-    engine_set_playing(0), ui_play_load(line), song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
-    printf("  held %d, by MIDI %d\n", held_ok, midi_ok);
-    printf("grains: MICRO off, none on any ready-made sound %d; on PLAY only under the hand %d, none left after it %d; the morph's kit "
-           "brings its own %d; GLITCH at 0 plain %d (want 1: %d)\n", off, play, back, morph, plain, off && play && back && morph && plain);
-}
 /* the default kits: plain FM, what the GLCH row can't touch, each one back as it came from the page, whatever was saved over it, and
  * a morph from one to another that glides and is easy to hear. Also as clips: default_kits.wav, each in turn, and
  * default_kits_morph.wav, from the first straight across to the second and back, to the third and back, then slowly all the way to it */
@@ -3103,6 +3052,57 @@ static void test_first_kits(const char *out, uint32_t *fb)
     clip_bars(pcm, &m, 1.92, cap), engine_set_playing(0), clip_bars(pcm, &m, 0.5, cap);
     snprintf(path, sizeof path, "%s/default_kits_morph.wav", out), write_wav(path, pcm, m);
     free(pcm), song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
+}
+static void test_grains(void)
+{
+    char line[160];
+    int n[NV], off = 1, play, back, morph;
+    ui_play_save(line, sizeof line);
+    ui_set_page(PAGE_SYNTH);
+    for (int i = 0; i < NSOUND; i++) {
+        song_default();
+        for (int v = 0; v < NFM; v++)
+            fm_sound_load(v, i), song.fm_x[v][FX_MICRO] = 0;
+        engine_set_playing(1);
+        off &= !grains_run(64, n) && n[V_SNARE] > 4;
+    }
+    song.fm_x[V_SNARE][FX_MICRO] = 4;
+    off &= grains_run(32, n) == 1 << V_SNARE;
+    /* PLAY, every drum with a timbre: none in the beat; the one held, and its rolls; let go, none again; nor back on SYNTH */
+    song_default(), ui_play_load("9 1 1 1 1 1 1 1 1 1 1 1 1 1 2 3 4 5"), ui_set_page(PAGE_PLAY), ui_tick(16);
+    play = !grains_run(32, n) && n[V_KICK] && live.worn[V_KICK];
+    ui_button(BTN_Y, 1);
+    int held_ok = live.hit_grains[V_SNARE], got = grains_run(32, n);
+    held_ok &= got == 1 << V_SNARE && n[V_SNARE] > 16;
+    ui_button(BTN_Y, 0), play &= held_ok, play &= !grains_run(32, n);
+    ui_midi_note(0, 36, 100);
+    int midi_ok = live.hit_grains[V_KICK];
+    play &= midi_ok, ui_midi_note(0, 36, 0), ui_tick(16);
+    ui_set_page(PAGE_SYNTH), back = !grains_run(32, n);
+    /* the morph */
+    song_default(), song.fm_x[V_KICK][FX_MICRO] = 8, kit_save(2), song.fm_x[V_KICK][FX_MICRO] = 0;
+    song.morph_to = 3, song.morph = 100, morph = grains_run(32, n) == 1 << V_KICK;
+    song.morph = 0, morph &= !grains_run(32, n);
+    /* GLITCH at 0: the row's hits sound as the others do */
+    static float a[2 * RATE], b[2 * RATE];
+    int plain = 1;
+    for (int k = 0; k < 2; k++) {
+        engine_set_playing(0), song_default(), undo_reset(), engine_init(RATE);
+        static float gone[2 * RATE];
+        for (int i = 0; i < 6; i++)
+            engine_render_io(NULL, gone, RATE); /* (the reverb's tail) */
+        for (int v = 0; v < NV; v++)
+            for (int r = 0; r < NROW; r++)
+                song.cell[v][r].on = 0;
+        song.param[V_KICK][P_GLITCH] = 0, song.param[V_KICK][P_NOISE] = 0;
+        song.cell[V_KICK][ROW_HIT] = (Cell){1, 16, 4, 0}, song.cell[V_KICK][ROW_GLITCH] = (Cell){k, 16, 4, 0};
+        engine_set_playing(1), engine_render_io(NULL, k ? b : a, RATE);
+    }
+    plain &= !memcmp(a, b, sizeof a);
+    engine_set_playing(0), ui_play_load(line), song_default(), undo_reset(), engine_init(RATE), ui_set_page(PAGE_PATTERN);
+    printf("  held %d, by MIDI %d\n", held_ok, midi_ok);
+    printf("grains: MICRO off, none on any ready-made sound %d; on PLAY only under the hand %d, none left after it %d; the morph's kit "
+           "brings its own %d; GLITCH at 0 plain %d (want 1: %d)\n", off, play, back, morph, plain, off && play && back && morph && plain);
 }
 /* the songs kept by name: the pop-up's buttons, what is on the card after each, and a song's own settings and the device's */
 static void songs_wait(void)
@@ -5132,9 +5132,9 @@ int main(int argc, char **argv)
     test_kchain(out, fb);
     test_pads(out, fb);
     test_grains();
-    test_first_kits(out, fb);
     test_keep(out, fb);
     test_songs(out, fb);
+    test_first_kits(out, fb);
     test_flower(out, argc > 2 ? argv[2] : ".");
     return 0;
 }
