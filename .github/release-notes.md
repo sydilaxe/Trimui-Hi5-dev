@@ -17,9 +17,12 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
 ```
 
 **New in 1.1**
+- **A default song**: a sparse electro dub in four patterns, with drums going round in different lengths, the spring reverb and echoes,
+  and no grains. HI5 opens on it when there is no song yet. If you already have one, HI5 still opens on yours: **SONG > SONGS > NEW
+  SONG** brings the default one.
 - **Three default kits**, plain FM percussion with no grains: **FM-SOFT** (deep and round), **FM-WOOD** (short, dry knocks) and
-  **FM-METAL** (hard and ringing). A new song has them in kits 1 to 3 and starts on FM-SOFT, over a plain beat. What HI5 opened on
-  before is kit 4 and pattern B.
+  **FM-METAL** (hard and ringing). A new song has them in kits 1 to 3, with a plain beat to start from in pattern E. What HI5 opened
+  on before is kit 10 and pattern F.
 - **Put a default kit back as it came**: hold **A** and press **X** on it, on SONG. On an empty kit it adds one the song hasn't got, so
   older songs can have them too. A kit of your own is never replaced, and R2 + L1 undoes it.
 - **A MOTION switch for each voice**, at the top of SYNTH's MOTION view: X on, B off. Off, the voice sounds as with no motion at all,
