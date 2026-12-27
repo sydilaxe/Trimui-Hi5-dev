@@ -3399,11 +3399,16 @@ static void test_songs(const char *out, uint32_t *fb)
     load &= song_save(sv), song_default(), load &= song_load(sv) && !strcmp(song.name, "BB");
     /* a new one: an untouched song leaves nothing on the card, one without a name gets one */
     sp(BTN_A), press(BTN_UP), press(BTN_UP), sp(BTN_A);
-    int fresh = !song.name[0] && song.bpm == 124.f && !song.slot_used[3] && !chain_len() && !so_open;
+    int fresh = !song.name[0] && song.bpm == 118.f && chain_len() == 4 && song.chain_bars[0] == 4 && song.song_mode && !so_open;
+    static float five[2 * RATE];
+    engine_set_position(0), engine_set_playing(1); /* (its chain going on is no change either) */
+    for (int i = 0; i < 11; i++)
+        engine_render_io(NULL, five, RATE);
+    engine_set_playing(0), fresh &= live.cur_slot == 1 && live.cur_kit == 5;
     sp(BTN_A), press(BTN_DOWN);
     sp(BTN_A), fresh &= !strcmp(song.name, "AA") && !on_card(out, "SONG-1");
     sp(BTN_A), press(BTN_UP), sp(BTN_A), song.bpm = 90.f, sp(BTN_A);
-    sp(BTN_A), fresh &= on_card(out, "SONG-1") && song.bpm == 124.f && !song.name[0];
+    sp(BTN_A), fresh &= on_card(out, "SONG-1") && song.bpm == 118.f && !song.name[0];
     /* renamed, the one there is with it; deleted at the second press only; a file that is no song leaves all as it is */
     sp(BTN_A), press(BTN_DOWN), press(BTN_DOWN), sp(BTN_A);
     int files = !strcmp(song.name, "BB");
