@@ -14,7 +14,7 @@ The engine is the Miyoo version's with additions that start switched off (more F
 waveforms, the step sequencer): a song from the Miyoo sounds the same, sample for sample, and its
 `hi5.sav` loads as it is.
 
-**Latest release:** [v1.0](../../releases/tag/v1.0) · [all releases](../../releases) · each release has this manual
+**Latest release:** [v1.1](../../releases/tag/v1.1) · [all releases](../../releases) · each release has this manual
 as a PDF (`HI5-manual.pdf`)
 
 ## Install
