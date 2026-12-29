@@ -74,7 +74,7 @@ static const ParamDef fmx_params[NFMX] = {{"ALGO", 0, NALGO - 1},   {"RATIO2", 0
                                           {"M.WAVE", 0, NWAVE - 1}, {"M.DEC", -50, 50},         {"MICRO", 0, NMICRO - 1},
                                           {"CLICK", 0, 100},        {"SNAP", 0, 100},           {"FM.BY", 0, BY_INPUT},
                                           {"FM.AMT", 0, 100},       {"SCAN", 0, 100}};
-static const char *const algo_names[NALGO] = {"2-OP", "STACK", "TWIN", "PAIR", "RING", "LOOP", "METAL", "S+H", "GLASS", "RESO"};
+static const char *const algo_names[NALGO] = {"2-OP", "STACK", "TWIN", "PAIR", "RING", "LOOP", "METAL", "S+H", "METAL", "RESO"};
 static const char *const wave_names[NWAVE] = {"SINE", "HALF", "RECT", "PULSE", "DOUBL", "TRI", "SAW", "SQUAR"};
 static const int micro_div[NMICRO] = {0, 2, 3, 4, 5, 7, 9, 11, 16, 23, 32, 48, 64}; /* grains a 16th */
 /* inharmonic partials for the SHINE layer: a glassy, bell-like cluster */
@@ -183,7 +183,7 @@ static const FmSound fm_sounds[NFM][NSOUND] = {
                  {"SHARDEN", {7, 10, 52, 62, 24, 25, 20}, {ALG_STACK, 13, 0, 0, 0, 8, 0, 75, 0, 0, 35}}},
     /* melodic bells, on the root, the fifth and the octaves: they play together */
     [V_PERC] = {{"HI5 PERC", {0, 7, 62, 26, 22, 45, 0}, {0}},
-                {"GLASSEL", {12, 9, 26, 82, 0, 0, 0}, {0}},
+                {"METALEL", {12, 9, 26, 82, 0, 0, 0}, {0}},
                 {"TANTALINE", {0, 11, 30, 82, 0, 0, 0}, {ALG_PAIR, 4, 0, 0, -10, 2, 35}},
                 {"TIKKLASS", {19, 10, 28, 70, 0, 0, 0}, {ALG_GLASS, 9, 0, WAVE_PULSE, -40, 3, 80}},
                 {"DROPLINK", {7, 4, 34, 72, 0, 0, 0}, {ALG_RESO, 13, WAVE_HALF, 0, -34, 4, 30}},
@@ -4278,9 +4278,9 @@ int first_kit_for(int i)
     return FIRST_ALL;
 }
 
-/* the default song (TrimUI): what HI5 opens on, and NEW SONG, until a song is saved. Four patterns of four bars, an electro dub, sparse and driving, built of the
- * default kits' drums: a long, tuned SUB, a rim, a chord of three notes on the off-beats that goes round in twelve steps, the spring, and
- * the kept ECHO let in for the last bar of four. What scatters goes round in 7, 9, 10, 12 and 13 against the sixteen */
+/* the default song (TrimUI): what HI5 opens on, and NEW SONG, until a song is saved. Four patterns of four bars, a heavy ambient dub over a sparse breakbeat, built of
+ * the default kits' drums: a long SUB on E, a deep KICK, a rim, and PERC as soft bells in E Lydian (0 2 4 6 7 9 11 from the root, the raised
+ * fourth, 6, in every pattern), all of it far into the spring and PERC in ECHO. What scatters goes round in 7, 9, 10, 12 and 13 against the sixteen */
 typedef struct {
     int step, level, pitch, chance, roll, cond; /* level and chance in %, 0: 100; roll: how many, 0 as set */
 } SongHit;
@@ -4306,18 +4306,26 @@ static void song_lane(int v, int steps, int rate, const SongHit *h, int n)
         static const SongHit h_[] = {__VA_ARGS__}; \
         song_lane(v, steps, rate, h_, (int)(sizeof h_ / sizeof h_[0])); \
     } while (0)
-/* a kit of the song's own: SUB, KICK, a rim, PERC and HAT of the default kits, then the spring, and the ECHO on the rim and the chord */
-static void song_kit(int i, const char *name, int perc, int hat, int echo)
+/* a kit of the song's own: the drums of default kits (the rim FM-WOOD's), rung longer and tuned to E, with the spring, the ECHO on PERC and, let in, on
+ * the rim. PERC's brightness and place drift over the bars */
+static void song_kit(int i, const char *name, int perc, int hat, int rim_echo)
 {
-    const int from[NV] = {0, 0, 1, perc, hat}, send[NV] = {0, 0, 34, 42, 10};
+    const int from[NV] = {0, 0, 1, perc, hat}, send[NV] = {0, 6, 58, 66, 26};
+    memset(song.mv, 0, sizeof song.mv);
     for (int v = 0; v < NV; v++) {
         memcpy(song.param[v], song.kit_param[from[v]][v], sizeof song.param[v]);
         song.vol[v] = song.kit_vol[from[v]][v], song.pan[v] = song.kit_pan[from[v]][v], song.send[v] = send[v];
-        song.deep[v] = (uint8_t)(echo && (v == V_SNARE || v == V_PERC) ? TAIL_ECHO << 4 : 0);
+        song.deep[v] = (uint8_t)(v == V_PERC || (rim_echo && v == V_SNARE) ? TAIL_ECHO << 4 : 0);
     }
-    /* the SUB: long and nearly a sine, a knock at its front, driven a little so a small speaker has it too */
-    static const int sub[NPARAM] = {0, 1, 14, 82, 14, 0, 34, 3, 0};
-    memcpy(song.param[V_SUB], sub, sizeof sub), song.vol[V_SUB] = 46, song.vol[V_KICK] = 62, song.vol[V_PERC] = perc == 2 ? 78 : 100, song.vol[V_HAT] = hat == 2 ? 78 : 100;
+    /* the SUB: long and nearly a sine, driven a little so a small speaker has it too. KICK: deep, its knock softened */
+    static const int sub[NPARAM] = {0, 1, 16, 90, 8, 0, 44, 3, 0}, kick[NPARAM] = {-3, 1, 22, 62, 54, 0, 0, 4, 0};
+    /* PERC, a root E in each: a round bell, a wooden one an octave up, a metal one that rings */
+    static const int bell[NFIRST][NPARAM] = {{-4, 1, 32, 70, 6, 0, 0, 6, 0}, {8, 4, 26, 64, 2, 0, 0, 6, 0}, {8, 7, 44, 83, 0, 0, 0, 6, 0}};
+    memcpy(song.param[V_SUB], sub, sizeof sub), memcpy(song.param[V_KICK], kick, sizeof kick), memcpy(song.param[V_PERC], bell[perc], sizeof bell[perc]);
+    song.param[V_HAT][P_DECAY] += 12;
+    song.vol[V_SUB] = 58, song.vol[V_KICK] = 76, song.vol[V_SNARE] = 84, song.vol[V_PERC] = perc == 2 ? 74 : 96, song.vol[V_HAT] = hat ? 62 : 84;
+    song.mv[V_PERC][0] = (Mover){.shape = SH_SINE, .rate = 1, .target = TG_PARAM + P_INDEX, .depth = 12};
+    song.mv[V_PERC][1] = (Mover){.shape = SH_DRIFT, .rate = 3, .target = TG_PAN, .depth = 40, .seed = 5};
     kit_save(i);
     memset(song.kit_name[i], 0, sizeof song.kit_name[i]), snprintf(song.kit_name[i], sizeof song.kit_name[i], "%s", name);
 }
@@ -4330,46 +4338,46 @@ void song_first(void)
     snprintf(song.kit_name[9], sizeof song.kit_name[9], "HI5");
     memcpy(song.cell, first_cells, sizeof song.cell);
     slot_save(4); /* a plain beat to start from: pattern E */
-    song.bpm = 118, song.master = 66;
-    song.verb_type = VERB_SPRING, song.verb_time = 46, song.verb_tone = 42;
+    song.bpm = 116, song.master = 62;
+    song.verb_type = VERB_SPRING, song.verb_time = 74, song.verb_tone = 46;
     song.fx[3] = (FxSlot){FXT_DELAY, 5, 6, 60}; /* R2 + right: a dotted 8th's throw of it all, by hand */
     for (int k = 0; k < NFIRST; k++)
         first_kit_put(k, k);
-    song_kit(3, "DUB", 0, 0, 0), song_kit(4, "DUB-ECHO", 0, 0, 1);
+    song_kit(3, "DEEP", 0, 0, 0), song_kit(4, "DEEP-ECHO", 0, 0, 1);
     song_kit(5, "WOOD", 1, 0, 0), song_kit(6, "WOOD-ECHO", 1, 0, 1);
     song_kit(7, "METAL", 2, 2, 0), song_kit(8, "METAL-ECHO", 2, 2, 1);
-    /* A: the groove. KICK's machine funk, the rim on two and four, the chord every three steps over their four */
-    LANE(V_SUB, 32, 0, {0}, {3, 75}, {11, 85, 3}, {16}, {19, 75}, {27, 85, -2}, {30, 70, 7});
-    LANE(V_KICK, 16, 0, {0}, {6, 85}, {10, 95}, {15, 55, 0, 0, 0, COND_4OF4});
-    LANE(V_SNARE, 16, 0, {4}, {9, 28, 0, 40}, {12}, {15, 35, 0, 0, 0, COND_2OF2});
-    LANE(V_PERC, 12, 0, {2, 95}, {5, 60, 3}, {8, 80, 7}, {11, 55, 3, 70});
-    LANE(V_HAT, 16, 0, {2, 75}, {6, 75}, {7, 30, 0, 50}, {10, 75}, {14, 75}, {15, 45, 0, 0, 3, COND_4OF4});
+    /* A: the bells every three steps over KICK's four: 0 4 7 6 */
+    LANE(V_SUB, 32, 0, {0}, {3, 60}, {11, 85, 4}, {16}, {19, 60}, {27, 85, -1}, {30, 70, 7});
+    LANE(V_KICK, 16, 0, {0}, {6, 80}, {10, 95}, {15, 50, 0, 0, 0, COND_4OF4});
+    LANE(V_SNARE, 16, 0, {4}, {7, 30, 0, 65}, {9, 34, 0, 75}, {12}, {15, 40, 0, 0, 0, COND_2OF2});
+    LANE(V_PERC, 12, 0, {2, 95}, {5, 60, 4}, {8, 80, 7}, {11, 65, 6, 80});
+    LANE(V_HAT, 16, 0, {2, 70}, {6, 75}, {7, 28, 0, 50}, {10, 70}, {14, 75});
     slot_save(0);
-    /* B: wooden knocks in seven, out of the rim's way */
-    LANE(V_SUB, 32, 0, {0}, {7, 80}, {10, 85, 7}, {16}, {23, 80, 3}, {26, 90, -2});
-    LANE(V_KICK, 16, 0, {0}, {3, 65, 0, 0, 0, COND_2OF2}, {6, 85}, {10, 95});
-    LANE(V_SNARE, 16, 0, {4}, {7, 32, 0, 60}, {12}, {15, 45, 0, 0, 3, COND_4OF4});
-    LANE(V_PERC, 7, 0, {0, 95}, {3, 65, 3}, {5, 80, 7, 80});
+    /* B: the break at its fullest, KICK in twos, the rim's ghosts between; a wooden bell in seven out of the rim's way */
+    LANE(V_SUB, 32, 0, {0}, {10, 80, 7}, {16}, {23, 75, -1}, {26, 85, 2});
+    LANE(V_KICK, 16, 0, {0}, {2, 65}, {10, 95}, {11, 55, 0, 0, 0, COND_2OF2});
+    LANE(V_SNARE, 16, 0, {4}, {7, 38}, {9, 32, 0, 70}, {12}, {14, 55, 0, 0, 0, COND_4OF4}, {15, 34, 0, 0, 0, COND_2OF2});
+    LANE(V_PERC, 7, 0, {0, 85, 7}, {3, 80, 6}, {5, 55, 2, 75});
     song.comp[V_PERC] = COMP_AVOID, song.comp_with[V_PERC] = 3; /* SNARE */
-    LANE(V_HAT, 12, 0, {2, 75}, {6, 75}, {10, 75}, {11, 35});
+    LANE(V_HAT, 12, 0, {2, 60}, {6, 75}, {10, 65}, {11, 30, 0, 50});
     slot_save(1);
-    /* C: nearly nothing, in echoes. The rim nine steps round, the chord in fives of triplets, KICK and the off-beats hold it */
+    /* C: only weight and echoes. The rim nine steps round, the bells in fives of triplets */
     song.comp[V_PERC] = song.comp_with[V_PERC] = 0;
-    LANE(V_SUB, 32, 0, {0}, {14, 70, -2}, {16}, {30, 75, 7});
-    LANE(V_KICK, 16, 0, {0}, {10, 80}, {14, 75, 0, 0, 2, COND_4OF4});
-    LANE(V_SNARE, 9, 0, {4, 85}, {7, 40, 5, 75});
-    LANE(V_PERC, 10, 1, {2, 85}, {7, 65, 7, 85});
-    LANE(V_HAT, 16, 0, {2, 70}, {6, 70}, {10, 70}, {14, 70}, {15, 45, 0, 0, 4, COND_4OF4});
+    LANE(V_SUB, 32, 0, {0}, {16, 90, 2}, {30, 70, -1});
+    LANE(V_KICK, 16, 0, {0}, {10, 80}, {13, 55, 0, 0, 0, COND_2OF2});
+    LANE(V_SNARE, 9, 0, {4, 85}, {7, 34, 0, 75});
+    LANE(V_PERC, 10, 1, {2, 85, 6}, {7, 60, 11, 80});
+    LANE(V_HAT, 16, 0, {6, 60}, {14, 60});
     slot_save(2);
-    /* D: four to the bar, the SUB between, metal in thirteen keeping out of the kick's way */
-    LANE(V_SUB, 32, 0, {2}, {6, 80}, {11, 90, 3}, {18}, {22, 80}, {27, 80, 5}, {30, 85, -2});
-    LANE(V_KICK, 16, 0, {0}, {4, 85}, {8}, {12, 85}, {15, 60, 0, 0, 0, COND_2OF2});
-    LANE(V_SNARE, 16, 0, {4}, {9, 28, 0, 50}, {12}, {15, 45, 0, 0, 4, COND_4OF4});
-    LANE(V_PERC, 13, 0, {2, 90}, {5, 55, 7, 80}, {7, 80, 3}, {10, 80, 12});
+    /* D: a deep four to the bar, the SUB between, metal in thirteen keeping out of the kick's way: 0 7 6 12 */
+    LANE(V_SUB, 32, 0, {2}, {6, 75}, {11, 90, 4}, {18}, {22, 75}, {27, 80, 6}, {30, 85, -1});
+    LANE(V_KICK, 16, 0, {0}, {4, 85}, {8}, {12, 85}, {15, 55, 0, 0, 0, COND_2OF2});
+    LANE(V_SNARE, 16, 0, {4}, {7, 30, 0, 65}, {9, 32, 0, 60}, {12}, {15, 40, 0, 0, 4, COND_4OF4});
+    LANE(V_PERC, 13, 0, {2, 90}, {5, 55, 7, 80}, {7, 80, 6}, {10, 80, 12});
     song.comp[V_PERC] = COMP_AVOID, song.comp_with[V_PERC] = 2; /* KICK */
-    LANE(V_HAT, 16, 0, {2, 80}, {3, 32, 0, 50}, {6, 80}, {10, 80}, {11, 38}, {14, 80});
+    LANE(V_HAT, 16, 0, {2, 75}, {3, 30, 0, 50}, {6, 80}, {10, 75}, {11, 36}, {14, 80});
     slot_save(3);
-    /* the patterns four bars each; their kits, three bars plain and the fourth in echoes, C all in them */
+    /* the patterns four bars each; their kits, three bars with the rim dry and the fourth with it in echoes, C all in them */
     static const uint8_t kits[][2] = {{4, 3}, {5, 1}, {6, 3}, {7, 1}, {5, 4}, {8, 3}, {9, 1}};
     for (int i = 0; i < 4; i++)
         song.chain_slot[i] = (uint8_t)(i + 1), song.chain_bars[i] = 4;

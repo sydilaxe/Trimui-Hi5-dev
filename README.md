@@ -187,9 +187,10 @@ The pages are PLAY, which HI5 opens on, PATTERN, MIX, SYNTH, FX and SONG; L1 / R
     the end. The pattern loaded wears the sound as its ring, and the drums' dots jump as they hit.
   - **Y on a kit names it**: A on NAME opens the keyboard, START is done, and START again saves. The name shows beside KITS and
     on MOTION's MORPH TO, and is kept with the song.
-  - **The default song.** HI5 opens on it until you have a song of your own, and **NEW SONG** (in SONGS) brings it back as it came. It is an
-    electro dub without grains: four patterns, A to D, four bars each on the chain, with kits 4 to 9, made of the default kits' drums with the spring and, every
-    fourth bar, an ECHO on SNARE and PERC. The drums go round in different lengths (PERC in 12, 7, 10 triplets and 13 steps against 16).
+  - **The default song.** HI5 opens on it until you have a song of your own, and **NEW SONG** (in SONGS) brings it back as it came. It is a
+    heavy ambient dub over a sparse breakbeat, in E Lydian, without grains: four patterns, A to D, four bars each on the chain, with kits 4 to 9: the default kits'
+    drums rung longer and tuned, far into the spring, PERC in ECHO, and SNARE too every fourth bar. The drums go round in different lengths (PERC in 12, 7, 10
+    triplets and 13 steps against 16).
     To start from less, press **B** (the chain off) and load **pattern E**, a plain beat, and **kit 1**.
   - **The three default kits.** A new song has them in kits 1 to 3: **FM-SOFT** (deep and round), **FM-WOOD** (short,
     dry knocks) and **FM-METAL** (hard and ringing). They are plain two-operator FM: GRAINS, LOOP, CHAOS, KEYS, FM.BY, SCAN and the
