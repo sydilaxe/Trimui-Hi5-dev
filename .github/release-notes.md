@@ -16,6 +16,10 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**Fixed in 1.1.1**
+- **No feedback when the input you chose isn't plugged in.** HI5 could then take its own output as its input. Now it uses a USB interface
+  that is there, or no input (BrickIO 0.10.2).
+
 **New in 1.1**
 - **A default song**: a sparse electro dub in four patterns, with drums going round in different lengths, the spring reverb and echoes,
   and no grains. HI5 opens on it when there is no song yet. If you already have one, HI5 still opens on yours: **SONG > SONGS > NEW

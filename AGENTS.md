@@ -65,7 +65,7 @@ Where the code comes from:
   (`build/hi5_test DIR HI5/samples --kits`: the checks and two clips). They live in the app, and A held + X on SONG puts one back; a player's own kit
   is never written over by that. `song_default` is another thing: what older saves are filled up from and the harness starts from. Leave it as it is.
 - The default song (`song_first`, `song_lane`, `song_kit` in `src/engine.c`): it lives in the app, so an update brings it (the updater leaves `songs/` alone), and it is
-  only what there is with no `hi5.sav`, and NEW SONG. It is made of the default kits' drums, sparse, without grains or FM extras. Keep it under the ceiling: `--kits`
+  only what there is with no `hi5.sav`, and NEW SONG. It is made of the default kits' drums, sparse, in E Lydian, without grains or FM extras. Keep it under the ceiling: `--kits`
   checks it too and writes `default_song.wav`.
 - The chain is two rings, `Song.chain_*` and `Song.kchain_*`, each with a place of its own (`chain_pos`, `kc_pos`), both on with
   `song_mode`. The kit playing isn't put in again, so what a hand changed stays. They are edited only in the pop-up (`chain_button` in
