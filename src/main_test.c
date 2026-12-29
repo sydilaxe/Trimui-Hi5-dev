@@ -421,6 +421,29 @@ static int test_routing(const char *outdir)
            "on 2, 4, 8 channels %d, nothing past out_ch %d, STEMS ONLY out of the mix only where they have a channel %d\n",
            ok_off, ok_lay, ok_past, leave);
 
+    /* TWO OUTS: SUB and KICK in the mix on 1-2, the rest together on 3-4 and out of it; on two channels, all in the mix */
+    plan_for(&p, MCR_P_TWO_OUTS, 0, 4, 0, 0);
+    memset(out, 0, sizeof out);
+    mcr_outputs(&p, mix, lanes, out, 4, F);
+    int two = mcr_own(&p) == 0x3cu && mcr_leave(&p) == 0x3cu && near(out[0], 0.25f) && near(out[1], -0.25f);
+    for (int i = 0; i < F; i++) /* SNARE 0.3, PERC 0.4, HAT 0.5, the reverb 0.6 */
+        two &= near(out[i * 4 + 2], 1.8f) && near(out[i * 4 + 3], 1.8f);
+    plan_for(&p, MCR_P_TWO_OUTS, 0, 2, 0, 0);
+    two &= !mcr_own(&p) && !mcr_leave(&p);
+    printf("routing two outs: SUB and KICK on 1-2, the rest on 3-4, all in the mix with one stereo interface %d\n", two);
+
+    /* FOUR OUTS: SNARE on 3-4, PERC and HAT on 5-6, the reverb on 7-8; with three interfaces the reverb is in the mix */
+    plan_for(&p, MCR_P_FOUR_OUTS, 0, 8, 0, 0);
+    memset(out, 0, sizeof out);
+    mcr_outputs(&p, mix, lanes, out, 8, F);
+    int four = mcr_own(&p) == 0x3cu && mcr_leave(&p) == 0x3cu && near(out[0], 0.25f) && near(out[1], -0.25f);
+    for (int i = 0; i < F; i++)
+        for (int c = 2; c < 8; c++)
+            four &= near(out[i * 8 + c], c < 4 ? 0.3f : c < 6 ? 0.9f : 0.6f);
+    plan_for(&p, MCR_P_FOUR_OUTS, 0, 6, 0, 0);
+    four &= mcr_own(&p) == 0x1cu && mcr_leave(&p) == 0x1cu;
+    printf("routing four outs: SUB and KICK on 1-2, SNARE on 3-4, PERC and HAT on 5-6, the reverb on 7-8, in the mix with three %d\n", four);
+
     /* the input: MIX ONLY, the chosen pair (mono into both, a pair it hasn't 1-2); per voice, each voice's own,
      * mono or pair, silent past in_ch, a pair with only its first channel that one alone; another voice is the
      * engine's (no input here) */
@@ -499,7 +522,7 @@ static int test_routing(const char *outdir)
     snprintf(path, sizeof path, "%s/no-such-routing.txt", outdir);
     file &= !mcr_load(path) && uar_page_which(&mcr_page) == MCR_P_MIX;
     printf("routing hand-over: inputs handed over %d, held while in use %d; routing.txt %d\n", handed, held, file);
-    return ok_off && ok_lay && ok_past && leave && ok_in && past && names && handed && held && file;
+    return two && ok_off && ok_lay && ok_past && leave && ok_in && past && names && handed && held && file;
 }
 
 static void page_fill(int x, int y, int w, int h, unsigned rgb, void *ud) { (void)ud, gfx_fill(x, y, w, h, rgb); }

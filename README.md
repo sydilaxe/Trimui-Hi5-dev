@@ -577,11 +577,24 @@ the settings made once and left, with the path, the hardware's format and the un
 | MORE | A opens the page with the rows below; B goes back |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
 | AUDIO MODE, DRIVER, WI-FI | brickio's: the processor at full speed for the audio, the newer USB audio driver or the built-in one (both from the next start), Wi-Fi on or off. See [its README](https://github.com/sydilaxe/Brickio-dev) |
-| USB MIDI, IPAD USB | Shown when they apply: see below |
+| OUTPUT 2 to 4, USB MIDI, IPAD USB | Shown when they apply: see below |
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
-**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, the last
-three on the page its **MORE** row opens (A; B goes back):
+**OUTPUT 2 to 4, CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, all
+but CLOCK on the page its **MORE** row opens (A; B goes back):
+
+- **OUTPUT 2**, **OUTPUT 3** and **OUTPUT 4**, in the apps with a ROUTING page: up to three more USB interfaces joined to
+  the first as one device, like an aggregate device on a Mac. Put them all on a powered USB hub in the top port and
+  choose the second here; the row for the next one then shows. The first is outputs 1-2 (or as many as it has), and each
+  of the others the ones after: its row says which, such as **OUT 3-4**. Four stereo ones are outputs 1 to 8. ROUTING
+  then sends each part to any of them.
+  - They are kept in time with each other, which makes the sound a little later (LATENCY on the same page counts it).
+  - With one unplugged its parts go into the main mix until it's plugged in again. The others keep their outputs.
+  - Several of the same interface work. If two or more are pulled out and put back they may change places: choose them
+    again.
+  - If the hub has no room for them all, the last ones play in 16 bits, and one that still doesn't fit says **not
+    playing**.
+  - Not yet tried on a Brick.
 
 - **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
   (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
@@ -613,8 +626,8 @@ three on the page its **MORE** row opens (A; B goes back):
   - It is OFF each time the app starts. LISTEN and IPAD USB use the same port: turning one on turns the other off.
   - Not yet tried on two Bricks.
 
-CLOCK and USB MIDI are kept for each interface, in `audio.txt`: `clock@<vendor:product>=internal` or `=adat`, and
-`midi@<vendor:product>=off`.
+OUTPUT 2 to 4 are kept in `audio.txt` (`out2=<vendor:product>`, `out3=`, `out4=`), and CLOCK and USB MIDI there for each interface:
+`clock@<vendor:product>=internal` or `=adat`, and `midi@<vendor:product>=off`.
 <!-- end brickio popup-rows -->
 
 The input modulates the drums only while they sound: each hit takes on the input as it is at that
@@ -637,6 +650,14 @@ whether it stays in the mix too (YES) or leaves it, for mixing outside. The pres
 | MIX ONLY (the default) | The mix on the OUT CH pair and the input from the IN CH pair, as before |
 | STEMS | The mix on OUT CH; 3-7 SUB, KICK, SNARE, PERC and HAT, each alone in mono; 8 the reverb (or the clock); each in the mix too |
 | STEMS ONLY | As STEMS, but each one on its own output leaves the mix |
+| TWO OUTS | For two stereo interfaces: SUB and KICK in the mix on 1-2; SNARE, PERC, HAT and the reverb together on 3-4 and out of the mix |
+| FOUR OUTS | For four: SUB and KICK in the mix on 1-2; SNARE on 3-4, PERC and HAT on 5-6 and the reverb on 7-8, each out of the mix |
+
+**Up to four interfaces at once**, for a dub mix with a player, an effect unit or a mixer channel on each: put them all on
+a powered USB hub in the top port and choose the second on the pop-up (hold MENU, MORE, **OUTPUT 2**), then the third and
+fourth on the rows that show below it. The first interface is outputs 1-2, the second 3-4, the third 5-6 and the fourth
+7-8. Step ROUTING to TWO OUTS or FOUR OUTS, or send each lane where you want it on the page. With three interfaces, FOUR
+OUTS plays the reverb in the mix. Not yet tried on a Brick.
 
 Changing a row makes the preset CUSTOM. The voices' outputs are post-fader, before the pan, through MASTER and a
 soft saturation of their own (clean below about -12 dB, rounding the peaks) in place of the master drive. A lane
