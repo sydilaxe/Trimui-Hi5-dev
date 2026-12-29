@@ -16,13 +16,23 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
-**New in 1.1.1**
+**New in 1.2**
+- **Up to four USB interfaces at once**, each with outputs of its own. Put them on a powered USB hub in the top port and choose the
+  others on the audio pop-up (hold MENU, **MORE**, **OUTPUT 2** to **4**). They are kept in time with each other, which makes the sound a
+  little later (BrickIO 0.12.0).
+- **Two new ROUTING presets**: **TWO OUTS** has SUB and KICK on the first interface and the rest on the second. **FOUR OUTS** has SUB and
+  KICK, then SNARE, then PERC and HAT, then the reverb. Any drum can still go to any output.
+- **Their inputs too**: **INPUT 2** to **4**, on the same **MORE** page, add the inputs of up to three more interfaces (3-4, 5-6 and 7-8).
+  With a drum on an output of its own, SUB, KICK, SNARE and PERC can each take a different one as modulator. In MIX ONLY, **IN CH** picks one
+  pair for all. Set the interfaces to the same sample rate (BrickIO 0.13.0).
 - **The default song is new**: a heavy ambient dub in E Lydian over a sparse breakbeat, keeping the first one's opening and closing
-  figures. **SONG > SONGS > NEW SONG** opens it; the song you are on is saved first. Not tried on a Brick yet.
+  figures. **SONG > SONGS > NEW SONG** opens it; the song you are on is saved first.
 
-**Fixed in 1.1.1**
+**Fixed in 1.2**
 - **No feedback when the input you chose isn't plugged in.** HI5 could then take its own output as its input. Now it uses a USB interface
   that is there, or no input (BrickIO 0.10.2).
+
+**Not tried on a Brick yet**: everything new in 1.2 has been checked by the tests on a computer only, the four interfaces with simulated ones.
 
 **New in 1.1**
 - **A default song**: a sparse electro dub in four patterns, with drums going round in different lengths, the spring reverb and echoes,
