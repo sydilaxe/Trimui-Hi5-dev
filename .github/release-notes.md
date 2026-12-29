@@ -16,6 +16,10 @@ Or, with the TrimUI's SSH server on, run this on a computer on the same network:
 curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/install.sh | bash
 ```
 
+**New in 1.1.1**
+- **The default song is new**: a heavy ambient dub in E Lydian over a sparse breakbeat, keeping the first one's opening and closing
+  figures. **SONG > SONGS > NEW SONG** opens it; the song you are on is saved first. Not tried on a Brick yet.
+
 **Fixed in 1.1.1**
 - **No feedback when the input you chose isn't plugged in.** HI5 could then take its own output as its input. Now it uses a USB interface
   that is there, or no input (BrickIO 0.10.2).
