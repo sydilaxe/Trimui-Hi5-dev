@@ -14,6 +14,7 @@
  *   MORE                A: a page of the rows set once and left (B: back):
  *   OUTPUT 2, 3, 4      more USB outputs joined to the first, their channels after it (0.12.0; each shown when there is
  *                       one to choose)
+ *   INPUT 2, 3, 4       the same for inputs (0.13.0)
  *   LATENCY             A: the round trip measured, with a cable from the output to the input
  *   AUDIO MODE          the processor at full speed, interrupts off the audio cores (tune.h): off now, on from
  *                       the next start

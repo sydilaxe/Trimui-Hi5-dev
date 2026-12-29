@@ -22,6 +22,9 @@ curl -fsSL https://raw.githubusercontent.com/sydilaxe/Trimui-Hi5-dev/HEAD/instal
   little later (BrickIO 0.12.0).
 - **Two new ROUTING presets**: **TWO OUTS** has SUB and KICK on the first interface and the rest on the second. **FOUR OUTS** has SUB and
   KICK, then SNARE, then PERC and HAT, then the reverb. Any drum can still go to any output.
+- **Their inputs too**: **INPUT 2** to **4**, on the same **MORE** page, add the inputs of up to three more interfaces (3-4, 5-6 and 7-8).
+  With a drum on an output of its own, SUB, KICK, SNARE and PERC can each take a different one as modulator. In MIX ONLY, **IN CH** picks one
+  pair for all. Set the interfaces to the same sample rate (BrickIO 0.13.0).
 - **The default song is new**: a heavy ambient dub in E Lydian over a sparse breakbeat, keeping the first one's opening and closing
   figures. **SONG > SONGS > NEW SONG** opens it; the song you are on is saved first.
 

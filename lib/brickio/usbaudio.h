@@ -241,3 +241,10 @@ int ua_outn_channels(int n, char *name, int len, int *first);
 /* the app's outputs (bit 0: output 1) that belong to one that's chosen but not playing: an output pulled out keeps its
  * place, so the ones after it stay theirs. uaroute.c takes these as not there. Any thread */
 unsigned ua_out_missing(void);
+/* new in 0.13.0: up to three more USB inputs joined to the app's own in the same way (uain2.h), for an app with process_mc
+ * that takes an input: the pop-up's INPUT 2, 3 and 4 rows. Their channels come after the interface's own, in order
+ * (UaStatus.in_ch counts them; IN CH steps through them). Each clock's drift is followed, and one at another rate is
+ * converted. One not there is silence and keeps its place. The same answers as ua_outn's; audio.txt in2= .. in4= */
+int ua_inn(int n);
+void ua_cycle_inn(int n, int dir);
+int ua_inn_channels(int n, char *name, int len, int *first);
