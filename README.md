@@ -576,11 +576,20 @@ the settings made once and left, with the path, the hardware's format and the un
 | MORE | A opens the page with the rows below; B goes back |
 | LATENCY | A: the true round trip, measured with a cable from the output to the input |
 | AUDIO MODE, DRIVER, WI-FI | brickio's: the processor at full speed for the audio, the newer USB audio driver or the built-in one (both from the next start), Wi-Fi on or off. See [its README](https://github.com/sydilaxe/Brickio-dev) |
-| USB MIDI, IPAD USB | Shown when they apply: see below |
+| OUTPUT 2, USB MIDI, IPAD USB | Shown when they apply: see below |
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
-**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, the last
-three on the page its **MORE** row opens (A; B goes back):
+**OUTPUT 2, CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, all
+but CLOCK on the page its **MORE** row opens (A; B goes back):
+
+- **OUTPUT 2**, in the apps with a ROUTING page: a second USB interface joined to the first as one device, like an
+  aggregate device on a Mac. Put both on a USB hub in the top port and choose the second here. The first is outputs 1-2
+  (or as many as it has) and the second the ones after: the row says which, such as **OUT 3-4**. ROUTING then sends each
+  part to either.
+  - The two are kept in time with each other, which makes the sound a little later (LATENCY on the same page counts it).
+  - With the second unplugged its parts go back into the main mix, until it's plugged in again.
+  - Two of the same interface work. If one is pulled out and put back they may change places: start the app again.
+  - Not yet tried on a Brick.
 
 - **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
   (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
@@ -612,8 +621,8 @@ three on the page its **MORE** row opens (A; B goes back):
   - It is OFF each time the app starts. LISTEN and IPAD USB use the same port: turning one on turns the other off.
   - Not yet tried on two Bricks.
 
-CLOCK and USB MIDI are kept for each interface, in `audio.txt`: `clock@<vendor:product>=internal` or `=adat`, and
-`midi@<vendor:product>=off`.
+OUTPUT 2 is kept in `audio.txt` (`out2=<vendor:product>`), and CLOCK and USB MIDI there for each interface:
+`clock@<vendor:product>=internal` or `=adat`, and `midi@<vendor:product>=off`.
 <!-- end brickio popup-rows -->
 
 The input modulates the drums only while they sound: each hit takes on the input as it is at that
@@ -636,6 +645,11 @@ whether it stays in the mix too (YES) or leaves it, for mixing outside. The pres
 | MIX ONLY (the default) | The mix on the OUT CH pair and the input from the IN CH pair, as before |
 | STEMS | The mix on OUT CH; 3-7 SUB, KICK, SNARE, PERC and HAT, each alone in mono; 8 the reverb (or the clock); each in the mix too |
 | STEMS ONLY | As STEMS, but each one on its own output leaves the mix |
+| TWO OUTS | For two stereo interfaces: SUB and KICK in the mix on 1-2; SNARE, PERC, HAT and the reverb together on 3-4 and out of the mix |
+
+**Two interfaces at once**, for a dub mix with an effect unit or a mixer channel on each: put both on a USB hub in the
+top port, choose the second on the pop-up (hold MENU, MORE, **OUTPUT 2**), then step ROUTING to TWO OUTS, or send each
+lane where you want it on the page. The first interface is outputs 1-2 and the second 3-4.
 
 Changing a row makes the preset CUSTOM. The voices' outputs are post-fader, before the pan, through MASTER and a
 soft saturation of their own (clean below about -12 dB, rounding the peaks) in place of the master drive. A lane

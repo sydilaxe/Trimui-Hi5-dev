@@ -144,7 +144,7 @@ typedef struct {
     int duplex;                       /* the direct thread (duplex.c): one interface both ways, no cushion;
                                        * with no_input, the output alone (have_input 0) */
     int rate;                         /* frames a second */
-    int have_input;
+    int have_input;                   /* 0 with no interface that has one: the system's default is never opened */
     int rt;                           /* the audio threads: 1 real-time, -1 refused, 0 not yet */
     char hw_in[64], hw_out[64];       /* "S24_3LE 48000 Hz 2 ch, period 1024" */
     unsigned underruns, skips, dropouts, in_clips, out_clips, reopens;
@@ -226,3 +226,14 @@ int ua_ipad_port(void);
  * iPad is on sets the port up anew */
 int ua_ipad_channels(void);
 void ua_set_ipad_channels(int ch);
+/* new in 0.11.0: a second USB output, joined to the app's own as one device (uaout2.h), for an app with process_mc: the
+ * pop-up's OUTPUT 2 row. Its channels are the app's outputs after the interface's own (two stereo ones: 1-2 and 3-4;
+ * UaStatus.out_ch counts them), for the app's ROUTING page. It runs on its own clock, the drift followed, and whichever
+ * of the two would be heard first is held back, so they sound together (latency_ms counts that).
+ * -1 not here (no process_mc, or no other USB output), 0 off, 1 chosen but not playing (not plugged in, or it won't
+ * open: the log says), 2 playing. Kept in audio.txt (out2=<vendor:product>) */
+int ua_out2(void);
+/* the next USB output beside the app's own, or off */
+void ua_cycle_out2(int dir);
+/* its channels now (0 not playing), its name, and the first of them as the app's output, from 1. Any may be NULL */
+int ua_out2_channels(char *name, int n, int *first);

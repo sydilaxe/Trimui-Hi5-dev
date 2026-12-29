@@ -45,7 +45,7 @@ void uap_menu_combo(void)
 int uap_menu_held(void) { return menu_down; }
 
 /* ---------------------------------------------------------------- the rows */
-enum { R_OUT, R_IN, R_OUTPAIR, R_INPAIR, R_CLOCK, R_BUFFER, R_LATENCY, R_MODE, R_DRIVER, R_WIFI, R_MIDI, R_IPAD, R_BRICK, R_MORE, R_APP };
+enum { R_OUT, R_IN, R_OUTPAIR, R_INPAIR, R_CLOCK, R_BUFFER, R_LATENCY, R_MODE, R_DRIVER, R_WIFI, R_MIDI, R_IPAD, R_BRICK, R_OUT2, R_MORE, R_APP };
 #define MAXROWS 40
 static const UapRow *app_rows;
 static int napp;
@@ -71,6 +71,7 @@ static int rows_now(int *ids, const UaStatus *st)
     const UaStatus s = *st;
     int n = 0, in = !ua_no_input();
     if (more) {
+        if (ua_out2() >= 0) ids[n++] = R_OUT2;
         if (in) ids[n++] = R_LATENCY;
         ids[n++] = R_MODE;
         ids[n++] = R_DRIVER;
@@ -128,7 +129,7 @@ void uap_preset_adjust(int dir, void *presets)
 static const char *label(int id)
 {
     static const char *const l[] = {"OUTPUT", "INPUT", "OUT CH", "IN CH", "CLOCK", "BUFFER", "LATENCY", /* as HI5's */
-                                    "AUDIO MODE", "DRIVER", "WI-FI", "USB MIDI", "IPAD USB", "BRICK AUDIO", "MORE"};
+                                    "AUDIO MODE", "DRIVER", "WI-FI", "USB MIDI", "IPAD USB", "BRICK AUDIO", "OUTPUT 2", "MORE"};
     return id >= R_APP ? app_rows[id - R_APP].label : l[id];
 }
 
@@ -206,8 +207,16 @@ static void value(int id, const UaStatus *st, char *v, int n)
         else snprintf(v, (size_t)n, "%s  %s", md, nm);
         break;
     }
+    case R_OUT2: { /* a second interface, its channels after the first's: ROUTING sends lanes there */
+        char nm[64];
+        int first, o = ua_out2(), ch = ua_out2_channels(nm, sizeof nm, &first);
+        if (o == 2) snprintf(v, (size_t)n, "OUT %d-%d  %s", first, first + ch - 1, nm);
+        else if (o == 1) snprintf(v, (size_t)n, "%s  not playing", nm);
+        else snprintf(v, (size_t)n, "OFF");
+        break;
+    }
     case R_MORE: /* what is there */
-        snprintf(v, (size_t)n, "A: %sdriver%s%s%s%s", ua_no_input() ? "" : "latency, ", ua_wifi_state() >= 0 ? ", Wi-Fi" : "",
+        snprintf(v, (size_t)n, "A: %s%sdriver%s%s%s%s", ua_out2() >= 0 ? "output 2, " : "", ua_no_input() ? "" : "latency, ", ua_wifi_state() >= 0 ? ", Wi-Fi" : "",
                  ua_usb_midi() >= 0 ? ", MIDI" : "", ua_ipad() >= 0 ? ", iPad" : "", ua_brick() >= 0 ? ", Brick" : "");
         break;
     default:
@@ -236,6 +245,7 @@ static void adjust(int id, int dir)
     case R_MIDI: ua_set_usb_midi(dir > 0); break;
     case R_IPAD: ua_cycle_ipad(dir); break;
     case R_BRICK: ua_cycle_brick(dir); break;
+    case R_OUT2: ua_cycle_out2(dir); break;
     case R_MORE: break; /* (A opens it) */
     default:
         if (id >= R_APP && app_rows[id - R_APP].adjust) app_rows[id - R_APP].adjust(dir, app_rows[id - R_APP].ud);

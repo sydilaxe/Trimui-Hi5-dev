@@ -28,7 +28,14 @@ static void p_stems_only(UarRouting *r, int n)
     for (int l = 0; l < n && l < MCR_NLANE; l++)
         r->l[l].keep = 0;
 }
-const UarPreset mcr_preset[MCR_PRESETS] = {{"MIX ONLY", p_mix}, {"STEMS", p_stems}, {"STEMS ONLY", p_stems_only}};
+/* two stereo outs, a second interface's (brickio's OUTPUT 2) or a four-channel one's: SUB and KICK in the mix, the rest on 3-4 alone */
+static void p_two_outs(UarRouting *r, int n)
+{
+    p_mix(r, n);
+    for (int l = 2; l < n && l < MCR_NLANE; l++)
+        r->l[l].out = UAR_OUT_PAIR + 1, r->l[l].keep = 0;
+}
+const UarPreset mcr_preset[MCR_PRESETS] = {{"MIX ONLY", p_mix}, {"STEMS", p_stems}, {"STEMS ONLY", p_stems_only}, {"TWO OUTS", p_two_outs}};
 
 /* after REVERB's name in MONO + CLOCK: its output carries the clock */
 static void lane_note(int lane, char *buf, int n, void *ud)
