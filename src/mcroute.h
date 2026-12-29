@@ -4,8 +4,9 @@
  * KICK, SNARE, PERC, HAT and REVERB (the reverb's return; in MONO + CLOCK, the clock pulses, the mix then
  * staying stereo), each with its OUT (the main mix only, a pair or one channel) and, on an output of its own,
  * IN MAIN MIX (whether it stays in the mix too). Presets: MIX ONLY (the mix on the pop-up's OUT CH, as before),
- * STEMS (3-8 each lane mono, in the mix too), STEMS ONLY (the same, out of the mix) and TWO OUTS (SUB and KICK in the
- * mix, the rest on 3-4 and out of it: two stereo interfaces, brickio's OUTPUT 2). The routing is the
+ * STEMS (3-8 each lane mono, in the mix too), STEMS ONLY (the same, out of the mix), TWO OUTS (SUB and KICK in the
+ * mix, the rest on 3-4 and out of it: two stereo interfaces, brickio's OUTPUT 2) and FOUR OUTS
+ * (the same with SNARE on 3-4, PERC and HAT on 5-6 and the reverb on 7-8: four of them). The routing is the
  * setup's, kept in routing.txt (uar_save); the first one, "multichannel=" / "leave_mix=", is read into it once.
  *
  * The inputs stay the song's: with every lane in the main mix (MIX ONLY), the pop-up's IN CH pair into the
@@ -35,7 +36,7 @@ enum { MCR_SRC_OFF = 0, MCR_SRC_MONO1 = 1, MCR_SRC_PAIR1 = 9, MCR_SRC_VOICE1 = 1
 
 /* the page (main thread): its lanes and presets, and the routing it edits. The app sets mcr_page.channels and
  * mcr_page.changed (publish with mcr_routing_publish, save with mcr_save) */
-enum { MCR_P_MIX, MCR_P_STEMS, MCR_P_STEMS_ONLY, MCR_P_TWO_OUTS, MCR_PRESETS };
+enum { MCR_P_MIX, MCR_P_STEMS, MCR_P_STEMS_ONLY, MCR_P_TWO_OUTS, MCR_P_FOUR_OUTS, MCR_PRESETS };
 extern const UarLaneInfo mcr_lane_info[MCR_NLANE];
 extern const UarPreset mcr_preset[MCR_PRESETS];
 extern UarRouting mcr_routing;

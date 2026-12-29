@@ -665,45 +665,74 @@ static int ipad_och(int ch)
     int n = ar_channels(&ui_ring);
     return n > 2 && n > ch ? n : ch;
 }
-/* ---------------------------------------------------------------- a second output (uaout2.h, ua_cycle_out2)
- * Its channels come after the interface's own, from the next pair on (a stereo one: 3-4). Whichever of the two is heard
- * first is held back by the difference (o2_time), so a beat split over them is one beat */
-static char o2_key[24];                    /* the one chosen, by its key ("" off): audio.txt out2= */
-static O2Line o2_main, o2_second;          /* the interface's own channels, the second's */
-static atomic_int o2_hold_main, o2_hold_second; /* frames */
-static int o2_base(int ch) { return ch < 2 ? 2 : (ch + 1) & ~1; }
-/* the channels the app makes: och, or up to the second's last (*n of them; 0 none) */
-static int o2_och(int ch, int och, int *n)
+/* ---------------------------------------------------------------- more outputs (uaout2.h, ua_cycle_outn)
+ * Their channels come after the interface's own, each from the next pair on (stereo ones: 3-4, 5-6, 7-8). One pulled out
+ * keeps its place. The ones heard first are held back to the latest (o2_time), so a beat split over them is one beat */
+static char o2_key[O2_N][24];                /* the ones chosen, by key ("" off): audio.txt out2= .. out4= */
+static O2Line o2_main, o2_line_of[O2_N];     /* the interface's own channels, the others' */
+static atomic_int o2_hold_main, o2_hold_of[O2_N]; /* frames */
+static int o2_base(int ch, int k)            /* the first channel of the app's that is output k's */
 {
-    const int b = o2_base(ch), k = atomic_load_explicit(&o2_ch, memory_order_acquire);
-    *n = b + k <= MAXCH ? k : MAXCH - b > 1 ? MAXCH - b : 0;
-    return *n && b + *n > och ? b + *n : och;
+    int b = ch < 2 ? 2 : (ch + 1) & ~1;
+    for (int i = 0; i < k; i++) b += atomic_load_explicit(&o2[i].width, memory_order_relaxed);
+    return b;
 }
-/* the second's n channels out of src, before out_mc closes it up */
-static void o2_out(const float *src, int och, int ch, int n, int frames, uint64_t t)
+/* where each takes its channels in this block (n 0: not playing); the same through the block, whatever changes */
+typedef struct { int base[O2_N], n[O2_N], any; } O2Map;
+/* the channels the app makes: och, or up to the last of the others' that plays */
+static int o2_och(int ch, int och, O2Map *m)
 {
-    if (!n || !o2_second.buf) return;
+    int b = o2_base(ch, 0);
+    m->any = 0;
+    for (int i = 0; i < O2_N; i++) {
+        const int k = atomic_load_explicit(&o2[i].ch, memory_order_acquire), w = atomic_load_explicit(&o2[i].width, memory_order_relaxed);
+        m->base[i] = b, m->n[i] = b + k <= MAXCH ? k : 0;
+        if (m->n[i]) m->any = 1, och = b + k > och ? b + k : och;
+        b += w;
+    }
+    return och;
+}
+/* each one's channels out of src, before out_mc closes it up */
+static void o2_out(const float *src, int och, const O2Map *m, int frames, uint64_t t)
+{
     static float st[MAXFR * AR_MAXCH];
-    const int b = o2_base(ch);
     unsigned clips = 0;
-    for (int i = 0; i < frames; i++)
-        for (int c = 0; c < n; c++) {
-            float v = src[i * och + b + c];
-            if (v != v) v = 0.f;
-            if (v > 1.f || v < -1.f) clips++, v = v > 1.f ? 1.f : -1.f;
-            st[i * n + c] = v;
-        }
+    for (int k = 0; k < O2_N; k++) {
+        const int n = m->n[k], b = m->base[k];
+        if (!n || !o2_line_of[k].buf) continue;
+        for (int i = 0; i < frames; i++)
+            for (int c = 0; c < n; c++) {
+                float v = src[i * och + b + c];
+                if (v != v) v = 0.f;
+                if (v > 1.f || v < -1.f) clips++, v = v > 1.f ? 1.f : -1.f;
+                st[i * n + c] = v;
+            }
+        o2_line(&o2_line_of[k], st, n, frames, atomic_load_explicit(&o2_hold_of[k], memory_order_relaxed));
+        o2_push(&o2[k], st, n, frames, t);
+    }
     if (clips) atomic_fetch_add_explicit(&out_clips, clips, memory_order_relaxed);
-    o2_line(&o2_second, st, n, frames, atomic_load_explicit(&o2_hold_second, memory_order_relaxed));
-    o2_push(st, n, frames, t);
 }
 
-/* the app's och channels (src, used up): a copy to the iPad, the second output's (o2n) to it, the interface's first ch
- * of them to it */
-static void out_mc(float *src, int och, float *dst, int ch, int frames, uint64_t t, int o2n)
+/* (uaroute.c asks, on any thread) */
+unsigned ua_out_missing(void)
+{
+    unsigned miss = 0;
+    int b = o2_base(atomic_load_explicit(&out_ch, memory_order_relaxed), 0);
+    for (int i = 0; i < O2_N; i++) {
+        const int w = atomic_load_explicit(&o2[i].width, memory_order_relaxed);
+        if (w && !atomic_load_explicit(&o2[i].ch, memory_order_relaxed))
+            for (int c = b; c < b + w && c < 32; c++) miss |= 1u << c;
+        b += w;
+    }
+    return miss;
+}
+
+/* the app's och channels (src, used up): a copy to the iPad, the other outputs' (m) to them, the interface's first
+ * ch of them to it */
+static void out_mc(float *src, int och, float *dst, int ch, int frames, uint64_t t, const O2Map *m)
 {
     ipad_out_mc(src, och, frames, t);
-    o2_out(src, och, ch, o2n, frames, t);
+    o2_out(src, och, m, frames, t);
     if (och > ch)
         for (int i = 0; i < frames; i++) {
             if (ch == 1) src[i] = 0.5f * (src[i * och] + src[i * och + 1]); /* (a mono output: both sides) */
@@ -712,7 +741,7 @@ static void out_mc(float *src, int och, float *dst, int ch, int frames, uint64_t
     emit_mc(src, dst, (size_t)frames * (size_t)ch);
     if (o2_main.buf) { /* (chosen at some time in this run) */
         const int hold = atomic_load_explicit(&o2_hold_main, memory_order_relaxed);
-        if (o2n || hold || o2_main.hold || o2_main.xf < O2_XF) o2_line(&o2_main, dst, ch, frames, hold);
+        if (m->any || hold || o2_main.hold || o2_main.xf < O2_XF) o2_line(&o2_main, dst, ch, frames, hold);
         else o2_main.ch = 0; /* (not running: what's in it is old) */
     }
 }
@@ -747,7 +776,8 @@ static int in_ch_now(int ch)
 }
 static int out_ch_now(int ch)
 {
-    int n, och = ipad_mode == UI_RECORD && ui_ch > ch && ui_ch > 2 ? ui_ch : ch;
+    O2Map n;
+    int och = ipad_mode == UI_RECORD && ui_ch > ch && ui_ch > 2 ? ui_ch : ch;
     return cfg.process_mc ? o2_och(ch, och, &n) : och;
 }
 static void in_pair_fit(int ch) { atomic_store(&in_pair, in_pair_want * 2 + 1 < in_ch_now(ch) ? in_pair_want : 0); }
@@ -810,13 +840,14 @@ static void out_cb(void *ud, Uint8 *stream, int len)
         on = ipad_in_mc(mc_in, &ich, frames, t, on);
         on = brick_in(mc_in, &ich, frames, on);
         bt_update(&btime, t, frames, RATE);
-        int o2n, och = o2_och(ch, ipad_och(ch), &o2n);
+        O2Map om;
+        int och = o2_och(ch, ipad_och(ch), &om);
         memset(mc_out, 0, sizeof(float) * (size_t)frames * (size_t)och);
         cfg.process_mc(mc_in, ich, mc_out, och, frames, on, cfg.ud);
         lt_mc(mc_in, ich, mc_out, och, frames);
         memset(stream, 0, (size_t)len);
         brick_out(mc_out, och, frames); /* (first: out_mc may close mc_out up) */
-        out_mc(mc_out, och, (float *)stream, ch, frames, t, o2n);
+        out_mc(mc_out, och, (float *)stream, ch, frames, t, &om);
         return;
     }
     int on = live ? ar_pull(&ring, in, frames, atomic_load_explicit(&in_block, memory_order_relaxed), t) : 0;
@@ -848,7 +879,8 @@ static void dx_period(const float *cap, float *play, int frames, void *ud)
     atomic_fetch_add_explicit(&out_calls, 1, memory_order_relaxed);
     int ch = atomic_load_explicit(&in_ch, memory_order_relaxed), a = atomic_load_explicit(&in_pair, memory_order_relaxed) * 2, b = a + 1, clips = 0;
     if (cfg.process_mc) { /* every channel, straight: the input's period as it came, the output's as the app makes it */
-        int hch = atomic_load_explicit(&out_ch, memory_order_relaxed), o2n, och = o2_och(hch, ipad_och(hch), &o2n), ich = ch > 0 ? ch : 0;
+        O2Map om;
+        int hch = atomic_load_explicit(&out_ch, memory_order_relaxed), och = o2_och(hch, ipad_och(hch), &om), ich = ch > 0 ? ch : 0;
         for (size_t i = 0, n = (size_t)frames * (size_t)ich; i < n; i++)
             if (fabsf(cap[i]) >= 0.9999f) clips++;
         if (clips) atomic_fetch_add_explicit(&ring.clips, (unsigned)clips, memory_order_relaxed);
@@ -867,7 +899,7 @@ static void dx_period(const float *cap, float *play, int frames, void *ud)
         dx_mark("app's end");
         lt_mc(cap, ich, mc_out, och, frames);
         brick_out(mc_out, och, frames); /* (first: out_mc may close mc_out up) */
-        out_mc(mc_out, och, play, hch, frames, woke, o2n);
+        out_mc(mc_out, och, play, hch, frames, woke, &om);
         return;
     }
     if (b >= ch) a = 0, b = ch > 1 ? 1 : 0; /* a pair the interface hasn't: the first; mono: both */
@@ -1181,15 +1213,26 @@ static const char *pick(int capture)
     const char *env = app_env(cfg.app, capture ? "INPUT" : "AUDIO");
     if (env && !strcasecmp(env, "internal")) return NULL;
     const int named = env && *env && strcasecmp(env, "auto");
-    /* (AUTO: the interface chosen as the second output only when there's no other, whichever was plugged in first) */
-    for (int second = !capture && *o2_key && !named ? 0 : 1; second < 2; second++)
+    /* (AUTO: an interface chosen as one of the other outputs only when there's nothing else, whichever was plugged in
+     * first: with several of the same, one more than the others want) */
+    int others = 0;
+    for (int k = 0; k < O2_N; k++) others |= !capture && !named && *o2_key[k];
+    O2Card all[O2_MAXCARDS];
+    const int na = others ? o2_cards(all, O2_MAXCARDS, -1) : 0;
+    for (int any = !others; any < 2; any++)
         for (int i = 0; i < n; i++) {
             const char *d = SDL_GetAudioDeviceName(i, capture);
             if (!d || is_stalled(d, capture)) continue;
             if (named ? strcasestr(d, env) == NULL : !is_usb(d)) continue;
-            int usb;
-            char key[24];
-            if (!second && uad_key(card_of(d, &usb), key, sizeof key) && !strcmp(key, o2_key)) continue;
+            if (!any) {
+                int usb, there = 0, want = 0;
+                char key[24];
+                if (uad_key(card_of(d, &usb), key, sizeof key)) {
+                    for (int k = 0; k < na; k++) there += !strcmp(all[k].key, key);
+                    for (int k = 0; k < O2_N; k++) want += !strcmp(o2_key[k], key);
+                }
+                if (want && there <= want) continue;
+            }
             return d;
         }
     return NULL;
@@ -1528,41 +1571,73 @@ static int follow_rate(const char *o, const char *i)
     return changed;
 }
 
-/* ---------------------------------------------------------------- the second output, main thread */
-static struct { char key[24], name[64]; int err, ms, said; unsigned drops; Uint32 at, drops_at; } o2_now_is; /* what's open, and what the log has */
+/* ---------------------------------------------------------------- the other outputs, main thread */
+static struct { char key[24], name[64]; int err, ms, said, s16; unsigned drops; Uint32 drops_at; } o2_is[O2_N]; /* what's open, and what the log has */
+static Uint32 o2_at;
 static void save(void);
 
-/* the second output as chosen, for the interfaces there are now: opened, moved or let go. The app's own is open (or
- * has been tried): the second is never that one */
+static int o2_chosen(void)
+{
+    int n = 0;
+    for (int k = 0; k < O2_N; k++) n += *o2_key[k] != 0;
+    return n;
+}
+
+/* the memory to hold them back, kept once made: the audio thread may be using it. 0 none */
+static int o2_lines(void)
+{
+    if (o2_main.buf) return 1;
+    float *m = calloc((size_t)O2_LINE * MAXCH, sizeof(float));
+    int ok = m != NULL;
+    for (int k = 0; k < O2_N; k++) {
+        if (!o2_line_of[k].buf) o2_line_of[k].buf = calloc((size_t)O2_LINE * AR_MAXCH, sizeof(float)), o2_line_of[k].xf = O2_XF;
+        ok &= o2_line_of[k].buf != NULL;
+    }
+    if (!ok) { free(m); return 0; }
+    o2_main.xf = O2_XF;
+    atomic_thread_fence(memory_order_release);
+    o2_main.buf = m;
+    return 1;
+}
+
+/* the other outputs as chosen, for the interfaces there are now: opened, moved or let go. The app's own is open (or
+ * has been tried): none of them is ever that one */
 static void o2_follow(void)
 {
-    O2Card c;
-    int have = *o2_key && cfg.process_mc && (out_dev || duplex_on) && o2_find(o2_key, out_card, &c);
-    if (have && c.card == o2_card_n && !strcmp(c.key, o2_now_is.key) && o2_rate == rate_hz) return; /* as it is */
-    if (o2_card_n >= 0) {
-        o2_stop();
-        if (!have) lg("AUDIO", "out 2: %s is gone, or off: its outputs go back to the main one", o2_now_is.name);
+    const int on = cfg.process_mc && (out_dev || duplex_on) && o2_chosen();
+    O2Card c[O2_MAXCARDS];
+    int n = on ? o2_cards(c, O2_MAXCARDS, out_card) : 0, now[O2_N], at[O2_N];
+    for (int k = 0; k < O2_N; k++) now[k] = o2[k].card;
+    o2_assign(c, n, out_card, o2_key, now, at);
+    /* those that go or move let go first, so another can have the interface */
+    for (int k = 0; k < O2_N; k++) {
+        const O2Card *a = at[k] >= 0 ? &c[at[k]] : NULL;
+        if (a && a->card == o2[k].card && !strcmp(a->key, o2_is[k].key) && o2[k].rate == rate_hz) { at[k] = -2; continue; } /* as it is */
+        if (o2[k].card >= 0) {
+            o2_stop(&o2[k]);
+            if (!a) lg("AUDIO", "out %d: %s is gone: what it played goes into the main mix", k + 2, o2_is[k].name);
+        }
+        if (!*o2_key[k]) atomic_store(&o2[k].width, 0);
+        else if (!atomic_load(&o2[k].width)) atomic_store(&o2[k].width, 2); /* (never seen yet: a stereo one's place) */
     }
-    if (!have) return;
-    static UadDir d;
-    int pcm = 0, ch;
-    uad_read(c.card, 0, &d);
-    if ((ch = uad_channels(&d, rate_hz, &pcm)) < 1) ch = uad_channels(&d, 0, &pcm); /* (ALSA converts the rate) */
-    ch = ch < 2 ? 2 : ch > AR_MAXCH ? AR_MAXCH : ch;
-    if (!o2_main.buf) { /* (kept from here on: the audio thread may be using them) */
-        o2_second.buf = calloc((size_t)O2_LINE * AR_MAXCH, sizeof(float));
-        float *m = calloc((size_t)O2_LINE * MAXCH, sizeof(float));
-        if (!m || !o2_second.buf) { free(m), free(o2_second.buf), o2_second.buf = NULL; return; }
-        o2_main.xf = o2_second.xf = O2_XF;
-        atomic_thread_fence(memory_order_release);
-        o2_main.buf = m;
+    for (int k = 0; k < O2_N; k++) {
+        if (at[k] < 0) continue;
+        const O2Card *a = &c[at[k]];
+        static UadDir d;
+        int pcm = 0, ch;
+        uad_read(a->card, 0, &d);
+        if ((ch = uad_channels(&d, rate_hz, &pcm)) < 1) ch = uad_channels(&d, 0, &pcm); /* (ALSA converts the rate) */
+        ch = ch < 2 ? 2 : ch > AR_MAXCH ? AR_MAXCH : ch;
+        if (!o2_lines()) return;
+        pw_free_card(a->card);
+        memset(&o2_is[k], 0, sizeof o2_is[k]);
+        snprintf(o2_is[k].key, sizeof o2_is[k].key, "%s", a->key), snprintf(o2_is[k].name, sizeof o2_is[k].name, "%s", a->name);
+        o2_is[k].drops = atomic_load(&o2[k].drops), o2_is[k].ms = atomic_load(&o2[k].ms);
+        atomic_store(&o2[k].width, (ch + 1) & ~1);
+        /* below the app's own audio threads, on the core that is the input's */
+        if (!o2_start(&o2[k], a->card, pcm, ch, rate_hz, 78 + (tune_on() ? 10 : 0), in_core))
+            lg("AUDIO", "out %d: couldn't be started (no libasound?)", k + 2);
     }
-    pw_free_card(c.card);
-    memset(&o2_now_is, 0, sizeof o2_now_is);
-    snprintf(o2_now_is.key, sizeof o2_now_is.key, "%s", c.key), snprintf(o2_now_is.name, sizeof o2_now_is.name, "%s", c.name);
-    o2_now_is.drops = atomic_load(&o2_drops), o2_now_is.ms = atomic_load(&o2_ms);
-    /* below the app's own audio threads, on the core that is the input's */
-    if (!o2_start(c.card, pcm, ch, rate_hz, 78 + (tune_on() ? 10 : 0), in_core)) lg("AUDIO", "out 2: couldn't be started (no libasound?)");
 }
 
 /* the frames from the start of the app's block to its first frame being heard on its own output */
@@ -1573,105 +1648,147 @@ static int main_latency(void)
     return per > buffer ? 2 * per - buffer : buffer;
 }
 
-/* which of the two is held back, and by how much */
+/* each held back to the one heard last */
 static void o2_time(void)
 {
-    const int a = main_latency(), b = o2_latency();
-    if (!atomic_load(&o2_ch)) {
-        atomic_store(&o2_hold_main, 0), atomic_store(&o2_hold_second, 0);
+    int l[O2_N], last = main_latency(), any = 0;
+    const int m = last;
+    if (m < 0) return; /* (not measured yet: as it was) */
+    for (int k = 0; k < O2_N; k++) {
+        l[k] = o2_latency(&o2[k]);
+        any |= atomic_load(&o2[k].ch) != 0;
+        if (l[k] > last) last = l[k];
+    }
+    if (!any) {
+        atomic_store(&o2_hold_main, 0);
+        for (int k = 0; k < O2_N; k++) atomic_store(&o2_hold_of[k], 0);
         return;
     }
-    if (a < 0 || b < 0) return; /* (not measured yet: as it was) */
-    const int d = b - a, now = atomic_load(&o2_hold_main) - atomic_load(&o2_hold_second);
-    if (now && abs(d - now) < rate_hz / 1000) return; /* within a millisecond: left alone */
-    atomic_store(&o2_hold_main, d > 0 ? (d < O2_HOLD_MAX ? d : O2_HOLD_MAX) : 0);
-    atomic_store(&o2_hold_second, d < 0 ? (-d < O2_HOLD_MAX ? -d : O2_HOLD_MAX) : 0);
-    if (d != now) lg("AUDIO", "out 2: heard %.1f ms after the app, the main output %.1f: the %s held back %.1f ms", b * 1000.0 / RATE,
-                     a * 1000.0 / RATE, d > 0 ? "main one" : "second", abs(d) * 1000.0 / RATE);
+    /* within a millisecond of where they are: left alone. As a hold they'd all share (the latest one gone) is delay for nothing */
+    int off = 0, least = atomic_load(&o2_hold_main);
+    if (abs(least - (last - m)) >= rate_hz / 1000) off = 1;
+    for (int k = 0; k < O2_N; k++)
+        if (l[k] >= 0 && abs(atomic_load(&o2_hold_of[k]) - (last - l[k])) >= rate_hz / 1000) off = 1;
+    if (!off) return;
+    char b[160];
+    int w = snprintf(b, sizeof b, "main %.1f", m * 1000.0 / RATE);
+    atomic_store(&o2_hold_main, last - m < O2_HOLD_MAX ? last - m : O2_HOLD_MAX);
+    for (int k = 0; k < O2_N; k++) {
+        if (l[k] < 0) continue;
+        atomic_store(&o2_hold_of[k], last - l[k] < O2_HOLD_MAX ? last - l[k] : O2_HOLD_MAX);
+        w += snprintf(b + w, sizeof b - (size_t)w, ", out %d %.1f", k + 2, l[k] * 1000.0 / RATE);
+    }
+    lg("AUDIO", "outputs heard after the app, ms: %s; all held to %.1f", b, last * 1000.0 / RATE);
 }
 
 /* each frame, looked at once a second (a card comes and goes a moment before or after SDL's event) */
 static void o2_tick(Uint32 now)
 {
-    if (!*o2_key && o2_card_n < 0) return;
-    if ((Uint32)(now - o2_now_is.at) < 1000) return;
+    if (!o2_chosen()) return;
+    if ((Uint32)(now - o2_at) < 1000) return;
     o2_follow();
-    o2_now_is.at = now;
-    if (o2_card_n >= 0) {
-        const int err = atomic_load(&o2_err), ms = atomic_load(&o2_ms), ch = atomic_load(&o2_ch), b = o2_base(atomic_load(&out_ch));
-        if (ch && !o2_now_is.said)
-            lg("AUDIO", "out 2: %s (%s), %d ch at %d Hz: the app's outputs %d-%d, a queue of %d ms", o2_now_is.name, o2_now_is.key, ch, o2_rate, b + 1,
-               b + ch, ms), o2_now_is.said = 1;
-        if (!ch) o2_now_is.said = 0;
-        if (err != o2_now_is.err && err)
-            lg("ISSUE", "out 2: %s isn't playing: %s%s", o2_now_is.name, strerror(-err),
-               err == -ENOSPC ? " (the USB bus has no room for both: fewer channels, or a hub with a USB 2 link of its own)" : "");
-        o2_now_is.err = err;
-        if (ms != o2_now_is.ms) {
-            o2_now_is.ms = ms;
-            lg("AUDIO", "out 2: it kept running dry: a queue of %d ms from now on", ms);
+    o2_at = now;
+    for (int k = 0; k < O2_N; k++) {
+        if (o2[k].card < 0) continue;
+        const int err = atomic_load(&o2[k].err), ms = atomic_load(&o2[k].ms), ch = atomic_load(&o2[k].ch), s16 = atomic_load(&o2[k].s16);
+        const int b = o2_base(atomic_load(&out_ch), k);
+        if (ch && !o2_is[k].said)
+            lg("AUDIO", "out %d: %s (%s, card %d), %d ch at %d Hz: the app's outputs %d-%d, a queue of %d ms", k + 2, o2_is[k].name, o2_is[k].key,
+               o2[k].card, ch, o2[k].rate, b + 1, b + ch, ms), o2_is[k].said = 1;
+        if (!ch) o2_is[k].said = 0;
+        if (s16 && !o2_is[k].s16) lg("AUDIO", "out %d: in 16 bits, as the USB bus had no room for more", k + 2);
+        o2_is[k].s16 = s16;
+        if (err != o2_is[k].err && err)
+            lg("ISSUE", "out %d: %s isn't playing: %s%s", k + 2, o2_is[k].name, strerror(-err),
+               err == -ENOSPC ? " (the USB bus has no room for them all: fewer interfaces, or a hub with a transaction translator for each port)" : "");
+        o2_is[k].err = err;
+        if (ms != o2_is[k].ms) {
+            o2_is[k].ms = ms;
+            lg("AUDIO", "out %d: it kept running dry: a queue of %d ms from now on", k + 2, ms);
             save();
         }
-        const unsigned dr = atomic_load(&o2_drops);
-        if (dr != o2_now_is.drops && (Uint32)(now - o2_now_is.drops_at) >= 10000) {
-            lg("ISSUE", "out 2: ran dry %u times", dr - o2_now_is.drops);
-            o2_now_is.drops = dr, o2_now_is.drops_at = now;
+        const unsigned dr = atomic_load(&o2[k].drops);
+        if (dr != o2_is[k].drops && (Uint32)(now - o2_is[k].drops_at) >= 10000) {
+            lg("ISSUE", "out %d: ran dry %u times", k + 2, dr - o2_is[k].drops);
+            o2_is[k].drops = dr, o2_is[k].drops_at = now;
         }
     }
     o2_time();
 }
 
-/* a USB output beside the app's own that could be the second (looked for once a second: the pop-up asks each frame) */
-static int o2_others(void)
+/* the USB outputs left to choose (looked for once a second: the pop-up asks each frame; o2_free_read 0: now) */
+static int o2_free_read;
+static int o2_free(void)
 {
-    static int n, read;
+    static int n;
     static Uint32 at;
-    if (!read || (Uint32)(SDL_GetTicks() - at) > 1000) {
+    if (!o2_free_read || (Uint32)(SDL_GetTicks() - at) > 1000) {
         O2Card c[O2_MAXCARDS];
-        n = o2_cards(c, O2_MAXCARDS, out_card), read = 1, at = SDL_GetTicks();
+        int now[O2_N], to[O2_N];
+        n = o2_cards(c, O2_MAXCARDS, out_card);
+        for (int k = 0; k < O2_N; k++) now[k] = o2[k].card;
+        o2_assign(c, n, out_card, o2_key, now, to);
+        for (int k = 0, all = n; k < O2_N; k++) n -= to[k] >= 0 && to[k] < all;
+        o2_free_read = 1, at = SDL_GetTicks();
     }
     return n;
 }
 
-int ua_out2(void)
+int ua_outn(int n)
 {
-    if (!started || !cfg.process_mc) return -1;
-    if (!*o2_key) return o2_others() ? 0 : -1;
-    return o2_card_n >= 0 && atomic_load(&o2_ch) ? 2 : 1;
+    const int k = n - 2;
+    if (k < 0 || k >= O2_N || !started || !cfg.process_mc) return -1;
+    if (*o2_key[k]) return o2[k].card >= 0 && atomic_load(&o2[k].ch) ? 2 : 1;
+    /* one to choose, and the row before this one taken */
+    return (!k || *o2_key[k - 1]) && o2_free() > 0 ? 0 : -1;
 }
 
-int ua_out2_channels(char *name, int n, int *first)
+int ua_outn_channels(int n, char *name, int len, int *first)
 {
-    const int ch = atomic_load(&o2_ch);
-    if (name && n) snprintf(name, (size_t)n, "%s", !*o2_key ? "" : o2_card_n >= 0 ? o2_now_is.name : o2_key);
-    if (first) *first = o2_base(atomic_load(&out_ch)) + 1;
-    return ch;
+    const int k = n - 2;
+    if (k < 0 || k >= O2_N) return 0;
+    if (name && len) snprintf(name, (size_t)len, "%s", !*o2_key[k] ? "" : !strcmp(o2_is[k].key, o2_key[k]) || o2[k].card >= 0 ? o2_is[k].name : o2_key[k]);
+    if (first) *first = o2_base(atomic_load(&out_ch), k) + 1;
+    return atomic_load(&o2[k].ch);
 }
 
-void ua_cycle_out2(int dir)
+void ua_cycle_outn(int no, int dir)
 {
-    if (ua_out2() < 0) return;
-    O2Card c[O2_MAXCARDS];
-    int n = o2_cards(c, O2_MAXCARDS, out_card), k = 0; /* 0 OFF, then each interface */
-    for (int i = 0; i < n && !k && *o2_key; i++)
-        if (o2_card_n >= 0 ? c[i].card == o2_card_n : !strcmp(c[i].key, o2_key)) k = i + 1;
-    k = ((k + (dir > 0 ? 1 : -1)) % (n + 1) + n + 1) % (n + 1);
-    snprintf(o2_key, sizeof o2_key, "%s", k ? c[k - 1].key : "");
-    lg("AUDIO", "out 2: %s (the pop-up)", k ? c[k - 1].name : "off");
+    const int k = no - 2;
+    if (ua_outn(no) < 0) return;
+    O2Card c[O2_MAXCARDS], f[O2_MAXCARDS]; /* f: the ones no other row has */
+    int n = o2_cards(c, O2_MAXCARDS, out_card), now[O2_N], at[O2_N], nf = 0, i = 0; /* i: 0 OFF, then each of f */
+    for (int j = 0; j < O2_N; j++) now[j] = o2[j].card;
+    o2_assign(c, n, out_card, o2_key, now, at);
+    for (int j = 0; j < n; j++) {
+        int taken = 0;
+        for (int q = 0; q < O2_N; q++) taken |= q != k && at[q] == j;
+        if (taken) continue;
+        f[nf++] = c[j];
+        if (at[k] == j) i = nf;
+    }
+    i = ((i + (dir > 0 ? 1 : -1)) % (nf + 1) + nf + 1) % (nf + 1);
+    if (o2[k].card >= 0) o2_stop(&o2[k]); /* (another of the same is another choice: it doesn't stay where it is) */
+    snprintf(o2_key[k], sizeof o2_key[k], "%s", i ? f[i - 1].key : "");
+    if (i) o2[k].card = f[i - 1].card, o2_is[k].key[0] = 0; /* (o2_assign's "where it is", for o2_follow to open) */
+    lg("AUDIO", "out %d: %s (the pop-up)", no, i ? f[i - 1].name : "off");
     save();
     o2_follow();
     o2_time();
+    o2_free_read = 0;
 }
 
 static void follow_main(int force);
 static void follow(int force)
 {
-    if (o2_card_n >= 0) { /* the app's own is about to be the second's interface: that one lets go first */
+    if (o2_chosen()) { /* the app's own is about to be another one's interface: that one lets go first */
         int usb;
-        if (card_of(pick(0), &usb) == o2_card_n) o2_stop();
+        const int card = card_of(pick(0), &usb);
+        for (int k = 0; k < O2_N; k++) if (o2[k].card >= 0 && o2[k].card == card) o2_stop(&o2[k]);
     }
     follow_main(force);
     o2_follow();
+    o2_free_read = 0;
 }
 
 static void follow_main(int force)
@@ -1714,7 +1831,8 @@ static void save(void)
     FILE *f = safe_open(&sf, cfg.settings);
     if (!f) goto done;
     fprintf(f, "in=%s\nout=%s\nin_pair=%d\nout_pair=%d\nbuffer=%d\n", in_want, out_want, in_pair_want, out_pair_want, buf_global);
-    if (*o2_key) fprintf(f, "out2=%s\nout2_ms=%d\n", o2_key, atomic_load(&o2_ms));
+    for (int k = 0; k < O2_N; k++)
+        if (*o2_key[k]) fprintf(f, "out%d=%s\nout%d_ms=%d\n", k + 2, o2_key[k], k + 2, atomic_load(&o2[k].ms));
     for (int i = 0; i < NDEVBUF; i++)
         if (devbuf[i].id[0]) fprintf(f, "buffer@%s=%d\n", devbuf[i].id, devbuf[i].frames);
     if (*dx_more && dx_more_frames > 0) fprintf(f, "periods3@%s=%d\n", dx_more, dx_more_frames);
@@ -1748,8 +1866,11 @@ static void load(void)
         *v++ = 0;
         if (!strcmp(line, "in")) snprintf(in_want, sizeof in_want, "%s", v);
         else if (!strcmp(line, "out")) snprintf(out_want, sizeof out_want, "%s", v);
-        else if (!strcmp(line, "out2")) snprintf(o2_key, sizeof o2_key, "%s", v);
-        else if (!strcmp(line, "out2_ms")) { if (atoi(v) >= 6 && atoi(v) <= 48) atomic_store(&o2_ms, atoi(v)); }
+        else if (!strncmp(line, "out", 3) && line[3] >= '2' && line[3] < '2' + O2_N && (!line[4] || !strcmp(line + 4, "_ms"))) {
+            const int k = line[3] - '2';
+            if (!line[4]) snprintf(o2_key[k], sizeof o2_key[k], "%s", v);
+            else if (atoi(v) >= 6 && atoi(v) <= 48) atomic_store(&o2[k].ms, atoi(v));
+        }
         else if (!strcmp(line, "in_pair")) in_pair_want = atoi(v) & (MAXCH / 2 - 1);
         else if (!strcmp(line, "out_pair")) out_pair_want = atoi(v) & (MAXCH / 2 - 1);
         else if (!strcmp(line, "buffer")) buf_user = atoi(v);
@@ -2133,7 +2254,7 @@ void ua_stop(void)
            wl.tr, wl.tsl, wl.windows, wl.lat, wl.lmin, wl.lmax, *wl.path ? wl.path : "never opened");
     }
     if (kdrv_on) kd_guard_clear(); /* a clean end: the newer driver stays on for the next start */
-    o2_stop();
+    for (int k = 0; k < O2_N; k++) o2_stop(&o2[k]);
     dx_stop(), duplex_on = 0;
     close_dev(&out_dev, out_name, 0);
     close_dev(&in_dev, in_name, 1);
@@ -2275,7 +2396,7 @@ void ua_status(UaStatus *s)
         s->have_input = !cfg.no_input;
         s->native = dx_native(), s->resampling = dx_resampling();
     }
-    const float hold = (float)atomic_load(&o2_hold_main) * 1000.f / RATE; /* (held back for the second output) */
+    const float hold = (float)atomic_load(&o2_hold_main) * 1000.f / RATE; /* (held back for the other outputs) */
     s->out_ms += hold, s->latency_ms += hold;
 }
 

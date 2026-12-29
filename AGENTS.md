@@ -121,7 +121,7 @@ Where the code comes from:
   over as `UapRow`s (`ui_input_rows`, which change with `mcr_per_voice`: `main_trimui.c` hands them over again).
   Every channel comes through brickio's `process_mc`; `src/mcroute.c` routes it on brickio's routing page
   (`uaroute`: lanes SUB, KICK, SNARE, PERC, HAT and REVERB, the reverb's lane the clock in MONO + CLOCK; presets
-  MIX ONLY, STEMS, STEMS ONLY, TWO OUTS; `routing.txt`, the first one's MULTICHANNEL / SENT ONES IN MIX read once). The
+  MIX ONLY, STEMS, STEMS ONLY, TWO OUTS, FOUR OUTS; `routing.txt`, the first one's MULTICHANNEL / SENT ONES IN MIX read once). The
   routing goes to the audio thread through `UarBox` (`uar_follow`, a 10 ms dip); the voices' inputs and the
   pop-up's pairs through two slots and an atomic index. With any lane on an output of its own, each FM voice takes
   its own modulator; the routing is the setup's, the voices' modulators (`Song.in_src`, `in_vtarget`,

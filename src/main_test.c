@@ -432,6 +432,18 @@ static int test_routing(const char *outdir)
     two &= !mcr_own(&p) && !mcr_leave(&p);
     printf("routing two outs: SUB and KICK on 1-2, the rest on 3-4, all in the mix with one stereo interface %d\n", two);
 
+    /* FOUR OUTS: SNARE on 3-4, PERC and HAT on 5-6, the reverb on 7-8; with three interfaces the reverb is in the mix */
+    plan_for(&p, MCR_P_FOUR_OUTS, 0, 8, 0, 0);
+    memset(out, 0, sizeof out);
+    mcr_outputs(&p, mix, lanes, out, 8, F);
+    int four = mcr_own(&p) == 0x3cu && mcr_leave(&p) == 0x3cu && near(out[0], 0.25f) && near(out[1], -0.25f);
+    for (int i = 0; i < F; i++)
+        for (int c = 2; c < 8; c++)
+            four &= near(out[i * 8 + c], c < 4 ? 0.3f : c < 6 ? 0.9f : 0.6f);
+    plan_for(&p, MCR_P_FOUR_OUTS, 0, 6, 0, 0);
+    four &= mcr_own(&p) == 0x1cu && mcr_leave(&p) == 0x1cu;
+    printf("routing four outs: SUB and KICK on 1-2, SNARE on 3-4, PERC and HAT on 5-6, the reverb on 7-8, in the mix with three %d\n", four);
+
     /* the input: MIX ONLY, the chosen pair (mono into both, a pair it hasn't 1-2); per voice, each voice's own,
      * mono or pair, silent past in_ch, a pair with only its first channel that one alone; another voice is the
      * engine's (no input here) */

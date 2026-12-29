@@ -132,6 +132,7 @@ jobs:
           grep -qF "multichannel saved: kept 1, a v0.0.12 save loads with them off 1; routing rows 1" $r
           grep -qF "routing out: MIX ONLY, the mix on the chosen pair 1; STEMS, the mix, 3-7 the voices and 8 the reverb on 2, 4, 8 channels 1, nothing past out_ch 1, STEMS ONLY out of the mix only where they have a channel 1" $r
           grep -qF "routing two outs: SUB and KICK on 1-2, the rest on 3-4, all in the mix with one stereo interface 1" $r
+          grep -qF "routing four outs: SUB and KICK on 1-2, SNARE on 3-4, PERC and HAT on 5-6, the reverb on 7-8, in the mix with three 1" $r
           grep -qF "routing in: MIX ONLY the chosen pair 1; per voice, mono and pair inputs 1, past in_ch silent 1, names 1" $r
           grep -qF "routing hand-over: inputs handed over 1, held while in use 1; routing.txt 1" $r
           grep -q "^audio input, all: 1" $r

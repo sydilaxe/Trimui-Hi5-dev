@@ -226,14 +226,18 @@ int ua_ipad_port(void);
  * iPad is on sets the port up anew */
 int ua_ipad_channels(void);
 void ua_set_ipad_channels(int ch);
-/* new in 0.11.0: a second USB output, joined to the app's own as one device (uaout2.h), for an app with process_mc: the
- * pop-up's OUTPUT 2 row. Its channels are the app's outputs after the interface's own (two stereo ones: 1-2 and 3-4;
- * UaStatus.out_ch counts them), for the app's ROUTING page. It runs on its own clock, the drift followed, and whichever
- * of the two would be heard first is held back, so they sound together (latency_ms counts that).
- * -1 not here (no process_mc, or no other USB output), 0 off, 1 chosen but not playing (not plugged in, or it won't
- * open: the log says), 2 playing. Kept in audio.txt (out2=<vendor:product>) */
-int ua_out2(void);
-/* the next USB output beside the app's own, or off */
-void ua_cycle_out2(int dir);
+/* new in 0.12.0 (0.11.0 had one, as ua_out2): up to three more USB outputs, joined to the app's own as one device
+ * (uaout2.h), for an app with process_mc: the pop-up's OUTPUT 2, 3 and 4 rows; n is 2, 3 or 4. Their channels are the
+ * app's outputs after the interface's own, in order (four stereo ones: 1-2, 3-4, 5-6, 7-8; UaStatus.out_ch counts them),
+ * for the app's ROUTING page. Each runs on its own clock, the drift followed, and those that would be heard first are held
+ * back, so all sound together (latency_ms counts that).
+ * -1 not here (no process_mc, no other USB output left to choose, or the row before not chosen), 0 off, 1 chosen but not
+ * playing (not plugged in, or it won't open: the log says), 2 playing. Kept in audio.txt (out2=<vendor:product> ...) */
+int ua_outn(int n);
+/* the next USB output no other row has, or off */
+void ua_cycle_outn(int n, int dir);
 /* its channels now (0 not playing), its name, and the first of them as the app's output, from 1. Any may be NULL */
-int ua_out2_channels(char *name, int n, int *first);
+int ua_outn_channels(int n, char *name, int len, int *first);
+/* the app's outputs (bit 0: output 1) that belong to one that's chosen but not playing: an output pulled out keeps its
+ * place, so the ones after it stay theirs. uaroute.c takes these as not there. Any thread */
+unsigned ua_out_missing(void);

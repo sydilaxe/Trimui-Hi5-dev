@@ -35,7 +35,16 @@ static void p_two_outs(UarRouting *r, int n)
     for (int l = 2; l < n && l < MCR_NLANE; l++)
         r->l[l].out = UAR_OUT_PAIR + 1, r->l[l].keep = 0;
 }
-const UarPreset mcr_preset[MCR_PRESETS] = {{"MIX ONLY", p_mix}, {"STEMS", p_stems}, {"STEMS ONLY", p_stems_only}, {"TWO OUTS", p_two_outs}};
+/* four, as four stereo interfaces are: SUB and KICK in the mix, SNARE on 3-4, PERC and HAT on 5-6, the reverb on 7-8, each alone */
+static void p_four_outs(UarRouting *r, int n)
+{
+    static const int pair[MCR_NLANE] = {0, 0, 1, 2, 2, 3};
+    p_mix(r, n);
+    for (int l = 2; l < n && l < MCR_NLANE; l++)
+        r->l[l].out = UAR_OUT_PAIR + pair[l], r->l[l].keep = 0;
+}
+const UarPreset mcr_preset[MCR_PRESETS] = {{"MIX ONLY", p_mix}, {"STEMS", p_stems}, {"STEMS ONLY", p_stems_only}, {"TWO OUTS", p_two_outs},
+                                           {"FOUR OUTS", p_four_outs}};
 
 /* after REVERB's name in MONO + CLOCK: its output carries the clock */
 static void lane_note(int lane, char *buf, int n, void *ud)

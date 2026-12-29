@@ -1,21 +1,23 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* A second USB output beside the app's own, as one device (part of brickio, 0.11.0): two stereo interfaces on a hub
- * are outputs 1-2 and 3-4 of one four-channel one, the way macOS's aggregate device joins them. For an app with
- * process_mc; its ROUTING page then sends each lane to either.
+/* Up to three more USB outputs beside the app's own, all as one device (part of brickio, 0.11.0; 0.12.0: three, not one):
+ * four stereo interfaces on a hub are outputs 1-2, 3-4, 5-6 and 7-8 of one eight-channel one, the way macOS's aggregate
+ * device joins them. For an app with process_mc; its ROUTING page then sends each lane to any of them.
  *
- *   - The app's output stays what it was (usbaudio.c: DUPLEX, PLAYBACK, DIRECT ...) and is the clock. The second
- *     interface's channels come after its own, from the next pair on
- *   - The second runs on its own clock, by a thread of its own, through an ARing (aring.h) that follows the drift: the
- *     two never slip apart and neither clicks. If it stops or is pulled out, the first never notices
- *   - The two sound together: the ring and the second's own queue make it later than the first, so the first is held
- *     back by the difference (O2Line; or the second, if the first is the later one). The difference is measured, and
- *     a change of it is crossfaded
- *   - Opened through ALSA's plughw at the app's rate, with a small queue (6 ms) that doubles if it keeps running dry
+ *   - The app's output stays what it was (usbaudio.c: DUPLEX, PLAYBACK, DIRECT ...) and is the clock. The others'
+ *     channels come after its own, each from the next pair on, in the order of their rows
+ *   - Each of the others runs on its own clock, by a thread of its own, through an ARing (aring.h) that follows the
+ *     drift: they never slip apart and none clicks. If one stops or is pulled out, the rest never notice, and its
+ *     channels stay its own (o2_missing: the routing plays its lanes in the main mix meanwhile)
+ *   - All sound together: how late each is heard is measured as it plays, and the earlier ones are held back to the
+ *     latest (O2Line). A change of it is crossfaded
+ *   - Opened through ALSA's plughw at the app's rate, with a small queue (6 ms) that doubles if it keeps running dry; in
+ *     16 bits if the USB bus has no room for more
  *
  * Header only (static), like uaipad.h: an app adds no file to its build. uad_root (uadev.h) moves /proc for the tests. */
 #pragma once
 #include <dlfcn.h>
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -31,6 +33,7 @@
 #define O2_FN __attribute__((unused))
 #define O2_CHUNK 48 /* frames it writes at a time: a USB packet at 48 kHz */
 #define O2_MAXCARDS 8
+#define O2_N 3       /* the outputs beside the app's own */
 
 /* ---------------------------------------------------------------- the interfaces */
 typedef struct {
@@ -62,17 +65,23 @@ static O2_FN int o2_cards(O2Card *c, int max, int skip)
     return n;
 }
 
-/* the one chosen (its key) beside the app's own output (card number main_card, -1 none): two of the same are told
- * apart by not being that one. The one chosen is the app's own now: any other, so the two have changed places. 1 found */
-static O2_FN int o2_find(const char *want, int main_card, O2Card *out)
+/* which card each of the chosen (want[i], a key; "" none) is, beside the app's own output (main_card, -1 none), into
+ * at[i], an index into c (o2_cards without main_card), or -1. now[i]: the card it plays on (-1 none). Several of the same
+ * have the same key: one that plays stays where it is, so a neighbour pulled out moves nobody; the others take what's
+ * left in order. One whose interface the app's own output has taken has any that's left: the two have changed places */
+static O2_FN void o2_assign(const O2Card *c, int n, int main_card, char want[O2_N][24], const int now[O2_N], int at[O2_N])
 {
-    O2Card c[O2_MAXCARDS];
-    int n = o2_cards(c, O2_MAXCARDS, main_card);
+    int used[O2_MAXCARDS] = {0};
     char mk[24] = "";
-    for (int i = 0; i < n; i++)
-        if (!strcmp(c[i].key, want)) { *out = c[i]; return 1; }
-    if (n && main_card >= 0 && uad_key(main_card, mk, sizeof mk) && !strcmp(mk, want)) { *out = c[0]; return 1; }
-    return 0;
+    if (main_card >= 0) uad_key(main_card, mk, sizeof mk);
+    for (int i = 0; i < O2_N; i++) at[i] = -1;
+    for (int pass = 0; pass < 3; pass++)
+        for (int i = 0; i < O2_N; i++)
+            for (int k = 0; k < n && *want[i] && at[i] < 0; k++) {
+                if (used[k]) continue;
+                if (pass < 2 ? strcmp(c[k].key, want[i]) || (!pass && c[k].card != now[i]) : strcmp(mk, want[i])) continue;
+                at[i] = k, used[k] = 1;
+            }
 }
 
 /* ---------------------------------------------------------------- holding one back */
@@ -120,16 +129,21 @@ static struct {
     int (*close)(o2_pcm *);
 } O2A;
 
-static ARing o2_ring;
-static atomic_int o2_ch;     /* the channels it takes from the app now (0: not playing, and the app doesn't make them) */
-static atomic_int o2_run, o2_block, o2_late = -1; /* o2_late: from a block being asked of the app to its first frame
-                                                   * being heard here, in frames, averaged (-1 not known) */
-static atomic_uint o2_seq;   /* odd while a block goes in, so its place and its time are read together */
-static atomic_int o2_ms = 6; /* the queue asked for */
-static atomic_int o2_err;    /* why it isn't open (a negative errno; 0 it is, or hasn't been tried) */
-static atomic_uint o2_drops; /* times it ran dry */
-static int o2_card_n = -1, o2_pcm_dev, o2_rate, o2_want_ch, o2_prio, o2_core = -1, o2_thr_on;
-static pthread_t o2_thr;
+typedef struct {
+    ARing ring;
+    atomic_int ch;     /* the channels it takes from the app now (0: not playing) */
+    atomic_int width;  /* the app's outputs that are its own, playing or not (even; 0: this one isn't chosen) */
+    atomic_int run, block, late; /* late: from a block being asked of the app to its first frame being heard here, in
+                                  * frames, averaged (-1 not known) */
+    atomic_uint seq;   /* odd while a block goes in, so its place and its time are read together */
+    atomic_int ms;     /* the queue asked for */
+    atomic_int s16;    /* in 16 bits: the bus had no room for more */
+    atomic_int err;    /* why it isn't open (a negative errno; 0 it is, or hasn't been tried) */
+    atomic_uint drops; /* times it ran dry */
+    int card, dev, rate, want_ch, prio, core, thr_on; /* card: -1 not started */
+    pthread_t thr;
+} O2Out;
+static O2Out o2[O2_N] = {{.card = -1, .late = -1, .ms = 6}, {.card = -1, .late = -1, .ms = 6}, {.card = -1, .late = -1, .ms = 6}};
 
 static O2_FN uint64_t o2_now(void)
 {
@@ -152,123 +166,132 @@ static O2_FN int o2_alsa(void)
 }
 
 /* a wait that ends when it's told to stop */
-static O2_FN void o2_nap(int ms)
+static O2_FN void o2_nap(O2Out *o, int ms)
 {
-    for (int i = 0; i < ms / 10 && atomic_load(&o2_run); i++) usleep(10000);
+    for (int i = 0; i < ms / 10 && atomic_load(&o->run); i++) usleep(10000);
 }
 
 static O2_FN void *o2_loop(void *arg)
 {
-    (void)arg;
-    struct sched_param sp = {.sched_priority = o2_prio};
+    O2Out *o = arg;
+    struct sched_param sp = {.sched_priority = o->prio};
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp); /* (best effort) */
-    if (o2_core >= 0) {
+    if (o->core >= 0) {
         cpu_set_t set;
         CPU_ZERO(&set);
-        CPU_SET(o2_core, &set);
+        CPU_SET(o->core, &set);
         pthread_setaffinity_np(pthread_self(), sizeof set, &set);
     }
-    const int ch = o2_want_ch;
+    const int ch = o->want_ch;
     float buf[O2_CHUNK * AR_MAXCH];
+    int16_t b16[O2_CHUNK * AR_MAXCH];
     o2_pcm *pcm = NULL;
     unsigned dry = 0;
     uint64_t dry_at = 0;
     int n = 0;
     float late = -1.f;
-    while (atomic_load(&o2_run)) {
+    while (atomic_load(&o->run)) {
         if (!pcm) {
             char dev[32];
-            snprintf(dev, sizeof dev, "plughw:%d,%d", o2_card_n, o2_pcm_dev);
-            /* 0 playback, 1 SND_PCM_NONBLOCK; 14 FLOAT_LE, 3 RW_INTERLEAVED */
+            snprintf(dev, sizeof dev, "plughw:%d,%d", o->card, o->dev);
+            const int s16 = atomic_load(&o->s16);
+            /* 0 playback, 1 SND_PCM_NONBLOCK; 14 FLOAT_LE, 2 S16_LE; 3 RW_INTERLEAVED */
             int e = O2A.open(&pcm, dev, 0, 1);
-            if (e >= 0 && (e = O2A.set_params(pcm, 14, 3, (unsigned)ch, (unsigned)o2_rate, 1, 1000u * (unsigned)atomic_load(&o2_ms))) < 0) O2A.close(pcm);
-            if (e < 0) { pcm = NULL; atomic_store(&o2_err, e); o2_nap(500); continue; }
-            atomic_store(&o2_err, 0);
-            late = -1.f, n = 0, dry = 0, atomic_store(&o2_late, -1);
-            ar_restart(&o2_ring);
-            atomic_store_explicit(&o2_ch, ch, memory_order_release); /* (the app makes its channels from here on) */
+            if (e >= 0 && (e = O2A.set_params(pcm, s16 ? 2 : 14, 3, (unsigned)ch, (unsigned)o->rate, 1, 1000u * (unsigned)atomic_load(&o->ms))) < 0) O2A.close(pcm);
+            if (e == -ENOSPC && !s16) { pcm = NULL, atomic_store(&o->s16, 1); continue; } /* (no room on the bus: 16 bits need less) */
+            if (e < 0) { pcm = NULL; atomic_store(&o->err, e); o2_nap(o, 500); continue; }
+            atomic_store(&o->err, 0);
+            late = -1.f, n = 0, dry = 0, atomic_store(&o->late, -1);
+            ar_restart(&o->ring);
+            atomic_store_explicit(&o->ch, ch, memory_order_release); /* (the app makes its channels from here on) */
         }
-        ar_pull(&o2_ring, buf, O2_CHUNK, atomic_load_explicit(&o2_block, memory_order_relaxed), o2_now());
+        ar_pull(&o->ring, buf, O2_CHUNK, atomic_load_explicit(&o->block, memory_order_relaxed), o2_now());
+        const int s16 = atomic_load(&o->s16);
+        for (int i = 0; s16 && i < O2_CHUNK * ch; i++) b16[i] = (int16_t)lrintf(buf[i] * 32767.f); /* (within -1 .. 1: o2_out) */
         int stalled = 0, lost = 0;
-        for (int done = 0; done < O2_CHUNK && atomic_load(&o2_run);) {
-            long r = O2A.writei(pcm, buf + ch * done, (unsigned long)(O2_CHUNK - done));
+        for (int done = 0; done < O2_CHUNK && atomic_load(&o->run);) {
+            long r = O2A.writei(pcm, s16 ? (const void *)(b16 + ch * done) : (const void *)(buf + ch * done), (unsigned long)(O2_CHUNK - done));
             if (r > 0) { done += (int)r, stalled = 0; continue; }
             if (r == -EAGAIN || r == 0) { /* full: until there's room (an interface that takes nothing for 2 s is opened again) */
                 int w = O2A.wait(pcm, 20);
                 if (w > 0) { usleep(200); continue; } /* (room for a period, or an error the next write names) */
                 if (w == 0 && ++stalled < 100) continue;
-                if (w == 0) { lost = 1, atomic_store(&o2_err, -EIO); break; }
+                if (w == 0) { lost = 1, atomic_store(&o->err, -EIO); break; }
                 r = w;
             }
-            if (r != -EPIPE && r != -ESTRPIPE) { lost = 1, atomic_store(&o2_err, (int)r); break; } /* gone (unplugged) */
-            atomic_fetch_add(&o2_drops, 1);
+            if (r != -EPIPE && r != -ESTRPIPE) { /* gone (unplugged); or no room on the bus, said only now it starts */
+                lost = 1, atomic_store(&o->err, (int)r);
+                if (r == -ENOSPC) atomic_store(&o->s16, 1);
+                break;
+            }
+            atomic_fetch_add(&o->drops, 1);
             const uint64_t t = o2_now();
             if (!dry || t - dry_at > 20000000000ull) dry = 0, dry_at = t;
-            if (++dry >= 3 && atomic_load(&o2_ms) < 48) { /* three in 20 s: twice the queue */
-                atomic_store(&o2_ms, 2 * atomic_load(&o2_ms));
+            if (++dry >= 3 && atomic_load(&o->ms) < 48) { /* three in 20 s: twice the queue */
+                atomic_store(&o->ms, 2 * atomic_load(&o->ms));
                 lost = 2;
                 break;
             }
-            if (O2A.recover(pcm, (int)r, 1) < 0) { lost = 1, atomic_store(&o2_err, (int)r); break; }
+            if (O2A.recover(pcm, (int)r, 1) < 0) { lost = 1, atomic_store(&o->err, (int)r); break; }
             usleep(1000); /* (one that never runs doesn't take the core) */
         }
         if (lost) {
-            if (lost == 1) atomic_store_explicit(&o2_ch, 0, memory_order_release); /* (its lanes back in the app's own output) */
-            atomic_store(&o2_late, -1);
+            if (lost == 1) atomic_store_explicit(&o->ch, 0, memory_order_release); /* (its lanes back in the app's own output) */
+            atomic_store(&o->late, -1);
             O2A.close(pcm), pcm = NULL;
-            if (lost == 1) o2_nap(300);
+            if (lost == 1) o2_nap(o, 300);
             continue;
         }
         long d;
         if ((n++ & 15) == 0 && O2A.delay(pcm, &d) == 0 && d >= 0) {
             /* the next frame it reads (pos) is heard d from now; the last block's first is that much before or after it */
             const uint64_t t = o2_now();
-            const unsigned q = atomic_load_explicit(&o2_seq, memory_order_acquire), w = atomic_load(&o2_ring.w);
-            const uint64_t tw = atomic_load(&o2_ring.w_time);
-            const int b = atomic_load(&o2_block);
-            if ((q & 1) || atomic_load(&o2_seq) != q) continue;
-            const double l = (double)(int64_t)(t - tw) * 1e-9 * o2_rate + (double)d + (double)w - b - o2_ring.pos;
+            const unsigned q = atomic_load_explicit(&o->seq, memory_order_acquire), w = atomic_load(&o->ring.w);
+            const uint64_t tw = atomic_load(&o->ring.w_time);
+            const int b = atomic_load(&o->block);
+            if ((q & 1) || atomic_load(&o->seq) != q) continue;
+            const double l = (double)(int64_t)(t - tw) * 1e-9 * o->rate + (double)d + (double)w - b - o->ring.pos;
             if (l < 0 || l > 48000) continue; /* (the app's output stopped a while: nothing to go by) */
             late = late < 0.f ? (float)l : late + ((float)l - late) / 16.f;
-            if (n > 512) atomic_store(&o2_late, (int)(late + 0.5f)); /* (settled) */
+            if (n > 512) atomic_store(&o->late, (int)(late + 0.5f)); /* (settled) */
         }
     }
     if (pcm) O2A.close(pcm);
     return NULL;
 }
 
-static O2_FN void o2_stop(void)
+static O2_FN void o2_stop(O2Out *o)
 {
-    atomic_store(&o2_run, 0);
-    if (o2_thr_on) pthread_join(o2_thr, NULL), o2_thr_on = 0;
-    atomic_store(&o2_ch, 0), atomic_store(&o2_late, -1), atomic_store(&o2_err, 0);
-    o2_card_n = -1;
+    atomic_store(&o->run, 0);
+    if (o->thr_on) pthread_join(o->thr, NULL), o->thr_on = 0;
+    atomic_store(&o->ch, 0), atomic_store(&o->late, -1), atomic_store(&o->err, 0);
+    o->card = -1;
 }
 
 /* card's output opened by the thread, ch channels at rate; 0 when there's no libasound or no thread */
-static O2_FN int o2_start(int card, int dev, int ch, int rate, int prio, int core)
+static O2_FN int o2_start(O2Out *o, int card, int dev, int ch, int rate, int prio, int core)
 {
-    o2_stop();
+    o2_stop(o);
     if (!o2_alsa()) return 0;
     usleep(20000); /* (an audio callback that saw it on is done with the ring: longer than any takes to push) */
-    ar_init(&o2_ring);
-    o2_ring.rate = rate;
-    atomic_store(&o2_ring.ch, ch);
-    atomic_store(&o2_block, 256);
-    o2_card_n = card, o2_pcm_dev = dev, o2_want_ch = ch, o2_rate = rate, o2_prio = prio, o2_core = core;
-    atomic_store(&o2_run, 1);
-    if (pthread_create(&o2_thr, NULL, o2_loop, NULL) != 0) { o2_card_n = -1; return 0; }
-    return o2_thr_on = 1;
+    ar_init(&o->ring);
+    o->ring.rate = rate;
+    atomic_store(&o->ring.ch, ch);
+    atomic_store(&o->block, 256), atomic_store(&o->s16, 0);
+    o->card = card, o->dev = dev, o->want_ch = ch, o->rate = rate, o->prio = prio, o->core = core;
+    atomic_store(&o->run, 1);
+    if (pthread_create(&o->thr, NULL, o2_loop, o) != 0) { o->card = -1; return 0; }
+    return o->thr_on = 1;
 }
 
 /* the audio thread: a block of the app's (n channels), asked for at t */
-static inline void o2_push(const float *st, int n, int frames, uint64_t t)
+static inline void o2_push(O2Out *o, const float *st, int n, int frames, uint64_t t)
 {
-    atomic_fetch_add(&o2_seq, 1);
-    atomic_store_explicit(&o2_block, frames, memory_order_relaxed);
-    ar_push(&o2_ring, st, frames, n, AR_ALL, t);
-    atomic_fetch_add(&o2_seq, 1);
+    atomic_fetch_add(&o->seq, 1);
+    atomic_store_explicit(&o->block, frames, memory_order_relaxed);
+    ar_push(&o->ring, st, frames, n, AR_ALL, t);
+    atomic_fetch_add(&o->seq, 1);
 }
 
-/* the frames from the start of the app's block to its first frame being heard on the second; -1 not known yet */
-static O2_FN int o2_latency(void) { return atomic_load(&o2_ch) ? atomic_load(&o2_late) : -1; }
+/* the frames from the start of the app's block to its first frame being heard on it; -1 not known yet */
+static O2_FN int o2_latency(O2Out *o) { return atomic_load(&o->ch) ? atomic_load(&o->late) : -1; }
