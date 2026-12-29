@@ -42,8 +42,8 @@ typedef struct {
     char name[64]; /* as /proc/asound/cards has it */
 } O2Card;
 
-/* the USB interfaces with an output, but card number skip, in card order; how many */
-static O2_FN int o2_cards(O2Card *c, int max, int skip)
+/* the USB interfaces with an output (capture 1: an input), but card number skip, in card order; how many */
+static O2_FN int o2_cards(O2Card *c, int max, int skip, int capture)
 {
     char p[256], l[256];
     snprintf(p, sizeof p, "%s/proc/asound/cards", uad_root_dir);
@@ -54,7 +54,7 @@ static O2_FN int o2_cards(O2Card *c, int max, int skip)
         char *usb = strstr(l, "USB-Audio"), *dash = strstr(l, " - ");
         if (!usb || sscanf(l, " %d [", &k) != 1 || k == skip) continue;
         static UadDir d; /* (the main thread's) */
-        if (!uad_read(k, 0, &d) || uad_channels(&d, 0, NULL) < 1) continue; /* (an input alone, or MIDI) */
+        if (!uad_read(k, capture, &d) || uad_channels(&d, 0, NULL) < 1) continue; /* (the other way alone, or MIDI) */
         c[n].card = k;
         if (!uad_key(k, c[n].key, sizeof c[n].key)) continue;
         snprintf(c[n].name, sizeof c[n].name, "%s", dash ? dash + 3 : "USB");
